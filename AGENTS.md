@@ -37,5 +37,6 @@ use the editor.
 - 3D models and the opening video are Lovable Assets pointers in `src/assets/*.asset.json`; keep binaries out of the repo.
 - Co-op uses Lovable Cloud Realtime broadcast: the route sets `window.DERIVA_SUPABASE` to the Cloud client before starting the game (no tables needed). The old WebSocket relay was dropped since the app has no long-running server.
 - Game saves and character look stay in browser localStorage by design (no accounts in the game).
+- The start screen is `src/game/ui/TitleScreen.ts` (menu, co-op lobby, ECO transmissions; keep the 3D model credits there) with the orbiting cinematic camera in `Game.cinematic` and a synthesized Web Audio ambience in `src/game/ui/Ambience.ts` (no audio files).
 - Player settings (mouse sensitivity, invert Y, FOV, brightness, graphics quality, screen shake, opening video) live in `src/game/core/Settings.ts` (localStorage key `deriva.config.v1`); the form is `src/game/ui/SettingsPanel.ts`, used by the in-game pause menu (`src/game/ui/PauseMenu.ts`, Esc or the ☰ button) and the start screen. Going back to the start screen reloads the page and skips the opening via `sessionStorage['deriva.skipOpening']`.
 - tsconfig relaxes noUncheckedIndexedAccess, noPropertyAccessFromIndexSignature, exactOptionalPropertyTypes and noImplicitOverride: the imported game code was written under plain `strict`.

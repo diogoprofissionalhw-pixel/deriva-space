@@ -13,7 +13,7 @@ const fmt = {
 };
 
 type Slider = keyof typeof RANGES;
-type Toggle = 'invertY' | 'shake' | 'opening';
+type Toggle = 'invertY' | 'shake' | 'opening' | 'ambience';
 
 /**
  * Formulário de configurações (usado no menu de pausa e na tela inicial).
@@ -45,6 +45,7 @@ export function settingsForm(onBack: () => void): HTMLElement {
     ${toggle('shake', 'Tremor da tela', 'em impactos de meteoro e explosões')}
     <div class="set-group">Jogo</div>
     ${toggle('opening', 'Vídeo de abertura', 'tocar ao abrir o jogo')}
+    ${toggle('ambience', 'Som ambiente', 'na tela inicial')}
     <div class="set-foot"><button class="link reset">Restaurar padrão</button><button class="back">Voltar</button></div>`;
 
   const sync = () => {

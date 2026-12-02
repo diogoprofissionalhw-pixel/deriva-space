@@ -16,9 +16,11 @@ export interface Config {
   shake: boolean;
   /** Tocar o vídeo de abertura ao abrir o jogo. */
   opening: boolean;
+  /** Som ambiente na tela inicial. */
+  ambience: boolean;
 }
 
-export const DEFAULT_CONFIG: Readonly<Config> = { sensitivity: 1, invertY: false, fov: 75, brightness: 1, quality: 'alta', shake: true, opening: true };
+export const DEFAULT_CONFIG: Readonly<Config> = { sensitivity: 1, invertY: false, fov: 75, brightness: 1, quality: 'alta', shake: true, opening: true, ambience: true };
 
 /** Limites dos controles deslizantes. */
 export const RANGES = {
@@ -41,6 +43,7 @@ function load(): Config {
     quality: raw.quality === 'media' || raw.quality === 'baixa' ? raw.quality : d.quality,
     shake: typeof raw.shake === 'boolean' ? raw.shake : d.shake,
     opening: typeof raw.opening === 'boolean' ? raw.opening : d.opening,
+    ambience: typeof raw.ambience === 'boolean' ? raw.ambience : d.ambience,
   };
 }
 

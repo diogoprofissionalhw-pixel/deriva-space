@@ -31,6 +31,16 @@ export const Save = {
     try { return !!localStorage.getItem(KEY); } catch { return false; }
   },
 
+  /** Resumo do jogo salvo para a tela inicial (null se não houver ou estiver ilegível). */
+  summary(): { time: number; pieces: number; planet: string | null } | null {
+    try {
+      const data = JSON.parse(localStorage.getItem(KEY) ?? 'null') as SaveData | null;
+      if (data?.version !== 2) return null;
+      const landed = data.platform?.landed ? planetById(data.platform.landed) : null;
+      return { time: data.time, pieces: data.cells.length, planet: landed?.nome ?? null };
+    } catch { return null; }
+  },
+
   write(g: Game): boolean {
     const s = g.survival as unknown as Record<string, number>;
     const data: SaveData = {

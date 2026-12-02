@@ -90,6 +90,10 @@ export class Game {
   aimedCell: Cell | null = null;
   time = 0;
   paused = false;
+  /** Tela inicial: câmera de cinema girando em volta da plataforma, sem HUD nem mão. */
+  cinematic = false;
+  private cineT = 0;
+  private cineFocus: { center: THREE.Vector3; r: number } | null = null;
   readonly pause: PauseMenu;
   /** Quando o jogo foi salvo pela última vez (performance.now; 0 = ainda não). */
   lastSaveAt = 0;
@@ -389,6 +393,27 @@ export class Game {
     return true;
   }
 
+  /** Um quadro da tela inicial: órbita lenta em volta da plataforma, com a sucata passando. */
+  private cinematicFrame(dt: number) {
+    this.cineT += dt;
+    if (!this.cineFocus) {
+      const box = new THREE.Box3().setFromObject(this.platform.group);
+      const center = box.getCenter(new THREE.Vector3());
+      this.cineFocus = { center, r: Math.max(10, box.getSize(new THREE.Vector3()).length() * 0.95) };
+    }
+    const { center, r } = this.cineFocus;
+    const t = this.cineT;
+    const a = 2.2 + t * 0.04;
+    this.camera.position.set(center.x + Math.cos(a) * r, center.y + r * 0.28 + Math.sin(t * 0.12) * 0.8, center.z + Math.sin(a) * r);
+    this.camera.lookAt(center.x, center.y - 1, center.z);
+    // em tela larga a plataforma fica no terço direito, deixando o menu à esquerda
+    if (this.camera.aspect > 1.25) this.camera.rotateY(0.3);
+    this.debris.update(dt, center, () => {});
+    this.platform.animate(t);
+    this.landmarks.update(t);
+    this.effects.update(dt);
+  }
+
   /** Aplica as configurações de imagem (chamado ao abrir e a cada mudança). */
   applyConfig() {
     const dpr = window.devicePixelRatio || 1;
@@ -472,7 +497,8 @@ export class Game {
       const steps = Math.max(1, Math.ceil(frame / 0.05));
       const dt = frame / steps;
       this.pause.update();
-      if (!this.paused) {
+      if (this.cinematic) this.cinematicFrame(frame);
+      else if (!this.paused) {
         this.tools.updateViewModel(frame, this.time);
         for (let i = 0; i < steps; i++) {
           this.step(dt);
@@ -482,7 +508,7 @@ export class Game {
       this.pauseHint.style.display = (!this.paused || this.pause.resumePending) && !this.input.locked && !this.input.fallback && !Menu.current ? 'block' : 'none';
       this.hud.update(frame);
       this.radar.update();
-      if (this.effects.shake > 0 && config.shake) {
+      if (this.effects.shake > 0 && config.shake && !this.cinematic) {
         const s = this.effects.shake * 0.12;
         this.camera.position.add(new THREE.Vector3((Math.random() - 0.5) * s, (Math.random() - 0.5) * s, (Math.random() - 0.5) * s));
       }
@@ -493,7 +519,7 @@ export class Game {
       this.vignette.className = `vignette ${cls}`;
       this.vignette.style.opacity = cls ? '1' : '0';
       this.composer.render();
-      this.tools.viewModel.render(this.renderer);
+      if (!this.cinematic) this.tools.viewModel.render(this.renderer);
       this.input.endFrame();
       requestAnimationFrame(loop);
     };

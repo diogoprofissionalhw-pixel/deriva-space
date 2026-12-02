@@ -16,6 +16,8 @@ export class Input {
   private dragging = false;
   /** O pointer lock já funcionou uma vez: falhas depois são passageiras (ex.: logo após o Esc). */
   private everLocked = false;
+  /** Movimentos a ignorar logo após capturar o mouse (o navegador às vezes manda um salto). */
+  private skipMoves = 0;
   /** Quando true (menus abertos), teclas de jogo são ignoradas. */
   uiCapture = false;
 
@@ -49,6 +51,9 @@ export class Input {
         return;
       }
       if (!this.locked) return;
+      if (this.skipMoves > 0) { this.skipMoves--; return; }
+      // salto impossível num único evento: descarta
+      if (Math.abs(e.movementX) > 400 || Math.abs(e.movementY) > 400) return;
       this.mouseDX += e.movementX;
       this.mouseDY += e.movementY;
     });
@@ -56,7 +61,7 @@ export class Input {
     document.addEventListener('pointerlockerror', () => { if (!this.everLocked) this.enableFallback(); });
     document.addEventListener('pointerlockchange', () => {
       this.locked = document.pointerLockElement === canvas;
-      if (this.locked) this.everLocked = true;
+      if (this.locked) { this.everLocked = true; this.skipMoves = 2; }
       if (!this.locked) { this.down.clear(); this.mouseDown.clear(); }
     });
   }
