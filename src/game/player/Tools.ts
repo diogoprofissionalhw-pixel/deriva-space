@@ -1,0 +1,281 @@
+import * as THREE from 'three';
+import { Line2 } from 'three/examples/jsm/lines/Line2.js';
+import { LineMaterial } from 'three/examples/jsm/lines/LineMaterial.js';
+import { LineGeometry } from 'three/examples/jsm/lines/LineGeometry.js';
+import type { Input } from '../core/Input';
+import type { Player } from './Player';
+import type { Target, TargetSource } from '../world/targets';
+import type { Inventory } from '../resources/Inventory';
+import { ITEMS } from '../resources/items';
+import { bus } from '../core/EventBus';
+import { ViewModel } from './ViewModel';
+import { makeHookHead } from '../resources/toolModels';
+
+export type ToolId = 'gancho' | 'martelo' | 'laser' | 'scanner' | 'rede';
+
+export const TOOL_INFO: Record<ToolId, { nome: string; alcance: number }> = {
+  gancho: { nome: 'Lançador de gancho', alcance: 42 },
+  martelo: { nome: 'Martelo de construção', alcance: 9 },
+  laser: { nome: 'Laser de corte', alcance: 30 },
+  scanner: { nome: 'Scanner', alcance: 25 },
+  rede: { nome: 'Rede de captura', alcance: 45 },
+};
+const TOOL_ORDER: ToolId[] = ['gancho', 'martelo', 'laser', 'scanner', 'rede'];
+export const HOTBAR_SIZE = 10;
+
+export interface Slot { kind: 'tool' | 'item'; id: string }
+
+export interface ToolHandlers {
+  laser?: (target: Target | null, holding: boolean, dt: number) => void;
+  scanner?: (target: Target | null, holding: boolean, dt: number) => void;
+  rede?: (target: Target | null) => void;
+}
+
+type HookState = 'idle' | 'flying' | 'latched' | 'returning';
+
+/**
+ * Barra de itens (estilo Raft) + ferramentas na mão. O gancho é
+ * arremessado de verdade: voa na direção da mira, prende no que tocar
+ * e a corda puxa o objeto de volta até você.
+ */
+export class Tools {
+  selected = 0;
+  /** Alvo sob a mira (para o HUD). */
+  aimed: Target | null = null;
+  handlers: ToolHandlers = {};
+  /** Rede: gancho prendeu/soltou um alvo. */
+  onLatch: ((t: Target) => void) | null = null;
+  onRelease: ((t: Target) => void) | null = null;
+  readonly viewModel = new ViewModel();
+  hook: { state: HookState; pos: THREE.Vector3; vel: THREE.Vector3; target: Target | null; traveled: number } =
+    { state: 'idle', pos: new THREE.Vector3(), vel: new THREE.Vector3(), target: null, traveled: 0 };
+  private sources: TargetSource[] = [];
+  private hookHead: THREE.Group;
+  private rope: Line2;
+  private ropeGeo = new LineGeometry();
+  private beam: Line2;
+  private beamGeo = new LineGeometry();
+  private beamMat: LineMaterial;
+  private lastHeld = '';
+  private lastAimed: Target | null = null;
+  private outlineMat = new THREE.MeshBasicMaterial({ color: 0xffffff, side: THREE.BackSide, transparent: true, opacity: 0.9, depthWrite: false });
+
+  constructor(private input: Input, private player: Player, private inventory: Inventory, private camera: THREE.Camera, scene: THREE.Scene) {
+    this.hookHead = makeHookHead();
+    this.hookHead.scale.setScalar(3.2);
+    this.hookHead.visible = false;
+    scene.add(this.hookHead);
+    const ropeMat = new LineMaterial({ color: 0xb4c4d4, linewidth: 3, worldUnits: false });
+    this.rope = new Line2(this.ropeGeo, ropeMat);
+    this.rope.frustumCulled = false;
+    this.rope.visible = false;
+    scene.add(this.rope);
+    this.beamMat = new LineMaterial({ color: 0xff5078, linewidth: 4, transparent: true, opacity: 0.95 });
+    this.beam = new Line2(this.beamGeo, this.beamMat);
+    this.beam.frustumCulled = false;
+    this.beam.visible = false;
+    scene.add(this.beam);
+  }
+
+  setResolution(w: number, h: number) {
+    (this.rope.material as LineMaterial).resolution.set(w, h);
+    this.beamMat.resolution.set(w, h);
+    this.viewModel.resize(w / h);
+  }
+
+  addSource(s: TargetSource) { this.sources.push(s); }
+
+  /** Ferramentas possuídas + recursos (na ordem em que foram obtidos). */
+  get slots(): (Slot | null)[] {
+    const out: (Slot | null)[] = [];
+    for (const t of TOOL_ORDER) if (t === 'martelo' || this.inventory.has(t)) out.push({ kind: 'tool', id: t });
+    for (const [id, n] of Object.entries(this.inventory.items)) {
+      if (out.length >= HOTBAR_SIZE) break;
+      if (ITEMS[id]?.categoria === 'ferramenta' || n < 1) continue;
+      out.push({ kind: 'item', id });
+    }
+    while (out.length < HOTBAR_SIZE) out.push(null);
+    return out;
+  }
+
+  /** Ferramenta na mão (null = segurando um recurso ou nada). */
+  get current(): ToolId | null {
+    const s = this.slots[this.selected];
+    return s?.kind === 'tool' ? (s.id as ToolId) : null;
+  }
+
+  owned(t: ToolId) { return t === 'martelo' || this.inventory.has(t); }
+
+  selectTool(t: ToolId) {
+    const i = this.slots.findIndex((s) => s?.kind === 'tool' && s.id === t);
+    if (i >= 0) this.selected = i;
+  }
+
+  /** Ponta da ferramenta no mundo (corda, feixes, puxar objetos). */
+  get hand() { return this.viewModel.tipWorld(this.camera); }
+
+  findTarget(range: number, filter: (t: Target) => boolean = () => true): Target | null {
+    const origin = this.player.position;
+    const dir = this.player.forward;
+    let best: Target | null = null;
+    let bestScore = Infinity;
+    for (const s of this.sources) {
+      for (const t of s.targets()) {
+        if (t.dead || !filter(t)) continue;
+        const to = t.object.position.clone().sub(origin);
+        const dist = to.length();
+        if (dist > range + t.radius) continue;
+        const angle = to.angleTo(dir);
+        const allowed = Math.atan2(t.radius + 0.4, dist) + 0.025;
+        const score = angle / allowed + dist * 0.002;
+        if (angle < allowed && score < bestScore) { best = t; bestScore = score; }
+      }
+    }
+    return best;
+  }
+
+  update(dt: number) {
+    const inp = this.input;
+    // seleção: 1-9, 0 e roda do mouse
+    for (let i = 0; i < HOTBAR_SIZE; i++) if (inp.wasPressed(`Digit${(i + 1) % 10}`)) this.selected = i;
+    if (inp.wheel !== 0 && !inp.uiCapture) {
+      const filled = this.slots.map((s, i) => (s ? i : -1)).filter((i) => i >= 0);
+      const k = filled.indexOf(this.selected);
+      this.selected = filled[((k < 0 ? 0 : k) + inp.wheel + filled.length) % filled.length];
+    }
+    if (!this.slots[this.selected]) this.selected = 0;
+
+    const held = this.slots[this.selected]?.id ?? 'gancho';
+    if (held !== this.lastHeld) { this.viewModel.setHeld(held); this.lastHeld = held; }
+
+    const cur = this.current;
+    const info = cur ? TOOL_INFO[cur] : null;
+    this.aimed = !info || inp.uiCapture || cur === 'martelo' ? null
+      : this.findTarget(info.alcance, (t) => (cur === 'gancho' ? t.hookable && !t.hooked : cur === 'rede' ? !t.hooked : true));
+    if (this.aimed !== this.lastAimed) {
+      if (this.lastAimed) this.setOutline(this.lastAimed, false);
+      if (this.aimed) this.setOutline(this.aimed, true);
+      this.lastAimed = this.aimed;
+    }
+    this.beam.visible = false;
+    this.viewModel.firing = false;
+
+    if (!inp.uiCapture) {
+      switch (cur) {
+        case 'gancho':
+          if (inp.mouseClicked(0) && this.hook.state === 'idle') this.throwHook();
+          break;
+        case 'laser':
+          this.viewModel.firing = inp.mouseHeld(0);
+          this.handlers.laser?.(this.aimed, inp.mouseHeld(0), dt);
+          break;
+        case 'scanner':
+          this.handlers.scanner?.(this.aimed, inp.mouseHeld(0), dt);
+          break;
+        case 'rede':
+          if (inp.mouseClicked(0)) { this.viewModel.trigger('throw'); this.handlers.rede?.(this.aimed); }
+          break;
+      }
+    }
+    this.updateHook(dt);
+  }
+
+  /** Contorno branco no objeto sob a mira (criado sob demanda). */
+  private setOutline(t: Target, on: boolean) {
+    const obj = t.object;
+    let list = obj.userData.outline as THREE.Mesh[] | undefined;
+    if (!list) {
+      if (!on) return;
+      list = [];
+      const meshes: THREE.Mesh[] = [];
+      obj.traverse((o) => { if ((o as THREE.Mesh).isMesh && !(o as THREE.Mesh).userData.isOutline) meshes.push(o as THREE.Mesh); });
+      for (const m of meshes) {
+        const out = new THREE.Mesh(m.geometry, this.outlineMat);
+        out.userData.isOutline = true;
+        out.scale.setScalar(1.07);
+        out.renderOrder = -1;
+        m.add(out);
+        list.push(out);
+      }
+      obj.userData.outline = list;
+    }
+    for (const o of list) o.visible = on;
+  }
+
+  private throwHook() {
+    this.hook.state = 'flying';
+    this.hook.pos.copy(this.hand);
+    this.hook.vel.copy(this.player.forward).multiplyScalar(48);
+    this.hook.traveled = 0;
+    this.viewModel.trigger('throw');
+    this.viewModel.hookInHand = false;
+  }
+
+  private updateHook(dt: number) {
+    const h = this.hook;
+    const hand = this.hand;
+    if (h.state === 'flying') {
+      const step = h.vel.clone().multiplyScalar(dt);
+      h.pos.add(step);
+      h.traveled += step.length();
+      h.vel.y -= 4 * dt; // leve queda da corda
+      // tocou em algo?
+      for (const s of this.sources) for (const t of s.targets()) {
+        if (t.dead || t.hooked) continue;
+        if (t.object.position.distanceTo(h.pos) < t.radius + 0.8) {
+          if (t.hookable) { t.hooked = true; h.target = t; h.state = 'latched'; this.onLatch?.(t); }
+          else { bus.emit('toast', { text: `${t.label}: grande demais para o gancho`, tone: 'warn' }); h.state = 'returning'; }
+          break;
+        }
+      }
+      if (h.state === 'flying' && h.traveled > TOOL_INFO.gancho.alcance) h.state = 'returning';
+    } else if (h.state === 'latched') {
+      const t = h.target;
+      if (!t || t.dead) { h.state = 'idle'; h.target = null; }
+      else if (!t.hooked) { h.state = 'returning'; h.target = null; }
+      else h.pos.copy(t.object.position);
+    } else if (h.state === 'returning') {
+      const d = hand.clone().sub(h.pos);
+      const len = d.length();
+      if (len < 1) h.state = 'idle';
+      else h.pos.addScaledVector(d.normalize(), Math.min(len, 55 * dt));
+    }
+    // trocar de ferramenta solta o objeto preso
+    if (this.current !== 'gancho' && h.state === 'latched' && h.target) { h.target.hooked = false; this.onRelease?.(h.target); h.state = 'returning'; h.target = null; }
+
+    const active = h.state !== 'idle';
+    this.viewModel.hookInHand = !active;
+    this.hookHead.visible = active;
+    this.rope.visible = active;
+    if (active) {
+      this.hookHead.position.copy(h.pos);
+      this.hookHead.lookAt(hand);
+      this.hookHead.rotateX(-Math.PI / 2);
+      // corda com leve barriga (catenária aproximada)
+      const sag = h.state === 'latched' ? 0.25 : 1.2;
+      const pts: number[] = [];
+      for (let i = 0; i <= 16; i++) {
+        const t = i / 16;
+        const p = hand.clone().lerp(h.pos, t);
+        p.y -= Math.sin(t * Math.PI) * sag * Math.min(1, hand.distanceTo(h.pos) / 15);
+        pts.push(p.x, p.y, p.z);
+      }
+      this.ropeGeo.setPositions(pts);
+      this.rope.computeLineDistances();
+    }
+  }
+
+  /** Feixe (laser, scanner, rede) da ponta da ferramenta até um ponto. */
+  drawBeam(to: THREE.Vector3, color: number, jitter = 0) {
+    const h = this.hand;
+    this.beamGeo.setPositions([h.x, h.y, h.z, to.x + (Math.random() - 0.5) * jitter, to.y + (Math.random() - 0.5) * jitter, to.z + (Math.random() - 0.5) * jitter]);
+    this.beamMat.color.setHex(color);
+    this.beam.visible = true;
+  }
+
+  /** Atualiza o braço em primeira pessoa (chamar por quadro). */
+  updateViewModel(dt: number, time: number) {
+    const p = this.player;
+    this.viewModel.update(dt, { moving: p.moving, running: p.running, lookDX: this.input.mouseDX, lookDY: this.input.mouseDY, time });
+  }
+}

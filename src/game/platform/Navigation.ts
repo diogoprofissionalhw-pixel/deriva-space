@@ -1,0 +1,271 @@
+import * as THREE from 'three';
+import type { Game } from '../core/Game';
+import { bus } from '../core/EventBus';
+import { regionAt, DEEP_SPACE, REGIONS, type Region } from '../world/regions';
+import { PLANETS, type PlanetDef } from '../world/planets';
+
+export interface Destination { id: string; nome: string; kind: 'planeta' | 'regiao'; pos: THREE.Vector3; chegada: number }
+
+/** Todos os destinos do mapa estelar. */
+export function destinations(): Destination[] {
+  return [
+    ...PLANETS.map((p) => ({ id: p.id, nome: p.nome, kind: 'planeta' as const, pos: p.pos, chegada: p.raio + 450 })),
+    ...REGIONS.map((r) => ({ id: r.id, nome: r.nome, kind: 'regiao' as const, pos: r.center, chegada: r.radius * 0.5 })),
+  ];
+}
+
+/**
+ * Navegação: no Leme [E], W/S aceleram e A/D giram. [R] liga a navegação
+ * automática (a plataforma segue em frente sozinha, W/S mudam a potência).
+ * [M] abre o mapa estelar e traça rota (cruzeiro 3x fora das regiões).
+ * Perto de um planeta, [P] pousa a plataforma inteira; pousado, [P] decola.
+ * Cada propulsor ligado por fio deixa a plataforma mais rápida.
+ */
+export class Navigation {
+  piloting = false;
+  velocity = new THREE.Vector3();
+  yawRate = 0;
+  throttle = 0;
+  steer = 0;
+  region: Region = DEEP_SPACE;
+  visited = new Set<string>(['sucata']);
+  autopilot: Destination | null = null;
+  /** Navegação automática em frente: potência 0 (desligada) a 1. */
+  cruise = 0;
+  /** Planeta próximo o bastante para pousar. */
+  nearPlanet: PlanetDef | null = null;
+  private lastRegionId = '';
+  /** Comandos do leme vindos do convidado (quem hospeda aplica). */
+  remoteInput: { throttle: number; steer: number; t: number } | null = null;
+  private sendAcc = 0;
+
+  constructor(private game: Game) {}
+
+  get speed() { return this.velocity.length(); }
+  get landed() { return this.game.surface.active; }
+  /** Propulsores que empurram: só os ligados por fio à rede elétrica. */
+  thrusters() { return this.game.platform.poweredCount('propulsor'); }
+  /** Motor de ionização ligado à rede. */
+  private hasMotor() { return this.game.platform.poweredCount('motor_ion') > 0; }
+  /** Bônus dos propulsores melhorados. */
+  private boost() { return this.game.inventory.has('propulsores') ? 1.6 : 1; }
+
+  /** Aviso quando não há propulsor que funcione. */
+  private noThrustReason(): string {
+    const total = this.game.platform.count('propulsor');
+    return total === 0 ? 'Sem propulsores: construa ao menos um para a plataforma se mover'
+      : 'Propulsores sem energia: ligue-os com um fio até a cápsula [martelo → Q → Fio de energia]';
+  }
+
+  /** Algo capaz de mover a plataforma (propulsor ou motor ligado). */
+  canMove() { return this.thrusters() > 0 || this.hasMotor(); }
+
+  enter() {
+    if (!this.canMove()) bus.emit('toast', { text: this.noThrustReason(), tone: 'warn' });
+    this.piloting = true;
+    this.game.player.inputEnabled = false;
+  }
+
+  exit() {
+    this.piloting = false;
+    this.throttle = 0;
+    this.steer = 0;
+    this.game.player.inputEnabled = true;
+    if (this.cruise > 0) bus.emit('toast', { text: `A plataforma segue em frente no automático (${Math.round(this.cruise * 100)}%). Volte ao leme para virar ou parar.`, tone: 'info' });
+  }
+
+  setAutopilot(d: Destination | null) {
+    if (this.game.net?.isGuest) { this.game.net.act({ k: 'route', id: d?.id ?? null }); return; }
+    if (d && !this.canMove()) { bus.emit('toast', { text: this.noThrustReason(), tone: 'warn' }); return; }
+    if (this.landed) { bus.emit('toast', { text: 'Decole primeiro [P no leme]', tone: 'warn' }); return; }
+    this.autopilot = d;
+    if (d) { this.cruise = 0; bus.emit('toast', { text: `Rota traçada: ${d.nome}. Você pode andar pela plataforma durante a viagem.`, tone: 'good' }); }
+  }
+
+  /** Liga/ajusta (v > 0) ou desliga (0) a navegação automática em frente. */
+  setCruise(v: number, quiet = false) {
+    if (this.game.net?.isGuest) { this.game.net.act({ k: 'cruise', v }); return; }
+    v = THREE.MathUtils.clamp(Math.round(v * 4) / 4, 0, 1);
+    if (v > 0 && !this.canMove()) { bus.emit('toast', { text: this.noThrustReason(), tone: 'warn' }); return; }
+    if (v > 0 && this.landed) { bus.emit('toast', { text: 'Decole primeiro [P no leme]', tone: 'warn' }); return; }
+    const was = this.cruise;
+    this.cruise = v;
+    if (v > 0) this.autopilot = null;
+    if (quiet) return;
+    if (v > 0 && was === 0) bus.emit('toast', { text: `Navegação automática ligada (${Math.round(v * 100)}%): a plataforma segue em frente sozinha. Pode soltar o leme.`, tone: 'good' });
+    else if (v === 0 && was > 0) bus.emit('toast', { text: 'Navegação automática desligada', tone: 'info' });
+  }
+
+  /**
+   * Velocidade máxima atual (m/s). Cresce com cada propulsor ligado
+   * (rendimento um pouco decrescente, sem teto fixo).
+   */
+  maxSpeed(power = 1, withCruise = true) {
+    const n = this.thrusters();
+    const cruise = withCruise && this.autopilot && this.region === DEEP_SPACE ? 3 : 1;
+    return (3 * Math.pow(n, 0.8) * this.boost() + (this.hasMotor() ? 14 : 0)) * power * cruise;
+  }
+
+  /** Velocidade de cruzeiro da rota no mapa (para estimar o tempo). */
+  routeSpeed() { return Math.max(0.1, this.maxSpeed(1, false) * 3); }
+
+  update(dt: number) {
+    const g = this.game;
+    const inp = g.input;
+    if (g.net?.isGuest) { this.guestUpdate(dt); return; }
+    const helm = [...g.platform.cells.values()].find((c) => c.type === 'leme');
+    if (this.piloting && (!helm || inp.wasPressed('KeyE') || inp.wasPressed('Escape'))) this.exit();
+    if (!helm && this.cruise > 0) this.setCruise(0);
+
+    // pousar / decolar
+    const group = g.platform.group;
+    this.nearPlanet = null;
+    if (!this.landed) for (const p of PLANETS) if (group.position.distanceTo(p.pos) < p.raio + 900) this.nearPlanet = p;
+    if (this.piloting && inp.wasPressed('KeyP')) {
+      if (this.landed) { g.takeoff(); return; }
+      if (this.nearPlanet) { this.velocity.set(0, 0, 0); this.yawRate = 0; this.autopilot = null; this.cruise = 0; g.land(this.nearPlanet); return; }
+      bus.emit('toast', { text: 'Nenhum planeta perto o bastante para pousar', tone: 'warn' });
+    }
+    if (this.piloting && inp.wasPressed('KeyM')) g.starMap.show();
+    if (this.landed) {
+      for (const c of g.platform.cells.values()) if (c.type === 'propulsor') c.mesh.userData.thrust = 0;
+      return;
+    }
+
+    const n = this.thrusters();
+    const motor = this.hasMotor();
+    if (n === 0 && !motor && this.cruise > 0) { this.cruise = 0; bus.emit('toast', { text: `Navegação automática parou: ${this.noThrustReason().toLowerCase()}`, tone: 'warn' }); }
+    let wantThrottle = 0;
+    let wantSteer = 0;
+    if (this.piloting && !inp.uiCapture) {
+      if (inp.wasPressed('KeyR')) this.setCruise(this.cruise > 0 ? 0 : 1);
+      if (this.cruise > 0) {
+        // automático: W/S mudam a potência em passos de 25%
+        if (inp.wasPressed('KeyW')) this.setCruise(this.cruise + 0.25, true);
+        if (inp.wasPressed('KeyS')) this.setCruise(this.cruise - 0.25);
+      } else {
+        if (inp.isDown('KeyW')) wantThrottle += 1;
+        if (inp.isDown('KeyS')) wantThrottle -= 0.5;
+      }
+      if (inp.isDown('KeyA')) wantSteer += 1;
+      if (inp.isDown('KeyD')) wantSteer -= 1;
+      if ((wantThrottle !== 0 || wantSteer !== 0) && this.autopilot) { this.autopilot = null; bus.emit('toast', { text: 'Piloto automático desligado', tone: 'info' }); }
+    }
+    const ri = this.remoteInput;
+    if (!this.piloting && ri && performance.now() - ri.t < 500) {
+      if (this.cruise === 0) wantThrottle = ri.throttle;
+      wantSteer = ri.steer;
+      if ((wantThrottle !== 0 || ri.steer !== 0) && this.autopilot) this.autopilot = null;
+    }
+    if (this.cruise > 0) wantThrottle = this.cruise;
+
+    // piloto automático: vira para o destino e acelera
+    if (this.autopilot) {
+      const to = this.autopilot.pos.clone().sub(group.position);
+      to.y = 0;
+      const dist = to.length();
+      if (dist < this.autopilot.chegada) {
+        bus.emit('toast', { text: `Chegamos: ${this.autopilot.nome}${this.autopilot.kind === 'planeta' ? ' — no leme, aperte P para pousar' : ''}`, tone: 'good' });
+        this.autopilot = null;
+        this.velocity.multiplyScalar(0.2);
+      } else {
+        const targetYaw = Math.atan2(-to.x, -to.z);
+        const diff = Math.atan2(Math.sin(targetYaw - group.rotation.y), Math.cos(targetYaw - group.rotation.y));
+        wantSteer = THREE.MathUtils.clamp(diff * 2, -1, 1);
+        // desacelera ao se aproximar
+        const brake = THREE.MathUtils.clamp((dist - this.autopilot.chegada) / 250, 0.15, 1);
+        wantThrottle = Math.abs(diff) < 0.4 ? brake : 0.15;
+      }
+    }
+
+    this.throttle += (wantThrottle - this.throttle) * Math.min(1, dt * 3);
+    this.steer += (wantSteer - this.steer) * Math.min(1, dt * 4);
+
+    const effort = Math.abs(this.throttle);
+    const boost = this.boost();
+    g.survival.extraDemand += effort * (n * 0.3 * (boost > 1 ? 0.7 : 1) + (motor ? 2 : 0));
+    const powered = g.survival.energy > 1 || g.survival.powerRatio > 0.4;
+    const power = powered ? 1 : 0.45;
+
+    const maxSpeed = this.maxSpeed(power) * Math.max(0.25, Math.abs(this.cruise > 0 ? this.cruise : 1));
+    const accel = ((n > 0 ? 0.4 + n * 0.3 : 0) * boost + (motor ? 1.5 : 0)) * (this.autopilot && this.region === DEEP_SPACE ? 3 : 1);
+    const forward = new THREE.Vector3(0, 0, -1).applyAxisAngle(new THREE.Vector3(0, 1, 0), group.rotation.y);
+    this.velocity.addScaledVector(forward, this.throttle * accel * power * dt);
+    this.velocity.multiplyScalar(Math.exp(-0.12 * dt));
+    if (this.velocity.length() > Math.max(maxSpeed, 0.01)) this.velocity.setLength(Math.max(maxSpeed, this.velocity.length() - dt * 4));
+    const targetYaw = n > 0 || motor ? this.steer * (0.18 + Math.min(0.25, n * 0.04)) * power : 0;
+    this.yawRate += (targetYaw - this.yawRate) * Math.min(1, dt * 2);
+
+    for (const c of g.platform.cells.values()) {
+      if (c.type === 'propulsor') c.mesh.userData.thrust = Math.max(0, this.throttle) * power;
+      if (c.type === 'leme') c.mesh.userData.steer = this.steer;
+    }
+
+    if (this.velocity.lengthSq() < 1e-6 && Math.abs(this.yawRate) < 1e-5) { this.checkRegion(); return; }
+
+    const prevPos = group.position.clone();
+    const dYaw = this.yawRate * dt;
+    group.position.addScaledVector(this.velocity, dt);
+    // não atravessar planetas
+    for (const p of PLANETS) {
+      const d = group.position.clone().sub(p.pos);
+      const min = p.raio + 250;
+      if (d.length() < min) { group.position.copy(p.pos).addScaledVector(d.normalize(), min); this.velocity.multiplyScalar(0.5); }
+    }
+    group.rotation.y += dYaw;
+    group.updateMatrixWorld(true);
+    const pl = g.player;
+    if (pl.grounded || g.platform.distanceTo(pl.feet) < 6) {
+      const rel = pl.position.clone().sub(prevPos).applyAxisAngle(new THREE.Vector3(0, 1, 0), dYaw);
+      pl.position.copy(group.position).add(rel);
+      pl.yaw += dYaw;
+    }
+    g.meteors.platformVelocity.copy(this.velocity);
+    this.checkRegion();
+  }
+
+  /** Convidado: o leme envia comandos; a plataforma vem de quem hospeda. */
+  private guestUpdate(dt: number) {
+    const g = this.game;
+    const inp = g.input;
+    const helm = [...g.platform.cells.values()].find((c) => c.type === 'leme');
+    if (this.piloting && (!helm || inp.wasPressed('KeyE') || inp.wasPressed('Escape'))) this.exit();
+    this.nearPlanet = null;
+    if (!this.landed) for (const p of PLANETS) if (g.platform.group.position.distanceTo(p.pos) < p.raio + 900) this.nearPlanet = p;
+    if (this.piloting) {
+      if (inp.wasPressed('KeyP')) g.net!.act(this.landed ? { k: 'takeoff' } : { k: 'land' });
+      if (inp.wasPressed('KeyM')) g.starMap.show();
+      let th = 0, st = 0;
+      if (!inp.uiCapture) {
+        if (inp.wasPressed('KeyR')) this.setCruise(this.cruise > 0 ? 0 : 1);
+        if (this.cruise > 0) {
+          if (inp.wasPressed('KeyW')) this.setCruise(this.cruise + 0.25);
+          if (inp.wasPressed('KeyS')) this.setCruise(this.cruise - 0.25);
+        } else {
+          if (inp.isDown('KeyW')) th += 1;
+          if (inp.isDown('KeyS')) th -= 0.5;
+        }
+        if (inp.isDown('KeyA')) st += 1;
+        if (inp.isDown('KeyD')) st -= 1;
+      }
+      this.sendAcc += dt;
+      if (this.sendAcc > 0.1) { this.sendAcc = 0; g.net!.act({ k: 'nav', th, st }); }
+    }
+    this.checkRegion();
+  }
+
+  private checkRegion() {
+    const r = regionAt(this.game.platform.group.position) ?? DEEP_SPACE;
+    this.region = r;
+    const id = r === DEEP_SPACE ? 'aberto' : r.id;
+    if (id === this.lastRegionId) return;
+    const first = this.lastRegionId === '';
+    this.lastRegionId = id;
+    if (first) return;
+    this.game.hud.banner(r.nome, r.descricao);
+    if (r !== DEEP_SPACE && !this.visited.has(r.id)) {
+      this.visited.add(r.id);
+      bus.emit('regionEntered', { regionId: r.id });
+    }
+  }
+}

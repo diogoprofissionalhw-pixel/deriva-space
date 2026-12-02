@@ -1,0 +1,392 @@
+import * as THREE from 'three';
+import { MODULES } from '../platform/modules';
+import type { Game } from '../core/Game';
+import { createTransport, type NetMessage, type Transport } from './Transport';
+import { Avatar, type Appearance } from '../player/Avatar';
+import { bus } from '../core/EventBus';
+import { planetById } from '../world/planets';
+import type { ModuleId } from '../platform/modules';
+import { destinations } from '../platform/Navigation';
+import type { Target } from '../world/targets';
+import type { StationId } from '../crafting/recipes';
+import type { Meteor } from '../world/Meteors';
+
+export type Action =
+  | { k: 'build'; x: number; y: number; z: number; type: ModuleId }
+  | { k: 'decon' | 'repair' | 'collect'; x: number; y: number; z: number }
+  | { k: 'hook' | 'unhook' | 'net'; id: number; src: 'd' | 'm' | 'n' }
+  | { k: 'mine'; id: number; dt: number }
+  | { k: 'scan'; id: number }
+  | { k: 'craft'; r: string; n: number }
+  | { k: 'cancel'; s: StationId; i: number }
+  | { k: 'eat' }
+  | { k: 'nav'; th: number; st: number }
+  | { k: 'land' } | { k: 'takeoff' }
+  | { k: 'route'; id: string | null }
+  | { k: 'cruise'; v: number }
+  | { k: 'wire'; a: number[]; b: number[] }
+  | { k: 'unwire'; x: number; y: number; z: number };
+
+interface Peer {
+  id: string; look: Appearance; avatar: Avatar; holder: THREE.Group;
+  local: THREE.Vector3; cur: THREE.Vector3; hand: THREE.Vector3;
+  yaw: number; pitch: number; held: string; spd: number; gr: boolean; pilot: boolean; seen: number;
+}
+
+const v3 = (a: number[]) => new THREE.Vector3(a[0], a[1], a[2]);
+const arr = (v: THREE.Vector3) => [+v.x.toFixed(3), +v.y.toFixed(3), +v.z.toFixed(3)];
+
+/**
+ * Sessão de jogo em dupla. Quem cria a sala hospeda o mundo e o envia
+ * ~8x/s; cada jogador envia sua posição ~15x/s. Ações do convidado
+ * (construir, gancho, fabricar, pilotar...) são executadas por quem hospeda.
+ */
+export class NetSession {
+  readonly id = Math.random().toString(36).slice(2, 10);
+  readonly peers = new Map<string, Peer>();
+  connected = false;
+  status = 'conectando…';
+  private transport: Transport;
+  private accP = 0;
+  private accW = 0;
+  private accC = 0;
+  private cellsSig = '';
+  private owners = new Map<Target, string>();
+  private plat = { pos: new THREE.Vector3(), rot: 0, vel: new THREE.Vector3(), yr: 0, t: 0, has: false };
+  private lastInv: Record<string, number> | null = null;
+  private helloTimer = 0;
+
+  constructor(private game: Game, public role: 'host' | 'guest', public room: string, serverUrl: string, public look: Appearance) {
+    this.transport = createTransport(serverUrl);
+  }
+
+  get isGuest() { return this.role === 'guest'; }
+  get isHost() { return this.role === 'host'; }
+  get transportKind() { return this.transport.kind; }
+
+  async start() {
+    this.transport.onMessage((m) => this.onMessage(m));
+    await this.transport.connect(this.room);
+    window.addEventListener('beforeunload', () => this.send({ t: 'bye' }));
+    if (this.isHost) { this.connected = true; this.status = 'aguardando a dupla'; return; }
+    // convidado: o mundo vem de quem hospeda
+    const g = this.game;
+    for (const p of g.debris.pieces) { p.dead = true; g.scene.remove(p.object); }
+    g.debris.pieces = [];
+    for (const m of g.meteors.list) { m.dead = true; g.scene.remove(m.object); }
+    g.meteors.list = [];
+    this.send({ t: 'hello', look: this.look });
+  }
+
+  send(m: Omit<NetMessage, 'from'>) { this.transport.send({ ...m, from: this.id } as NetMessage); }
+
+  /** Executa (quem hospeda) ou envia (convidado) uma ação sobre o mundo. */
+  act(a: Action) {
+    if (this.isHost) this.handleAct(a, this.id);
+    else this.send({ t: 'act', a });
+  }
+
+  // ─── Recebimento ────────────────────────────────────────────────────
+  private onMessage(m: NetMessage) {
+    if (m.from === this.id || (m.to && m.to !== this.id)) return;
+    const g = this.game;
+    switch (m.t) {
+      case 'hello':
+        if (this.isHost) {
+          this.send({ t: 'welcome', to: m.from, cells: this.cellsList(), wires: g.platform.wires.serialize(), w: this.worldSnapshot(), look: this.look });
+          g.hud.toast(`${(m.look as Appearance).name} entrou na sala`, 'good');
+        }
+        break;
+      case 'welcome':
+        if (this.isGuest) {
+          this.applyCells(m.cells as (string | number)[][]);
+          g.platform.wires.apply((m.wires as number[][]) ?? []);
+          this.applyWorld(m.w as Record<string, unknown>, true);
+          this.connected = true;
+          this.status = 'conectado';
+          g.hud.toast(`Conectado à sala ${this.room}`, 'good');
+          const sp = g.freeFloorNear(0, 0, 1);
+          if (sp) g.player.placeAt(g.platform.floorTop(sp));
+        }
+        break;
+      case 'p': this.onPlayer(m); break;
+      case 'w': if (this.isGuest && this.connected) this.applyWorld(m.w as Record<string, unknown>, false); break;
+      case 'cells':
+        if (this.isGuest && this.connected) { this.applyCells(m.cells as (string | number)[][]); g.platform.wires.apply((m.wires as number[][]) ?? []); }
+        break;
+      case 'act': if (this.isHost) this.handleAct(m.a as Action, m.from); break;
+      case 'ate': g.survival.satiety = Math.min(100, g.survival.satiety + (m.amt as number)); if ((m.amt as number) > 0) bus.emit('toast', { text: 'Você comeu', tone: 'good' }); else bus.emit('toast', { text: 'Nada para comer', tone: 'warn' }); break;
+      case 'eco': g.eco.push('ECO', m.text as string, 0, m.color as string, true); break;
+      case 'bye': this.removePeer(m.from); break;
+    }
+  }
+
+  private onPlayer(m: NetMessage) {
+    let p = this.peers.get(m.from);
+    const look = m.look as Appearance;
+    if (!p) {
+      const avatar = new Avatar(look, true);
+      const holder = new THREE.Group();
+      holder.add(avatar.group);
+      this.game.scene.add(holder);
+      p = { id: m.from, look, avatar, holder, local: v3(m.l as number[]), cur: v3(m.l as number[]), hand: v3(m.h as number[]), yaw: 0, pitch: 0, held: '', spd: 0, gr: true, pilot: false, seen: 0 };
+      this.peers.set(m.from, p);
+      if (this.isHost) this.status = `${look.name} conectado(a)`;
+    }
+    p.local.copy(v3(m.l as number[]));
+    p.hand.copy(v3(m.h as number[]));
+    p.yaw = m.yaw as number;
+    p.pitch = m.pitch as number;
+    p.held = m.held as string;
+    p.spd = m.spd as number;
+    p.gr = !!m.gr;
+    p.pilot = !!m.pilot;
+    p.seen = performance.now();
+  }
+
+  private removePeer(id: string) {
+    const p = this.peers.get(id);
+    if (!p) return;
+    this.game.scene.remove(p.holder);
+    this.peers.delete(id);
+    this.game.hud.toast(`${p.look.name} saiu da sala`, 'warn');
+    if (this.isHost) this.status = 'aguardando a dupla';
+  }
+
+  // ─── Quem hospeda: ações do convidado ───────────────────────────────
+  private peerWorld(id: string, which: 'pos' | 'hand') {
+    const p = this.peers.get(id);
+    const g = this.game;
+    if (!p) return g.player.position.clone();
+    return g.platform.group.localToWorld((which === 'hand' ? p.hand : p.local).clone());
+  }
+
+  private findTarget(src: 'd' | 'm' | 'n', id: number): Target | undefined {
+    const g = this.game;
+    const list: Target[] = src === 'd' ? g.debris.pieces : src === 'm' ? g.meteors.list : g.surface.targets();
+    return list.find((t) => t.id === id && !t.dead);
+  }
+
+  private handleAct(a: Action, from: string) {
+    const g = this.game;
+    switch (a.k) {
+      case 'build': {
+        const t = { x: a.x, y: a.y, z: a.z };
+        if (MODULES[a.type] && !g.build.blocker(a.type, t, true)) g.build.place(a.type, t, true);
+        break;
+      }
+      case 'decon': case 'repair': {
+        const c = g.platform.get(a.x, a.y, a.z);
+        if (c) { if (a.k === 'decon') g.build.deconstruct(c, true); else g.build.repair(c, true); }
+        break;
+      }
+      case 'collect': {
+        const c = g.platform.get(a.x, a.y, a.z);
+        if (c?.type === 'rede') g.nets.collect(c);
+        break;
+      }
+      case 'hook': case 'net': {
+        const t = this.findTarget(a.src, a.id);
+        if (!t || t.hooked) break;
+        if (a.k === 'net' && t.fragment) break;
+        t.hooked = true;
+        if (a.k === 'net') t.netted = true;
+        this.owners.set(t, from);
+        break;
+      }
+      case 'unhook': {
+        const t = this.findTarget(a.src, a.id);
+        if (t && this.owners.get(t) === from) { t.hooked = false; t.pullTo = undefined; this.owners.delete(t); }
+        break;
+      }
+      case 'mine': {
+        const m = this.findTarget('m', a.id) as Meteor | undefined;
+        if (!m) break;
+        g.survival.extraDemand += 2.5;
+        const powered = g.survival.energy > 1 || g.survival.powerRatio > 0.5;
+        g.meteors.mine(m, Math.min(0.3, a.dt), powered ? 1 : 0.25, this.peerWorld(from, 'pos'), () => {}, (id, n) => g.inventory.add(id, n));
+        break;
+      }
+      case 'scan': { const t = this.findTarget('d', a.id); if (t) g.scanner.complete(t); break; }
+      case 'craft': g.crafting.enqueue(a.r, a.n); break;
+      case 'cancel': g.crafting.cancel(a.s, a.i); break;
+      case 'eat': {
+        const s = g.survival;
+        let amt = 0;
+        if (s.food >= 10) { s.food -= 10; amt = 30; }
+        else if (g.inventory.remove('fruta')) amt = 40;
+        else if (g.inventory.remove('racao')) amt = 35;
+        this.send({ t: 'ate', to: from, amt });
+        break;
+      }
+      case 'nav': g.nav.remoteInput = { throttle: a.th, steer: a.st, t: performance.now() }; break;
+      case 'land': if (g.nav.nearPlanet) g.land(g.nav.nearPlanet); break;
+      case 'takeoff': g.takeoff(); break;
+      case 'route': g.nav.setAutopilot(a.id ? destinations().find((d) => d.id === a.id) ?? null : null); break;
+      case 'cruise': g.nav.setCruise(a.v); break;
+      case 'wire': {
+        const ca = g.platform.get(a.a[0], a.a[1], a.a[2]), cb = g.platform.get(a.b[0], a.b[1], a.b[2]);
+        if (ca && cb) g.build.placeWire(ca, cb, true);
+        break;
+      }
+      case 'unwire': { const c = g.platform.get(a.x, a.y, a.z); if (c) g.build.removeWires(c, true); break; }
+    }
+  }
+
+  // ─── Estado do mundo ────────────────────────────────────────────────
+  private cellsList() {
+    return [...this.game.platform.cells.values()].map((c) => [c.x, c.y, c.z, c.type, Math.round(c.hp), c.type === 'rede' ? (c.store ?? []).map((s) => s.kind).join(',') : '']);
+  }
+
+  private worldSnapshot() {
+    const g = this.game;
+    const s = g.survival;
+    const gp = g.platform.group;
+    return {
+      plat: [...arr(gp.position), +gp.rotation.y.toFixed(4)], vel: arr(g.nav.velocity), yr: g.nav.yawRate,
+      nv: [+g.nav.throttle.toFixed(2), +g.nav.steer.toFixed(2)], ap: g.nav.autopilot?.id ?? null, cr: g.nav.cruise,
+      landed: g.surface.planet?.id ?? null, seed: g.surface.seed,
+      surv: [s.energy, s.energyCap, s.oxygen, s.oxygenCap, s.food, s.foodCap, s.powerRatio, s.energyIn, s.energyOut, s.capsuleHealth].map((v) => +v.toFixed(2)),
+      inv: g.inventory.items, q: g.crafting.queues,
+      unl: { r: [...g.crafting.unlockedRecipes], m: [...g.crafting.unlockedModules], s: g.crafting.scanProgress },
+      deb: g.surface.active ? [] : g.debris.snapshot(), met: g.surface.active ? [] : g.meteors.snapshot(), nodes: g.surface.active ? g.surface.snapshot() : [],
+      ev: [g.events.phase, +g.events.timer.toFixed(1)], eco: [g.eco.memory, g.eco.objectiveIndex],
+    };
+  }
+
+  private applyCells(list: (string | number)[][]) {
+    const P = this.game.platform;
+    const keys = new Set<string>();
+    for (const [x, y, z, type, hp, kinds] of list as [number, number, number, ModuleId, number, string?][]) {
+      keys.add(`${x},${y},${z}`);
+      const c = P.get(x, y, z);
+      if (c && c.type !== type) P.remove(c);
+      const cell = P.get(x, y, z) ?? P.add(x, y, z, type);
+      if (cell) cell.hp = hp;
+      if (cell && type === 'rede') this.game.nets.setKinds(cell, kinds ? kinds.split(',') : []);
+    }
+    for (const c of [...P.cells.values()]) if (!keys.has(c.key)) P.remove(c);
+  }
+
+  private applyWorld(w: Record<string, unknown>, first: boolean) {
+    const g = this.game;
+    const plat = w.plat as number[];
+    this.plat = { pos: v3(plat), rot: plat[3], vel: v3(w.vel as number[]), yr: w.yr as number, t: performance.now(), has: true };
+    if (first) { g.platform.group.position.copy(this.plat.pos); g.platform.group.rotation.y = this.plat.rot; g.platform.group.updateMatrixWorld(true); }
+    g.nav.velocity.copy(this.plat.vel);
+    const nv = w.nv as number[];
+    for (const c of g.platform.cells.values()) {
+      if (c.type === 'propulsor') c.mesh.userData.thrust = Math.max(0, nv[0]);
+      if (c.type === 'leme') c.mesh.userData.steer = nv[1];
+    }
+    g.nav.autopilot = w.ap ? destinations().find((d) => d.id === w.ap) ?? null : null;
+    g.nav.cruise = (w.cr as number) ?? 0;
+    // pouso/decolagem
+    const landed = w.landed as string | null;
+    if (landed && !g.surface.active) { const p = planetById(landed); if (p) g.land(p, first, w.seed as number); }
+    if (!landed && g.surface.active) g.takeoff();
+    // plataforma
+    const s = g.survival;
+    [s.energy, s.energyCap, s.oxygen, s.oxygenCap, s.food, s.foodCap, s.powerRatio, s.energyIn, s.energyOut, s.capsuleHealth] = w.surv as number[];
+    // inventário compartilhado (avisa o que entrou)
+    const inv = w.inv as Record<string, number>;
+    if (this.lastInv && !first) {
+      for (const [k, v] of Object.entries(inv)) {
+        const gain = Math.floor(v) - Math.floor(this.lastInv[k] ?? 0);
+        if (gain > 0) bus.emit('itemGained', { id: k, amount: gain });
+      }
+    }
+    this.lastInv = { ...inv };
+    g.inventory.items = { ...inv };
+    g.crafting.queues = w.q as typeof g.crafting.queues;
+    const unl = w.unl as { r: string[]; m: ModuleId[]; s: Record<string, number> };
+    g.crafting.unlockedRecipes = new Set(unl.r);
+    g.crafting.unlockedModules = new Set(unl.m);
+    g.crafting.scanProgress = unl.s;
+    if (!g.surface.active) {
+      g.debris.mirror(w.deb as Parameters<typeof g.debris.mirror>[0]);
+      g.meteors.mirror(w.met as Parameters<typeof g.meteors.mirror>[0]);
+    } else g.surface.mirror(w.nodes as number[][]);
+    const ev = w.ev as [typeof g.events.phase, number];
+    g.events.phase = ev[0];
+    g.events.timer = ev[1];
+    const eco = w.eco as number[];
+    g.eco.memory = eco[0];
+    g.eco.objectiveIndex = eco[1];
+  }
+
+  /** Repasse das falas da ECO para o convidado. */
+  shareEco(text: string, color: string) { if (this.isHost && this.peers.size) this.send({ t: 'eco', text, color }); }
+
+  // ─── Por quadro ─────────────────────────────────────────────────────
+  update(dt: number) {
+    const g = this.game;
+    const now = performance.now();
+    const gp = g.platform.group;
+
+    if (this.isGuest && !this.connected) {
+      this.helloTimer -= dt;
+      if (this.helloTimer <= 0) { this.helloTimer = 1; this.send({ t: 'hello', look: this.look }); }
+    }
+
+    // convidado: plataforma segue quem hospeda (com previsão) e carrega o jogador
+    if (this.isGuest && this.plat.has) {
+      const age = (now - this.plat.t) / 1000;
+      const predPos = this.plat.pos.clone().addScaledVector(this.plat.vel, Math.min(age, 0.5));
+      const predRot = this.plat.rot + this.plat.yr * Math.min(age, 0.5);
+      const prevPos = gp.position.clone();
+      const prevRot = gp.rotation.y;
+      gp.position.lerp(predPos, Math.min(1, dt * 10));
+      gp.rotation.y += Math.atan2(Math.sin(predRot - gp.rotation.y), Math.cos(predRot - gp.rotation.y)) * Math.min(1, dt * 10);
+      gp.updateMatrixWorld(true);
+      const dYaw = gp.rotation.y - prevRot;
+      const pl = g.player;
+      if (pl.grounded || g.platform.distanceTo(pl.feet) < 6) {
+        const rel = pl.position.clone().sub(prevPos).applyAxisAngle(new THREE.Vector3(0, 1, 0), dYaw);
+        pl.position.copy(gp.position).add(rel);
+        pl.yaw += dYaw;
+      }
+      if (!g.surface.active) g.meteors.extrapolate(dt);
+    }
+
+    // quem hospeda: objetos puxados pelo convidado vão até a mão dele
+    if (this.isHost) {
+      for (const [t, owner] of this.owners) {
+        if (t.dead || !t.hooked) { t.pullTo = undefined; this.owners.delete(t); continue; }
+        t.pullTo = this.peerWorld(owner, 'hand');
+      }
+    }
+
+    // envio do meu jogador (~15x/s)
+    this.accP += dt;
+    if (this.accP > 1 / 15) {
+      this.accP = 0;
+      const p = g.player;
+      const slot = g.tools.slots[g.tools.selected];
+      this.send({
+        t: 'p', look: this.look, l: arr(gp.worldToLocal(p.position.clone())), h: arr(gp.worldToLocal(g.tools.hand)),
+        yaw: +(p.yaw - gp.rotation.y).toFixed(3), pitch: +p.pitch.toFixed(3), held: slot?.id ?? '',
+        spd: +Math.hypot(p.velocity.x - g.nav.velocity.x, p.velocity.z - g.nav.velocity.z).toFixed(2), gr: p.grounded ? 1 : 0, pilot: g.nav.piloting ? 1 : 0,
+      });
+    }
+    // quem hospeda envia o mundo (~8x/s) e as peças da plataforma quando mudam
+    if (this.isHost && this.peers.size) {
+      this.accW += dt;
+      if (this.accW > 1 / 8) { this.accW = 0; this.send({ t: 'w', w: this.worldSnapshot() }); }
+      this.accC += dt;
+      const sig = [...g.platform.cells.values()].map((c) => c.key + c.type + (c.store?.length ?? '')).join('|') + '#' + [...g.platform.wires.list.keys()].join(';');
+      if (sig !== this.cellsSig || this.accC > 2) { this.cellsSig = sig; this.accC = 0; this.send({ t: 'cells', cells: this.cellsList(), wires: g.platform.wires.serialize() }); }
+    }
+
+    // avatares da dupla
+    for (const p of this.peers.values()) {
+      if (now - p.seen > 6000) { this.removePeer(p.id); continue; }
+      p.cur.lerp(p.local, Math.min(1, dt * 12));
+      const world = gp.localToWorld(p.cur.clone());
+      p.holder.position.set(world.x, world.y - 1.6, world.z);
+      p.holder.rotation.y = gp.rotation.y + p.yaw + Math.PI;
+      p.avatar.setHeld(p.held);
+      p.avatar.animate(dt, p.spd, p.gr, p.pitch);
+    }
+  }
+}

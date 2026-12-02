@@ -1,0 +1,293 @@
+import * as THREE from 'three';
+import { toolDisplayModel, type ToolKind } from './toolModels';
+import { RoundedBoxGeometry } from 'three/examples/jsm/geometries/RoundedBoxGeometry.js';
+
+/**
+ * Modelos 3D simples de cada item. O mesmo modelo é usado no ícone do
+ * inventário, no objeto flutuando no espaço e no item segurado na mão.
+ * Cores limpas e formas legíveis (inspirado no visual do Raft).
+ */
+const mats = new Map<string, THREE.Material>();
+function mat(key: string, make: () => THREE.Material) {
+  let m = mats.get(key);
+  if (!m) { m = make(); mats.set(key, m); }
+  return m;
+}
+const std = (key: string, color: number, metal = 0.3, rough = 0.5, extra: Partial<THREE.MeshPhysicalMaterialParameters> = {}) =>
+  mat(key, () => new THREE.MeshStandardMaterial({ color, metalness: metal, roughness: rough, ...extra }));
+const glowM = (key: string, color: number, intensity = 2) =>
+  mat(key, () => new THREE.MeshStandardMaterial({ color: 0x111111, emissive: color, emissiveIntensity: intensity }));
+
+/** Gerador pseudoaleatório fixo (as pedras ficam iguais em todo lugar). */
+function rng(seed: number) {
+  let s = seed;
+  return () => { s = (s * 16807) % 2147483647; return s / 2147483647; };
+}
+
+function rockGeo(seed: number, r = 0.4) {
+  const R = rng(seed);
+  const g = new THREE.IcosahedronGeometry(r, 1);
+  const pos = g.attributes.position as THREE.BufferAttribute;
+  const v = new THREE.Vector3();
+  const seen = new Map<string, number>();
+  for (let i = 0; i < pos.count; i++) {
+    v.fromBufferAttribute(pos, i);
+    const k = `${v.x.toFixed(3)},${v.y.toFixed(3)},${v.z.toFixed(3)}`;
+    let f = seen.get(k);
+    if (f === undefined) { f = 0.78 + R() * 0.32; seen.set(k, f); }
+    v.multiplyScalar(f);
+    v.y *= 0.8;
+    pos.setXYZ(i, v.x, v.y, v.z);
+  }
+  const ng = g.toNonIndexed();
+  ng.computeVertexNormals();
+  return ng;
+}
+
+let solar: THREE.Texture | null = null;
+function solarTex() {
+  if (solar) return solar;
+  const c = document.createElement('canvas');
+  c.width = 128; c.height = 80;
+  const g = c.getContext('2d')!;
+  g.fillStyle = '#c9d1db'; g.fillRect(0, 0, 128, 80);
+  for (let x = 0; x < 6; x++) for (let y = 0; y < 4; y++) {
+    const gr = g.createLinearGradient(0, y * 20, 0, y * 20 + 18);
+    gr.addColorStop(0, '#3d6df2'); gr.addColorStop(1, '#1b3ea8');
+    g.fillStyle = gr; g.fillRect(3 + x * 21, 2 + y * 19.5, 19, 17);
+  }
+  g.strokeStyle = 'rgba(255,255,255,0.85)'; g.lineWidth = 2;
+  g.beginPath(); g.moveTo(70, 0); g.lineTo(80, 30); g.lineTo(66, 52); g.lineTo(76, 80); g.stroke();
+  solar = new THREE.CanvasTexture(c);
+  solar.colorSpace = THREE.SRGBColorSpace;
+  return solar;
+}
+
+const M = (geo: THREE.BufferGeometry, m: THREE.Material, x = 0, y = 0, z = 0) => { const o = new THREE.Mesh(geo, m); o.position.set(x, y, z); return o; };
+
+function rivets(g: THREE.Group, w: number, d: number, y: number, m: THREE.Material) {
+  const geo = new THREE.SphereGeometry(0.022, 8, 6);
+  for (const sx of [-1, 1]) for (const sz of [-1, 1]) g.add(M(geo, m, sx * (w / 2 - 0.06), y, sz * (d / 2 - 0.06)));
+}
+
+export { makeHookHead } from './toolModels';
+
+export function buildItemModel(id: string): THREE.Group {
+  const g = new THREE.Group();
+  const steel = std('steel', 0xb7c1cc, 0.55, 0.38);
+  const steelDark = std('steelDark', 0x7c8894, 0.5, 0.45);
+  const rust = std('rust', 0x9a6a48, 0.3, 0.7);
+  const dark = std('dark', 0x2b333d, 0.4, 0.5);
+  const orange = std('orange', 0xff8a2a, 0.1, 0.55);
+  const rope = std('rope', 0xd7b98a, 0, 0.9);
+
+  switch (id) {
+    case 'sucata': {
+      const a = M(new RoundedBoxGeometry(0.9, 0.06, 0.55, 2, 0.02), steelDark);
+      a.rotation.set(0.08, 0.3, 0.12);
+      g.add(a);
+      rivets(a as unknown as THREE.Group, 0.9, 0.55, 0.035, steel);
+      const b = M(new RoundedBoxGeometry(0.55, 0.06, 0.42, 2, 0.02), rust, 0.12, 0.11, 0.08);
+      b.rotation.set(-0.35, -0.6, 0.45);
+      g.add(b);
+      const c = M(new RoundedBoxGeometry(0.4, 0.05, 0.22, 2, 0.02), steel, -0.25, 0.05, -0.1);
+      c.rotation.set(0.6, 0.2, -0.5);
+      g.add(c);
+      break;
+    }
+    case 'fio': {
+      // fio de energia: rolo de cabo com veio luminoso e dois plugues
+      const cable = std('powerCable', 0x1d232b, 0.3, 0.5, { emissive: 0x18c8ff, emissiveIntensity: 0.9 });
+      for (let i = 0; i < 3; i++) {
+        const t = M(new THREE.TorusGeometry(0.28 - i * 0.02, 0.035, 10, 40), cable, 0, i * 0.045, 0);
+        t.rotation.set(Math.PI / 2 + i * 0.08, 0, i * 0.3);
+        g.add(t);
+      }
+      for (const [x, z, r] of [[0.36, 0.05, 0.3], [-0.3, 0.22, -0.9]] as const) {
+        const plug = M(new THREE.CylinderGeometry(0.07, 0.07, 0.2, 12), steelDark, x, 0.06, z);
+        plug.rotation.set(0, r, Math.PI / 2);
+        g.add(plug);
+        const tip = M(new THREE.CylinderGeometry(0.03, 0.03, 0.08, 8), glowM('plugTip', 0x6fe3ff, 2.2), x + Math.cos(r) * 0.13, 0.06, z - Math.sin(r) * 0.13);
+        tip.rotation.set(0, r, Math.PI / 2);
+        g.add(tip);
+      }
+      break;
+    }
+    case 'placa': {
+      const p = M(new RoundedBoxGeometry(0.8, 0.08, 0.8, 3, 0.03), steel);
+      g.add(p);
+      rivets(g, 0.8, 0.8, 0.045, steelDark);
+      g.add(M(new THREE.BoxGeometry(0.62, 0.005, 0.02), steelDark, 0, 0.042, 0));
+      break;
+    }
+    case 'cabo': {
+      for (let i = 0; i < 3; i++) {
+        const t = M(new THREE.TorusGeometry(0.3 - i * 0.015, 0.04, 10, 40), orange, i * 0.02, i * 0.03, 0);
+        t.rotation.set(Math.PI / 2 + i * 0.12, i * 0.2, 0);
+        g.add(t);
+      }
+      g.add(M(new RoundedBoxGeometry(0.12, 0.07, 0.07, 2, 0.02), dark, 0.36, 0.04, 0.05));
+      break;
+    }
+    case 'fiacao': case 'cabo_longo': {
+      const wire = id === 'fiacao' ? orange : rope;
+      g.add(M(new THREE.CylinderGeometry(0.22, 0.22, 0.3, 24), wire));
+      for (const y of [-0.17, 0.17]) g.add(M(new THREE.CylinderGeometry(0.32, 0.32, 0.04, 28), id === 'fiacao' ? dark : steelDark, 0, y, 0));
+      g.add(M(new THREE.CylinderGeometry(0.08, 0.08, 0.4, 12), steel));
+      g.rotation.x = Math.PI / 2;
+      break;
+    }
+    case 'painel': {
+      const top = new THREE.MeshStandardMaterial({ map: solarTex(), metalness: 0.4, roughness: 0.3 });
+      const p = M(new THREE.BoxGeometry(1.0, 0.04, 0.65), [steel, steel, top, steel, steel, steel] as unknown as THREE.Material);
+      g.add(p);
+      break;
+    }
+    case 'racao': {
+      g.add(M(new THREE.CylinderGeometry(0.2, 0.2, 0.46, 24), std('can', 0xd8dde3, 0.75, 0.3)));
+      g.add(M(new THREE.CylinderGeometry(0.205, 0.205, 0.26, 24), std('label', 0xffc23d, 0.1, 0.5)));
+      g.add(M(new THREE.CylinderGeometry(0.206, 0.206, 0.04, 24), std('labelRed', 0xe0503a, 0.1, 0.5)));
+      for (const y of [-0.23, 0.23]) g.add(M(new THREE.TorusGeometry(0.195, 0.015, 6, 24), steel, 0, y, 0).rotateX(Math.PI / 2));
+      break;
+    }
+    case 'caixa': {
+      g.add(M(new RoundedBoxGeometry(0.9, 0.55, 0.6, 3, 0.05), std('crate', 0xf2b33d, 0.2, 0.55)));
+      for (const x of [-0.3, 0.3]) g.add(M(new THREE.BoxGeometry(0.08, 0.57, 0.62), dark, x, 0, 0));
+      g.add(M(new THREE.BoxGeometry(0.2, 0.06, 0.04), steel, 0, 0.12, 0.31));
+      break;
+    }
+    case 'gravador': {
+      g.add(M(new RoundedBoxGeometry(0.24, 0.36, 0.1, 3, 0.03), dark));
+      g.add(M(new THREE.PlaneGeometry(0.17, 0.12), glowM('recScreen', 0x37d7ff, 1.8), 0, 0.07, 0.051));
+      g.add(M(new THREE.SphereGeometry(0.025, 8, 6), glowM('recDot', 0xff3040, 3), -0.06, -0.1, 0.05));
+      for (let i = 0; i < 3; i++) g.add(M(new THREE.BoxGeometry(0.1, 0.012, 0.01), steel, 0.04, -0.06 - i * 0.03, 0.051));
+      g.add(M(new THREE.CylinderGeometry(0.008, 0.008, 0.16), steel, 0.08, 0.25, 0));
+      break;
+    }
+    case 'destroco': {
+      g.add(M(new RoundedBoxGeometry(2.2, 0.8, 1.0, 3, 0.12), std('hull', 0x5b6470, 0.5, 0.5)));
+      g.add(M(new RoundedBoxGeometry(0.9, 0.5, 0.9, 2, 0.1), steelDark, 0.7, 0.55, 0));
+      const pipe = M(new THREE.CylinderGeometry(0.14, 0.14, 1.6, 12), rust, -0.4, 0.5, 0.35);
+      pipe.rotation.z = Math.PI / 2;
+      g.add(pipe);
+      g.add(M(new THREE.BoxGeometry(0.6, 0.3, 0.02), glowM('fragPanel', 0x5eead4, 2.2), -0.5, 0.05, 0.51));
+      g.add(M(new THREE.BoxGeometry(0.02, 0.4, 0.5), glowM('fragPanel', 0x5eead4, 2.2), 1.11, 0, 0));
+      break;
+    }
+    case 'ferro': case 'niquel': {
+      const base = id === 'ferro' ? 0x8b6b58 : 0x6f8f7d;
+      g.add(M(rockGeo(id === 'ferro' ? 7 : 13), std(`rock-${id}`, base, 0.2, 0.85, { flatShading: true })));
+      const fleck = std(`fleck-${id}`, id === 'ferro' ? 0xe0cdb8 : 0xc8f0d8, 0.9, 0.2);
+      const R = rng(id === 'ferro' ? 3 : 5);
+      for (let i = 0; i < 7; i++) {
+        const d = new THREE.Vector3(R() - 0.5, R() - 0.5, R() - 0.5).normalize().multiplyScalar(0.3);
+        const f = M(new THREE.OctahedronGeometry(0.05 + R() * 0.03), fleck, d.x, d.y * 0.8, d.z);
+        f.rotation.set(R() * 3, R() * 3, 0);
+        g.add(f);
+      }
+      break;
+    }
+    case 'gelo':
+      g.add(M(rockGeo(21, 0.42), std('ice', 0xd4f6ff, 0, 0.12, { flatShading: true, emissive: 0x2a7fa8, emissiveIntensity: 0.35, transparent: true, opacity: 0.92 })));
+      break;
+    case 'cristal': {
+      const cm = glowM('crystal', 0x5dffe8, 1.6);
+      for (const [x, y, z, s, r] of [[0, 0.1, 0, 1, 0], [0.16, -0.05, 0.05, 0.6, 0.6], [-0.14, -0.08, -0.04, 0.55, -0.5]]) {
+        const c = M(new THREE.OctahedronGeometry(0.22 * s), cm, x, y, z);
+        c.scale.y = 1.8;
+        c.rotation.z = r;
+        g.add(c);
+      }
+      break;
+    }
+    case 'nucleo': {
+      g.add(M(rockGeo(31, 0.4), std('coreRock', 0x2a1a33, 0.3, 0.8, { flatShading: true })));
+      const gm = glowM('coreGlow', 0xff3fd8, 2.5);
+      const R = rng(9);
+      for (let i = 0; i < 5; i++) {
+        const d = new THREE.Vector3(R() - 0.5, R() - 0.5, R() - 0.5).normalize().multiplyScalar(0.3);
+        const s = M(new THREE.OctahedronGeometry(0.07), gm, d.x, d.y, d.z);
+        s.scale.y = 2;
+        s.lookAt(d.clone().multiplyScalar(3));
+        g.add(s);
+      }
+      break;
+    }
+    case 'fruta': {
+      const f = M(new THREE.SphereGeometry(0.22, 20, 14), std('fruit', 0x23c9a8, 0.1, 0.35, { emissive: 0x19e0b8, emissiveIntensity: 0.9 }));
+      f.scale.set(1, 1.3, 1);
+      g.add(f);
+      g.add(M(new THREE.CylinderGeometry(0.015, 0.02, 0.12), std('stem', 0x5a3a7a, 0, 0.7), 0, 0.33, 0));
+      const leaf = M(new THREE.SphereGeometry(0.09, 10, 6), std('leaf', 0xb07cff, 0.1, 0.5, { emissive: 0x6a2ab0, emissiveIntensity: 0.6 }), 0.07, 0.36, 0);
+      leaf.scale.set(1.6, 0.25, 0.8);
+      g.add(leaf);
+      break;
+    }
+    case 'fragmento_anel': {
+      const arc = M(new THREE.TorusGeometry(0.5, 0.07, 10, 30, 1.3), std('ringFrag', 0xeef0ff, 0.8, 0.2, { emissive: 0x8070ff, emissiveIntensity: 0.6 }));
+      arc.rotation.z = -0.65;
+      g.add(arc);
+      break;
+    }
+    case 'hidrogenio': {
+      g.add(M(new THREE.CapsuleGeometry(0.17, 0.4, 8, 20), std('h2', 0xd96fc8, 0.5, 0.35)));
+      g.add(M(new THREE.CylinderGeometry(0.175, 0.175, 0.08, 20), std('white', 0xf2f4f7, 0.2, 0.4)));
+      g.add(M(new THREE.CylinderGeometry(0.05, 0.06, 0.1, 12), steel, 0, 0.42, 0));
+      break;
+    }
+    case 'agua': {
+      g.add(M(new THREE.CylinderGeometry(0.17, 0.17, 0.42, 20), std('waterBottle', 0x5cc8ff, 0, 0.1, { transparent: true, opacity: 0.75, emissive: 0x0a4a7a, emissiveIntensity: 0.4 })));
+      g.add(M(new THREE.CylinderGeometry(0.08, 0.1, 0.08, 16), std('cap', 0x1f6fd0, 0.2, 0.5), 0, 0.25, 0));
+      break;
+    }
+    case 'bateria': {
+      g.add(M(new THREE.CylinderGeometry(0.16, 0.16, 0.46, 20), dark));
+      g.add(M(new THREE.CylinderGeometry(0.162, 0.162, 0.14, 20), glowM('batt', 0x4dffb0, 1.6), 0, 0.05, 0));
+      g.add(M(new THREE.CylinderGeometry(0.05, 0.05, 0.06, 12), steel, 0, 0.26, 0));
+      break;
+    }
+    case 'liga': {
+      // dois lingotes empilhados
+      for (const [y, ry] of [[0, 0], [0.24, 0.5]]) {
+        const ingot = M(new THREE.CylinderGeometry(0.2, 0.28, 0.22, 4), std('ingot', 0xdfe6ee, 0.85, 0.22));
+        const w = new THREE.Group();
+        ingot.rotation.y = Math.PI / 4;
+        w.add(ingot);
+        w.scale.set(1.7, 1, 1);
+        w.position.y = y;
+        w.rotation.y = ry;
+        g.add(w);
+      }
+      break;
+    }
+    case 'supercondutor':
+      g.add(M(new THREE.TorusKnotGeometry(0.22, 0.06, 80, 10), std('super', 0xb07cff, 0.8, 0.25, { emissive: 0x5a2aa8, emissiveIntensity: 0.6 })));
+      break;
+    case 'nucleo_ion': {
+      g.add(M(new THREE.SphereGeometry(0.16, 20, 14), glowM('ion', 0xff6ae6, 2.4)));
+      for (const r of [0, 1.1]) g.add(M(new THREE.TorusGeometry(0.3, 0.025, 8, 36), steel).rotateX(Math.PI / 2 + r).rotateY(r * 0.5) as THREE.Mesh);
+      break;
+    }
+    case 'gancho': case 'martelo': case 'laser': case 'scanner': case 'rede':
+      return toolDisplayModel(id as ToolKind);
+    case 'traje': {
+      g.add(M(new THREE.SphereGeometry(0.32, 24, 18), std('helmet', 0xf0f3f6, 0.2, 0.4)));
+      const visor = M(new THREE.SphereGeometry(0.325, 24, 18, -0.9, 1.8, 0.9, 1.0), std('visor', 0x123a5a, 0.6, 0.1, { emissive: 0x1a6aa0, emissiveIntensity: 0.6 }));
+      g.add(visor);
+      g.add(M(new THREE.TorusGeometry(0.24, 0.05, 10, 28), orange, 0, -0.3, 0).rotateX(Math.PI / 2) as THREE.Mesh);
+      break;
+    }
+    case 'propulsores': {
+      for (const x of [-0.15, 0.15]) {
+        g.add(M(new THREE.CylinderGeometry(0.11, 0.11, 0.5, 16), steelDark, x, 0.05, 0));
+        g.add(M(new THREE.ConeGeometry(0.1, 0.16, 16, 1, true), dark, x, -0.27, 0).rotateX(Math.PI) as THREE.Mesh);
+        g.add(M(new THREE.CircleGeometry(0.08, 16), glowM('jet', 0xffa040, 2.5), x, -0.35, 0).rotateX(Math.PI / 2) as THREE.Mesh);
+      }
+      g.add(M(new THREE.BoxGeometry(0.5, 0.06, 0.06), orange, 0, 0.2, 0.1));
+      break;
+    }
+    default:
+      g.add(M(rockGeo(41), std('generic', 0x9aa7b4, 0.3, 0.6, { flatShading: true })));
+  }
+  return g;
+}

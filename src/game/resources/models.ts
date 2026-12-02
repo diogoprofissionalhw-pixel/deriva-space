@@ -1,0 +1,59 @@
+import * as THREE from 'three';
+import { GLTFLoader } from 'three/examples/jsm/loaders/GLTFLoader.js';
+import ouroAsset from '@/assets/ouro.glb.asset.json';
+const ouroUrl = ouroAsset.url;
+import icebergAsset from '@/assets/iceberg.glb.asset.json';
+const icebergUrl = icebergAsset.url;
+import motorAsset from '@/assets/motor.glb.asset.json';
+const motorUrl = motorAsset.url;
+import astronautaAsset from '@/assets/astronauta.glb.asset.json';
+const astronautaUrl = astronautaAsset.url;
+
+/**
+ * Modelos 3D prontos (low-poly, convertidos para GLB e normalizados):
+ * altura ou maior medida = 1; 'base' = apoiado em y=0, 'centro' = na origem.
+ * Créditos e licenças no README.
+ */
+const URLS = { ouro: ouroUrl, iceberg: icebergUrl, motor: motorUrl, astronauta: astronautaUrl };
+export type ModelId = keyof typeof URLS;
+
+const cache = new Map<ModelId, THREE.Object3D>();
+
+/** Carrega todos os modelos (antes de criar o jogo). Falhas viram aviso: o jogo usa a versão procedural. */
+export async function loadModels(): Promise<void> {
+  const loader = new GLTFLoader();
+  await Promise.all(Object.entries(URLS).map(async ([id, url]) => {
+    try {
+      const gltf = await loader.loadAsync(url);
+      cache.set(id as ModelId, gltf.scene);
+    } catch (e) {
+      console.warn(`Modelo ${id} não carregou:`, e);
+    }
+  }));
+}
+
+export function hasModel(id: ModelId) { return cache.has(id); }
+
+/**
+ * Cópia do modelo. `tint` multiplica a cor de todos os materiais (ou só dos
+ * materiais citados por nome); materiais são clonados quando há ajuste.
+ */
+export function model(id: ModelId, opts: { tint?: number | Record<string, number>; edit?: (m: THREE.MeshStandardMaterial) => void } = {}): THREE.Group | null {
+  const src = cache.get(id);
+  if (!src) return null;
+  const g = new THREE.Group();
+  const copy = src.clone(true);
+  if (opts.tint !== undefined || opts.edit) {
+    copy.traverse((o) => {
+      const mesh = o as THREE.Mesh;
+      if (!mesh.isMesh) return;
+      const m = (mesh.material as THREE.MeshStandardMaterial).clone();
+      const t = typeof opts.tint === 'number' ? opts.tint : opts.tint?.[m.name];
+      if (t !== undefined) m.color.multiply(new THREE.Color(t));
+      opts.edit?.(m);
+      mesh.material = m;
+    });
+  }
+  g.add(copy);
+  return g;
+}

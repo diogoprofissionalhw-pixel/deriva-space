@@ -1,0 +1,457 @@
+import * as THREE from 'three';
+import { EffectComposer } from 'three/examples/jsm/postprocessing/EffectComposer.js';
+import { RenderPass } from 'three/examples/jsm/postprocessing/RenderPass.js';
+import { UnrealBloomPass } from 'three/examples/jsm/postprocessing/UnrealBloomPass.js';
+import { OutputPass } from 'three/examples/jsm/postprocessing/OutputPass.js';
+import { Input } from './Input';
+import { bus } from './EventBus';
+import { Space, followCamera } from '../world/Space';
+import { Player } from '../player/Player';
+import { Platform, type Cell } from '../platform/Platform';
+import { Debris } from '../world/Debris';
+import { Inventory } from '../resources/Inventory';
+import { Tools } from '../player/Tools';
+import { HUD } from '../ui/HUD';
+import { Crafting } from '../crafting/Crafting';
+import { CraftUI } from '../ui/CraftUI';
+import { InventoryUI } from '../ui/InventoryUI';
+import { Menu } from '../ui/Menu';
+import { MODULES } from '../platform/modules';
+import type { StationId } from '../crafting/recipes';
+import { Survival } from '../survival/Survival';
+import { ITEMS } from '../resources/items';
+import { BuildMode } from '../platform/BuildMode';
+import { Nets, NET_CAP } from '../platform/Nets';
+import { Effects } from '../world/Effects';
+import { Meteors, type Meteor } from '../world/Meteors';
+import { Radar } from '../ui/Radar';
+import { OxygenFilm } from '../world/OxygenFilm';
+import { ScannerTool } from '../crafting/ScannerTool';
+import { Eco } from '../story/Eco';
+import { EventSystem } from '../events/EventSystem';
+import { Navigation } from '../platform/Navigation';
+import { buildLandmarks } from '../world/regions';
+import type { Target } from '../world/targets';
+import { Surface } from '../world/Surface';
+import { buildPlanetGlobes, type PlanetDef } from '../world/planets';
+import { StarMap } from '../ui/StarMap';
+import type { Collider } from '../player/Player';
+import type { NetSession } from '../net/NetSession';
+import type { Appearance } from '../player/Avatar';
+
+/** Só o primeiro item de uma carga, 1 unidade (uma puxada do gancho = um item). */
+export function oneItem(loot: Record<string, number>): Record<string, number> {
+  const first = Object.entries(loot).find(([, n]) => n > 0);
+  return first ? { [first[0]]: 1 } : {};
+}
+
+/**
+ * Orquestrador: renderer (com bloom), cena, loop e sistemas. Os sistemas
+ * se comunicam pelo barramento de eventos (core/EventBus).
+ */
+export class Game {
+  readonly renderer: THREE.WebGLRenderer;
+  readonly scene = new THREE.Scene();
+  readonly camera = new THREE.PerspectiveCamera(75, 1, 0.05, 9000);
+  readonly input: Input;
+  readonly space: Space;
+  readonly player: Player;
+  readonly platform: Platform;
+  readonly debris: Debris;
+  readonly inventory = new Inventory();
+  readonly tools: Tools;
+  readonly hud: HUD;
+  readonly crafting: Crafting;
+  readonly craftUI: CraftUI;
+  readonly inventoryUI: InventoryUI;
+  readonly survival: Survival;
+  readonly build: BuildMode;
+  readonly nets: Nets;
+  readonly effects: Effects;
+  readonly meteors: Meteors;
+  readonly radar: Radar;
+  readonly film: OxygenFilm;
+  readonly eco: Eco;
+  readonly events: EventSystem;
+  readonly nav: Navigation;
+  readonly surface: Surface;
+  readonly scanner: ScannerTool;
+  /** Sessão do modo dupla (null = jogo solo). */
+  net: NetSession | null = null;
+  look: Appearance | null = null;
+  private mineAcc = 0;
+  readonly starMap: StarMap;
+  private globes: ReturnType<typeof buildPlanetGlobes>;
+  private fade = document.createElement('div');
+  private transitioning = false;
+  /** Célula da plataforma sob a mira (até 5 m). */
+  aimedCell: Cell | null = null;
+  time = 0;
+  paused = false;
+  private composer: EffectComposer;
+  private bloom: UnrealBloomPass;
+  private landmarks: { group: THREE.Group; update: (t: number) => void };
+  private vignette = document.createElement('div');
+  private pauseHint = document.createElement('div');
+  private raycaster = new THREE.Raycaster();
+  private clock = new THREE.Clock();
+
+  constructor(container: HTMLElement) {
+    this.renderer = new THREE.WebGLRenderer({ antialias: true });
+    this.renderer.setPixelRatio(Math.min(2, window.devicePixelRatio));
+    this.renderer.toneMapping = THREE.ACESFilmicToneMapping;
+    this.renderer.toneMappingExposure = 1.05;
+    container.appendChild(this.renderer.domElement);
+    this.input = new Input(this.renderer.domElement);
+    this.space = new Space(this.scene);
+    this.scene.add(this.camera);
+    this.landmarks = buildLandmarks(this.scene);
+    this.globes = buildPlanetGlobes(this.scene);
+
+    // pós-processamento: brilho das luzes neon
+    this.composer = new EffectComposer(this.renderer);
+    this.composer.addPass(new RenderPass(this.scene, this.camera));
+    this.bloom = new UnrealBloomPass(new THREE.Vector2(512, 512), 0.55, 0.45, 0.82);
+    this.composer.addPass(this.bloom);
+    this.composer.addPass(new OutputPass());
+
+    this.platform = new Platform(this.scene);
+    this.createStartingPlatform();
+    this.film = new OxygenFilm(this.platform);
+    // colisão: plataforma + chão do planeta (quando pousado)
+    const platform = this.platform;
+    const collider: Collider = {
+      resolveSphere: (pos, r, vel) => Math.max(platform.resolveSphere(pos, r, vel), this.surface?.active ? this.surface.resolveSphere(pos, r, vel) : -Infinity),
+      distanceTo: (p) => platform.distanceTo(p),
+      lowestY: () => (this.surface?.active ? -1e9 : platform.lowestY()),
+    };
+    this.player = new Player(this.camera, this.input, collider);
+    this.player.placeAt(this.platform.floorTop(this.platform.get(0, 0, 1)!));
+    // equipamento inicial (como no Raft): corda com gancho e martelo
+    this.inventory.add('gancho', 1, true);
+    this.inventory.add('martelo', 1, true);
+
+    this.debris = new Debris(this.scene, () => this.platform.group.position);
+    this.effects = new Effects(this.scene);
+    this.meteors = new Meteors(this.scene, this.platform, this.effects);
+    this.tools = new Tools(this.input, this.player, this.inventory, this.camera, this.scene);
+    this.tools.addSource(this.debris);
+    this.tools.addSource(this.meteors);
+    this.tools.handlers.laser = (t, holding, dt) => this.useLaser(t, holding, dt);
+    this.tools.handlers.rede = (t) => this.fireNet(t);
+    this.survival = new Survival(this.platform, this.player, this.inventory, this.film);
+    this.crafting = new Crafting(this.inventory);
+    this.crafting.canWork = (s) => this.stationPowered(s);
+    this.hud = new HUD(this);
+    this.craftUI = new CraftUI(this);
+    this.inventoryUI = new InventoryUI(this);
+    this.nav = new Navigation(this);
+    this.surface = new Surface(this);
+    this.tools.addSource(this.surface);
+    this.starMap = new StarMap(this);
+    this.survival.planet = () => this.surface.planet;
+    this.fade.className = 'fade';
+    document.body.appendChild(this.fade);
+    this.build = new BuildMode(this);
+    this.nets = new Nets(this);
+    this.radar = new Radar(this);
+    this.scanner = new ScannerTool(this);
+    this.tools.handlers.scanner = (t, h, dt) => this.scanner.handle(t, h, dt);
+    this.eco = new Eco(this);
+    this.events = new EventSystem(this);
+    this.debris.wantedFragments = () => this.crafting.pendingFragments();
+    this.debris.pendingLogs = () => this.eco.pendingLogs();
+    this.debris.regionWeights = () => this.nav.region.debris;
+    this.debris.travel = () => this.nav.velocity;
+    this.meteors.regionWeights = () => this.nav.region.meteors;
+
+    this.vignette.className = 'vignette';
+    document.body.appendChild(this.vignette);
+    this.pauseHint.className = 'paused-hint';
+    this.pauseHint.textContent = 'Clique na tela para continuar';
+    document.body.appendChild(this.pauseHint);
+    bus.on('playerDied', ({ cause }) => this.onDeath(cause));
+
+    window.addEventListener('resize', () => this.resize());
+    this.resize();
+    this.renderer.domElement.addEventListener('inputfallback', () => this.hud.toast('Mouse livre: arraste com o botão direito para olhar', 'info'));
+  }
+
+  /** Plataforma de reparo danificada: piso 3x3, com a cápsula e o fabricador por cima (já ligados por um fio). */
+  private createStartingPlatform() {
+    for (let x = -1; x <= 1; x++) for (let z = -1; z <= 1; z++) this.platform.add(x, 0, z, 'estrutura', x === -1 && z === 1 ? 0.3 : 1);
+    const cap = this.platform.add(0, 1, -1, 'capsula')!;
+    const fab = this.platform.add(1, 1, -1, 'fabricador')!;
+    this.platform.wires.add(cap, fab);
+  }
+
+  /** Piso livre (sem módulo em cima) mais próximo de uma célula. */
+  freeFloorNear(x: number, y: number, z: number) {
+    let best: Cell | null = null;
+    let bestD = Infinity;
+    for (const c of this.platform.cells.values()) {
+      if (c.type !== 'estrutura' || this.platform.get(c.x, c.y + 1, c.z)) continue;
+      const d = Math.hypot(c.x - x, (c.y - y) * 2, c.z - z);
+      if (d < bestD) { bestD = d; best = c; }
+    }
+    return best;
+  }
+
+  stationPowered(s: StationId): boolean {
+    const type = s === 'basico' ? 'fabricador' : s === 'avancado' ? 'fabricador_av' : 'fusao';
+    return this.survival.powerRatio > 0.2 && this.platform.poweredCount(type) > 0;
+  }
+
+  private onDeath(cause: string) {
+    if (this.nav.piloting) this.nav.exit();
+    this.inventory.loseFraction(0.3, (id) => ITEMS[id]?.categoria === 'ferramenta');
+    const cells = [...this.platform.cells.values()];
+    const spot = cells.find((c) => c.type === 'dormitorio') ?? cells.find((c) => c.type === 'capsula')!;
+    const floor = this.freeFloorNear(spot.x, spot.y - 1, spot.z);
+    if (floor) this.player.placeAt(this.platform.floorTop(floor));
+    this.survival.respawn();
+    this.hud.toast(`Você morreu (${cause}). 30% da carga foi perdida.`, 'bad');
+  }
+
+  private updateInteraction() {
+    this.raycaster.setFromCamera(new THREE.Vector2(0, 0), this.camera);
+    this.raycaster.far = 4.5;
+    const hit = this.raycaster.intersectObjects(this.platform.pickables, false)[0];
+    this.aimedCell = (hit?.object.userData.cell as Cell | undefined) ?? null;
+    const def = this.aimedCell ? MODULES[this.aimedCell.type] : null;
+    if (this.input.uiCapture) { this.hud.setHint(''); return; }
+    if (this.input.wasPressed('KeyF')) this.survival.eat();
+    if (this.input.wasPressed('Tab')) { this.inventoryUI.show(); return; }
+    if (this.nav.piloting) { this.hud.setHint(''); return; }
+    if (this.build.active) return;
+    const c = this.aimedCell;
+    if (c?.type === 'rede') {
+      const n = c.store?.length ?? 0;
+      this.hud.setHint(`Rede coletora · ${n}/${NET_CAP} peças${n ? ' · <kbd>E</kbd> recolher' : ''}`);
+      if (n && this.input.wasPressed('KeyE')) {
+        if (this.net?.isGuest) this.net.act({ k: 'collect', x: c.x, y: c.y, z: c.z });
+        else this.nets.collect(c);
+      }
+    } else if (c && def?.interativo) {
+      this.hud.setHint(`<kbd>E</kbd> ${c.type === 'leme' ? 'Assumir o leme' : `Usar ${def.nome}`}${c.issue ? ` · <span class="bad">${c.issue}</span>` : ''}`);
+      if (this.input.wasPressed('KeyE')) {
+        if (c.type === 'leme') this.nav.enter();
+        else this.craftUI.openStation(c.type === 'fabricador' ? 'basico' : c.type === 'fusao' ? 'fusao' : 'avancado');
+      }
+    } else if (c && def && c.type !== 'estrutura') {
+      this.hud.setHint(`${def.nome}${c.issue ? ` · <span class="bad">${c.issue}</span>` : ''}${c.hp < def.hp * 0.6 ? ' · <span class="bad">danificado</span>' : ''}`);
+    } else this.hud.setHint('');
+  }
+
+  /** Pousa a plataforma inteira no planeta (com transição). */
+  land(planet: PlanetDef, instant = false, seed?: number) {
+    if (!planet || this.transitioning || this.surface.active) return;
+    const doLand = () => {
+      // o que é do espaço some: sucata, meteoros, marcos e globos
+      for (const p of this.debris.pieces) { p.dead = true; this.scene.remove(p.object); }
+      this.debris.pieces = [];
+      for (const m of this.meteors.list) { m.dead = true; this.scene.remove(m.object); }
+      this.meteors.list = [];
+      this.landmarks.group.visible = false;
+      this.globes.group.visible = false;
+      this.nav.velocity.set(0, 0, 0);
+      this.surface.land(planet, seed);
+      this.hud.banner(planet.nome, `${planet.tipo} — ${planet.descricao}`);
+    };
+    if (instant) { doLand(); return; }
+    this.transition(`Entrando na atmosfera de ${planet.nome}…`, doLand);
+  }
+
+  takeoff() {
+    if (this.transitioning || !this.surface.active) return;
+    const name = this.surface.planet!.nome;
+    this.transition(`Decolando de ${name}…`, () => {
+      this.surface.takeoff();
+      this.landmarks.group.visible = true;
+      this.globes.group.visible = true;
+    });
+  }
+
+  private transition(text: string, mid: () => void) {
+    this.transitioning = true;
+    this.fade.textContent = text;
+    this.fade.classList.add('on');
+    this.effects.shake = 1.2;
+    setTimeout(() => {
+      mid();
+      setTimeout(() => { this.fade.classList.remove('on'); this.transitioning = false; }, 500);
+    }, 1300);
+  }
+
+  hurtPlayer(dmg: number) {
+    this.survival.health -= dmg;
+    this.effects.shake = Math.max(this.effects.shake, 0.8);
+    if (this.survival.health <= 0) bus.emit('playerDied', { cause: 'Explosão' });
+  }
+
+  private useLaser(target: Target | null, holding: boolean, dt: number) {
+    if (!holding) return;
+    if (this.net?.isGuest) {
+      this.tools.drawBeam(target ? target.object.position : this.player.position.clone().addScaledVector(this.player.forward, 30), 0xff5078, 0.1);
+      this.mineAcc += dt;
+      if (target?.mineable && target.id !== undefined && this.mineAcc > 0.1) { this.net.act({ k: 'mine', id: target.id, dt: this.mineAcc }); this.mineAcc = 0; }
+      return;
+    }
+    const powered = this.survival.energy > 1 || this.survival.powerRatio > 0.5;
+    this.survival.extraDemand += 2.5;
+    const end = target ? target.object.position : this.player.position.clone().addScaledVector(this.player.forward, 30);
+    this.tools.drawBeam(end, 0xff5078, powered ? 0.1 : 0.6);
+    if (!target?.mineable) return;
+    this.meteors.mine(target as Meteor, dt, powered ? 1 : 0.25, this.player.position, (d) => this.hurtPlayer(d), (id, n) => this.inventory.add(id, n));
+  }
+
+  /** Rede de captura: prende qualquer meteoro ou sucata e o traz com segurança. */
+  private fireNet(target: Target | null) {
+    if (!target) return;
+    if (this.net?.isGuest && target.id !== undefined) {
+      if (!target.fragment) this.net.act({ k: 'net', id: target.id, src: this.srcOf(target) });
+      this.effects.burst(target.object.position, 0xa78bfa, 40, 3, 0.8, 0.5);
+      return;
+    }
+    if (target.fragment) { this.hud.toast('Destroços grandes não cabem na rede — escaneie-os', 'warn'); return; }
+    target.netted = true;
+    target.hooked = true;
+    this.effects.burst(target.object.position, 0xa78bfa, 40, 3, 0.8, 0.5);
+    this.tools.drawBeam(target.object.position, 0xa78bfa);
+  }
+
+  private srcOf(t: Target): 'd' | 'm' | 'n' {
+    return this.debris.pieces.includes(t as never) ? 'd' : this.meteors.list.includes(t as never) ? 'm' : 'n';
+  }
+
+  /** Aplica o personagem escolhido (cor da manga, nome nas falas e telas). */
+  setAppearance(look: Appearance) {
+    this.look = look;
+    this.tools.viewModel.setSuit(look.suit);
+    this.eco.playerName = look.name.split(' ')[0] || 'Kael';
+  }
+
+  /** Liga o modo dupla. O convidado passa a espelhar o mundo de quem hospeda. */
+  attachNet(net: NetSession) {
+    this.net = net;
+    if (net.isGuest) {
+      this.survival.platformSim = false;
+      this.survival.remoteEat = () => net.act({ k: 'eat' });
+      this.crafting.remote = (a) => net.act(a);
+      this.eco.passive = true;
+      this.tools.onLatch = (t) => { if (t.id !== undefined) net.act({ k: 'hook', id: t.id, src: this.srcOf(t) }); };
+      this.tools.onRelease = (t) => { if (t.id !== undefined) net.act({ k: 'unhook', id: t.id, src: this.srcOf(t) }); };
+    }
+  }
+
+  private onMeteorCollected(m: Meteor) {
+    // gancho: um item por puxada (o minério principal); a rede de captura traz a carga inteira
+    const loot = m.netted ? m.loot : oneItem(m.loot);
+    for (const [id, n] of Object.entries(loot)) if (n > 0) this.inventory.add(id, n);
+    bus.emit('meteorCaptured', { type: m.type });
+    if (m.type === 'nucleo') this.meteors.attraction += 1;
+  }
+
+  enableAutosave(save: (g: Game) => void) {
+    setInterval(() => { if (!this.paused) save(this); }, 30000);
+    window.addEventListener('beforeunload', () => save(this));
+  }
+
+  resize() {
+    const w = window.innerWidth;
+    const h = window.innerHeight;
+    this.renderer.setSize(w, h);
+    this.composer.setSize(w, h);
+    this.bloom.resolution.set(w / 2, h / 2);
+    this.camera.aspect = w / h;
+    this.camera.updateProjectionMatrix();
+    this.tools.setResolution(w, h);
+  }
+
+  step(dt: number) {
+    if (this.net?.isGuest) { this.guestStep(dt); return; }
+    this.time += dt;
+    this.nav.update(dt);
+    this.player.update(dt);
+    this.tools.update(dt);
+    this.updateInteraction();
+    this.build.update();
+    this.crafting.update(dt);
+    this.survival.update(dt);
+    this.crafting.speed = this.platform.count('oficina') > 0 ? 1.4 : 1;
+    const region = this.nav.region;
+    this.debris.population = region.debrisPopulation;
+    this.film.update(this.time, this.survival.oxygen);
+    if (this.surface.active) {
+      this.surface.update(dt, this.tools.hand, (loot) => { for (const [id, n] of Object.entries(loot)) this.inventory.add(id, n); });
+    } else {
+      this.nets.update();
+      this.debris.update(dt, this.tools.hand, (p) => {
+        if (this.nets.deposit(p)) return;
+        for (const [id, n] of Object.entries(p.loot)) this.inventory.add(id, n);
+        if (p.kind === 'gravador') bus.emit('logFound', { logId: '' });
+      });
+      this.meteors.aimedChance = Math.min(0.05, 0.015 + this.time / 12000);
+      this.meteors.intensity = this.events.phase === 'shower' ? this.meteors.intensity : region.meteorRate;
+      this.meteors.update(dt, this.tools.hand, this.player.position, (d) => this.hurtPlayer(d), (m) => this.onMeteorCollected(m));
+      this.events.update(dt);
+    }
+    this.effects.update(dt);
+    this.eco.update(dt);
+    this.platform.animate(this.time);
+    this.landmarks.update(this.time);
+    this.net?.update(dt);
+  }
+
+  /** Passo do convidado: só o próprio jogador é simulado; o mundo vem da rede. */
+  private guestStep(dt: number) {
+    this.time += dt;
+    this.nav.update(dt);
+    this.player.update(dt);
+    this.tools.update(dt);
+    this.updateInteraction();
+    this.build.update();
+    this.survival.update(dt);
+    this.film.update(this.time, this.survival.oxygen);
+    if (this.surface.active) this.surface.update(dt, this.tools.hand, () => {});
+    this.effects.update(dt);
+    this.eco.update(dt);
+    this.platform.animate(this.time);
+    this.landmarks.update(this.time);
+    this.net!.update(dt);
+  }
+
+  start() {
+    const loop = () => {
+      // quadros longos (máquinas lentas) viram vários sub-passos de no máx. 50 ms
+      const frame = Math.min(0.25, this.clock.getDelta());
+      const steps = Math.max(1, Math.ceil(frame / 0.05));
+      const dt = frame / steps;
+      if (!this.paused) {
+        this.tools.updateViewModel(frame, this.time);
+        for (let i = 0; i < steps; i++) {
+          this.step(dt);
+          if (i === 0) this.input.endFrame();
+        }
+      }
+      this.pauseHint.style.display = !this.paused && !this.input.locked && !this.input.fallback && !Menu.current ? 'block' : 'none';
+      this.hud.update(frame);
+      this.radar.update();
+      if (this.effects.shake > 0) {
+        const s = this.effects.shake * 0.12;
+        this.camera.position.add(new THREE.Vector3((Math.random() - 0.5) * s, (Math.random() - 0.5) * s, (Math.random() - 0.5) * s));
+      }
+      followCamera(this.space, this.camera);
+      this.globes.update(this.camera.position, this.time);
+      const s = this.survival;
+      const cls = s.health < 35 || (!s.pressurized && s.suitO2 < 10) ? 'hurt' : s.temperature < 8 ? 'cold' : '';
+      this.vignette.className = `vignette ${cls}`;
+      this.vignette.style.opacity = cls ? '1' : '0';
+      this.composer.render();
+      this.tools.viewModel.render(this.renderer);
+      this.input.endFrame();
+      requestAnimationFrame(loop);
+    };
+    requestAnimationFrame(loop);
+  }
+}

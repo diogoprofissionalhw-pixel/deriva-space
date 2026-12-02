@@ -1,0 +1,114 @@
+import * as THREE from 'three';
+import type { Input } from '../core/Input';
+import { clamp } from '../core/util';
+import { bus } from '../core/EventBus';
+
+export interface Collider {
+  /**
+   * Empurra a esfera para fora dos sólidos. Retorna a maior componente
+   * "para cima" das normais de contato (-Infinity se não houve contato).
+   */
+  resolveSphere(pos: THREE.Vector3, radius: number, vel: THREE.Vector3): number;
+  /** Distância até a estrutura mais próxima. */
+  distanceTo(pos: THREE.Vector3): number;
+  /** Altura (y) da base mais baixa da plataforma. */
+  lowestY(): number;
+}
+
+const EYE = 1.6;       // altura dos olhos acima dos pés
+const R = 0.38;        // raio das esferas do corpo
+const WALK = 4.2;
+const RUN = 6.8;
+const JUMP = 7.6;     // ~3,8 m de altura
+
+/**
+ * Kael Voss anda sobre a plataforma. As placas geram gravidade artificial;
+ * ninguém voa. Se cair da borda, se perde no vácuo e morre.
+ * O corpo são duas esferas (pés e cabeça) colidindo com a grade.
+ */
+export class Player {
+  /** Posição dos olhos (câmera). */
+  position = new THREE.Vector3(0, 2.8, 2.4);
+  velocity = new THREE.Vector3();
+  yaw = 0;
+  pitch = -0.1;
+  grounded = false;
+  /** Andando / correndo neste quadro (para o braço em 1ª pessoa). */
+  moving = false;
+  running = false;
+  /** Desliga WASD/pulo (ex.: pilotando no leme). */
+  inputEnabled = true;
+  /** Gravidade atual: fraca na plataforma (pulos altos), varia em cada planeta. */
+  gravity = 7.5;
+  private bob = 0;
+  private dead = false;
+
+  constructor(private camera: THREE.PerspectiveCamera, private input: Input, public collider: Collider) {}
+
+  get forward() { return new THREE.Vector3(0, 0, -1).applyQuaternion(this.camera.quaternion); }
+  get feet() { return this.position.clone().add(new THREE.Vector3(0, -EYE, 0)); }
+
+  /** Coloca o jogador em pé sobre um ponto do piso. */
+  placeAt(floorTop: THREE.Vector3) {
+    this.position.copy(floorTop).add(new THREE.Vector3(0, EYE + 0.02, 0));
+    this.velocity.set(0, 0, 0);
+    this.dead = false;
+  }
+
+  update(dt: number) {
+    const inp = this.input;
+    if (inp.active) {
+      this.yaw -= inp.mouseDX * 0.0022;
+      this.pitch = clamp(this.pitch - inp.mouseDY * 0.0022, -1.45, 1.45);
+    }
+
+    // andar (relativo à direção horizontal do olhar)
+    const fwd = new THREE.Vector3(-Math.sin(this.yaw), 0, -Math.cos(this.yaw));
+    const right = new THREE.Vector3(-fwd.z, 0, fwd.x);
+    const wish = new THREE.Vector3();
+    if (this.inputEnabled) {
+      if (inp.isDown('KeyW')) wish.add(fwd);
+      if (inp.isDown('KeyS')) wish.sub(fwd);
+      if (inp.isDown('KeyD')) wish.add(right);
+      if (inp.isDown('KeyA')) wish.sub(right);
+    }
+    const speed = inp.isDown('ShiftLeft') ? RUN : WALK;
+    if (wish.lengthSq() > 0) wish.normalize().multiplyScalar(speed);
+    const control = this.grounded ? 12 : 3.5; // algum controle no ar
+    const k = 1 - Math.exp(-control * dt);
+    this.velocity.x += (wish.x - this.velocity.x) * k;
+    this.velocity.z += (wish.z - this.velocity.z) * k;
+
+    if (this.inputEnabled && this.grounded && inp.wasPressed('Space')) { this.velocity.y = JUMP; this.grounded = false; }
+    this.velocity.y = Math.max(-18, this.velocity.y - this.gravity * dt);
+
+    this.position.addScaledVector(this.velocity, dt);
+
+    // colisão: pés e cabeça (duas esferas)
+    const feetC = this.position.clone().add(new THREE.Vector3(0, -EYE + R, 0));
+    const up = this.collider.resolveSphere(feetC, R, this.velocity);
+    this.position.copy(feetC).add(new THREE.Vector3(0, EYE - R, 0));
+    const headC = this.position.clone().add(new THREE.Vector3(0, -0.25, 0));
+    const before = headC.clone();
+    const headUp = this.collider.resolveSphere(headC, R, this.velocity);
+    this.position.add(headC.sub(before));
+    if (headUp !== -Infinity && headUp < -0.5 && this.velocity.y > 0) this.velocity.y = 0; // bateu a cabeça
+    this.grounded = up > 0.6;
+    if (this.grounded && this.velocity.y < 0) this.velocity.y = 0;
+
+    // caiu da plataforma
+    if (!this.dead && this.feet.y < this.collider.lowestY() - 10) {
+      this.dead = true;
+      bus.emit('playerDied', { cause: 'Caiu da plataforma no vácuo' });
+    }
+
+    // câmera com leve balanço ao andar
+    const moving = this.grounded && wish.lengthSq() > 0;
+    this.moving = moving;
+    this.running = moving && speed > WALK;
+    this.bob += moving ? dt * (speed > WALK ? 13 : 9) : 0;
+    const bobY = moving ? Math.sin(this.bob) * 0.04 : 0;
+    this.camera.quaternion.setFromEuler(new THREE.Euler(this.pitch, this.yaw, 0, 'YXZ'));
+    this.camera.position.copy(this.position).add(new THREE.Vector3(0, bobY, 0));
+  }
+}

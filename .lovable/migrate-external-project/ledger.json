@@ -1,0 +1,10 @@
+[
+  {"capability":"code","source":"TypeScript + Vite + Three.js game (src/)","outcome":"migrate","status":"verified","next_action":"none"},
+  {"capability":"assets","source":"4 GLB models + opening video","outcome":"migrate to Lovable Assets","status":"verified","next_action":"none"},
+  {"capability":"schema","source":"none","outcome":"absent","status":"verified","next_action":"none"},
+  {"capability":"records","source":"none (saves in browser localStorage)","outcome":"keep local saves","status":"verified","next_action":"none"},
+  {"capability":"auth","source":"none","outcome":"absent","status":"verified","next_action":"none"},
+  {"capability":"realtime co-op","source":"WebSocket relay (server/relay.mjs) or window.DERIVA_SUPABASE","outcome":"Lovable Cloud Realtime broadcast","status":"verified","next_action":"none"},
+  {"capability":"secrets","source":"PORT only (relay)","outcome":"not needed","status":"verified","next_action":"none"},
+  {"capability":"verification","source":"-","outcome":"menu, opening skip, two-browser room join tested","status":"verified","next_action":"none"}
+]
