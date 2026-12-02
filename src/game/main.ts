@@ -6,6 +6,8 @@ import { defaultAppearance, type Appearance } from './player/Avatar';
 import { NetSession } from './net/NetSession';
 import { loadModels } from './resources/models';
 import { playOpening } from './ui/Opening';
+import { config } from './core/Settings';
+import { settingsForm } from './ui/SettingsPanel';
 
 function boot(app: HTMLElement) {
   const game = new Game(app);
@@ -26,6 +28,7 @@ function boot(app: HTMLElement) {
       ${hasSave ? '<button id="continue">Continuar</button>' : ''}
       <button id="new">${hasSave ? 'Novo jogo' : 'Jogar sozinho'}</button>
       <button id="duo">Jogar em dupla</button>
+      <button id="config">Configurações</button>
       <button id="replay" class="link">▶ Ver a abertura</button>
     </div>
     <div class="lobby" style="display:none">
@@ -42,7 +45,7 @@ function boot(app: HTMLElement) {
       <div><kbd>1-0</kbd>/<kbd>Roda</kbd> barra de itens</div><div><kbd>B</kbd> martelo · <kbd>Q</kbd> peças</div>
       <div><kbd>E</kbd> usar / assumir o leme</div><div><kbd>Tab</kbd> inventário · <kbd>F</kbd> comer</div>
     </div>
-    <div class="muted" style="margin-top:14px;font-size:11px;opacity:.75">Modelos 3D: Iceberg e Space engine — Poly by Google · Gold ore — Quaternius · Astronaut — PW Wu (via Poly Pizza)</div>
+    <div class="muted" style="margin-top:14px;font-size:11px;opacity:.75">Modelos 3D: Iceberg e Space engine — Poly by Google · Gold ore — Quaternius</div>
   </div>`;
   document.body.appendChild(intro);
   const $ = (s: string) => intro.querySelector(s) as HTMLElement | null;
@@ -51,7 +54,7 @@ function boot(app: HTMLElement) {
     const server = (document.getElementById('server') as HTMLInputElement | null)?.value.trim() ?? '';
     intro.remove();
     game.setAppearance(opts.look);
-    if (opts.load) Save.read(game); else if (!opts.net || opts.net.role === 'host') Save.clear();
+    if (opts.load) { if (Save.read(game)) game.lastSaveAt = performance.now(); } else if (!opts.net || opts.net.role === 'host') Save.clear();
     if (opts.net) {
       const net = new NetSession(game, opts.net.role, opts.net.room, server, opts.look);
       try {
@@ -81,6 +84,13 @@ function boot(app: HTMLElement) {
   $('#replay')!.addEventListener('click', () => { void playOpening(); });
   $('#duo')!.addEventListener('click', () => { $('.menu-main')!.style.display = 'none'; $('.lobby')!.style.display = 'block'; });
   $('#back')!.addEventListener('click', () => { $('.menu-main')!.style.display = ''; $('.lobby')!.style.display = 'none'; });
+  $('#config')!.addEventListener('click', () => {
+    const box = $('.box')!;
+    const main = $('.menu-main')!;
+    box.classList.add('configuring');
+    const form = settingsForm(() => { form.remove(); box.classList.remove('configuring'); });
+    main.after(form);
+  });
   $('#host')!.addEventListener('click', async () => {
     const room = roomCode();
     const useSave = (document.getElementById('useSave') as HTMLInputElement | null)?.checked ?? false;
@@ -103,6 +113,9 @@ function boot(app: HTMLElement) {
 export function startDeriva(app: HTMLElement) {
   // a abertura toca enquanto os modelos 3D carregam; o jogo só monta depois dos dois
   const models = loadModels().catch(() => undefined);
-  const skipOpening = new URLSearchParams(location.search).has('semabertura');
+  // sem abertura: ?semabertura, desligada nas configurações ou voltando do menu de pausa
+  let backToMenu = false;
+  try { backToMenu = sessionStorage.getItem('deriva.skipOpening') === '1'; sessionStorage.removeItem('deriva.skipOpening'); } catch { /* sem sessionStorage */ }
+  const skipOpening = backToMenu || !config.opening || new URLSearchParams(location.search).has('semabertura');
   void Promise.all([models, skipOpening ? undefined : playOpening()]).finally(() => boot(app));
 }

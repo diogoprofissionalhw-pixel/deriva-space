@@ -6,15 +6,13 @@ import icebergAsset from '@/assets/iceberg.glb.asset.json';
 const icebergUrl = icebergAsset.url;
 import motorAsset from '@/assets/motor.glb.asset.json';
 const motorUrl = motorAsset.url;
-import astronautaAsset from '@/assets/astronauta.glb.asset.json';
-const astronautaUrl = astronautaAsset.url;
 
 /**
  * Modelos 3D prontos (low-poly, convertidos para GLB e normalizados):
  * altura ou maior medida = 1; 'base' = apoiado em y=0, 'centro' = na origem.
  * Créditos e licenças no README.
  */
-const URLS = { ouro: ouroUrl, iceberg: icebergUrl, motor: motorUrl, astronauta: astronautaUrl };
+const URLS = { ouro: ouroUrl, iceberg: icebergUrl, motor: motorUrl };
 export type ModelId = keyof typeof URLS;
 
 const cache = new Map<ModelId, THREE.Object3D>();

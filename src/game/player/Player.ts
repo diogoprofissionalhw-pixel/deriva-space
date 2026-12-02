@@ -1,6 +1,7 @@
 import * as THREE from 'three';
 import type { Input } from '../core/Input';
 import { clamp } from '../core/util';
+import { config } from '../core/Settings';
 import { bus } from '../core/EventBus';
 
 export interface Collider {
@@ -58,8 +59,9 @@ export class Player {
   update(dt: number) {
     const inp = this.input;
     if (inp.active) {
-      this.yaw -= inp.mouseDX * 0.0022;
-      this.pitch = clamp(this.pitch - inp.mouseDY * 0.0022, -1.45, 1.45);
+      const sens = 0.0022 * config.sensitivity;
+      this.yaw -= inp.mouseDX * sens;
+      this.pitch = clamp(this.pitch - inp.mouseDY * sens * (config.invertY ? -1 : 1), -1.45, 1.45);
     }
 
     // andar (relativo à direção horizontal do olhar)

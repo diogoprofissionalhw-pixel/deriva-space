@@ -16,6 +16,8 @@ import { Crafting } from '../crafting/Crafting';
 import { CraftUI } from '../ui/CraftUI';
 import { InventoryUI } from '../ui/InventoryUI';
 import { Menu } from '../ui/Menu';
+import { PauseMenu } from '../ui/PauseMenu';
+import { config, onConfig } from './Settings';
 import { MODULES } from '../platform/modules';
 import type { StationId } from '../crafting/recipes';
 import { Survival } from '../survival/Survival';
@@ -88,6 +90,12 @@ export class Game {
   aimedCell: Cell | null = null;
   time = 0;
   paused = false;
+  readonly pause: PauseMenu;
+  /** Quando o jogo foi salvo pela última vez (performance.now; 0 = ainda não). */
+  lastSaveAt = 0;
+  private saver: ((g: Game) => boolean) | null = null;
+  /** Saindo para a tela inicial: não salvar de novo ao recarregar a página. */
+  private leaving = false;
   private composer: EffectComposer;
   private bloom: UnrealBloomPass;
   private landmarks: { group: THREE.Group; update: (t: number) => void };
@@ -171,9 +179,11 @@ export class Game {
     this.pauseHint.textContent = 'Clique na tela para continuar';
     document.body.appendChild(this.pauseHint);
     bus.on('playerDied', ({ cause }) => this.onDeath(cause));
+    this.pause = new PauseMenu(this);
 
     window.addEventListener('resize', () => this.resize());
-    this.resize();
+    onConfig(() => this.applyConfig());
+    this.applyConfig();
     this.renderer.domElement.addEventListener('inputfallback', () => this.hud.toast('Mouse livre: arraste com o botão direito para olhar', 'info'));
   }
 
@@ -352,9 +362,43 @@ export class Game {
     if (m.type === 'nucleo') this.meteors.attraction += 1;
   }
 
-  enableAutosave(save: (g: Game) => void) {
-    setInterval(() => { if (!this.paused) save(this); }, 30000);
-    window.addEventListener('beforeunload', () => save(this));
+  enableAutosave(save: (g: Game) => boolean) {
+    this.saver = save;
+    setInterval(() => { if (!this.paused) this.saveNow(); }, 30000);
+    window.addEventListener('beforeunload', () => { if (!this.leaving) this.saveNow(); });
+  }
+
+  /** Este jogador salva o mundo (sozinho ou hospedando; o convidado não). */
+  get canSave() { return !!this.saver; }
+
+  saveNow(): boolean {
+    if (!this.saver?.(this)) return false;
+    this.lastSaveAt = performance.now();
+    return true;
+  }
+
+  /**
+   * Volta à tela inicial recarregando a página (sem repetir a abertura).
+   * Com `save`, salva antes; devolve false se não conseguiu salvar.
+   */
+  exitToMenu(save: boolean): boolean {
+    if (save && !this.saveNow()) return false;
+    this.leaving = true;
+    try { sessionStorage.setItem('deriva.skipOpening', '1'); } catch { /* sem sessionStorage: a abertura toca de novo */ }
+    location.reload();
+    return true;
+  }
+
+  /** Aplica as configurações de imagem (chamado ao abrir e a cada mudança). */
+  applyConfig() {
+    const dpr = window.devicePixelRatio || 1;
+    const ratio = config.quality === 'alta' ? Math.min(2, dpr) : config.quality === 'media' ? Math.min(1.25, dpr) : Math.min(0.75, dpr);
+    this.renderer.setPixelRatio(ratio);
+    this.composer.setPixelRatio(ratio);
+    this.bloom.enabled = config.quality !== 'baixa';
+    this.renderer.toneMappingExposure = 1.05 * config.brightness;
+    this.camera.fov = config.fov;
+    this.resize();
   }
 
   resize() {
@@ -427,6 +471,7 @@ export class Game {
       const frame = Math.min(0.25, this.clock.getDelta());
       const steps = Math.max(1, Math.ceil(frame / 0.05));
       const dt = frame / steps;
+      this.pause.update();
       if (!this.paused) {
         this.tools.updateViewModel(frame, this.time);
         for (let i = 0; i < steps; i++) {
@@ -434,10 +479,10 @@ export class Game {
           if (i === 0) this.input.endFrame();
         }
       }
-      this.pauseHint.style.display = !this.paused && !this.input.locked && !this.input.fallback && !Menu.current ? 'block' : 'none';
+      this.pauseHint.style.display = (!this.paused || this.pause.resumePending) && !this.input.locked && !this.input.fallback && !Menu.current ? 'block' : 'none';
       this.hud.update(frame);
       this.radar.update();
-      if (this.effects.shake > 0) {
+      if (this.effects.shake > 0 && config.shake) {
         const s = this.effects.shake * 0.12;
         this.camera.position.add(new THREE.Vector3((Math.random() - 0.5) * s, (Math.random() - 0.5) * s, (Math.random() - 0.5) * s));
       }

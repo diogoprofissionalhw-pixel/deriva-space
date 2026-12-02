@@ -14,6 +14,8 @@ export class Input {
    */
   fallback = false;
   private dragging = false;
+  /** O pointer lock já funcionou uma vez: falhas depois são passageiras (ex.: logo após o Esc). */
+  private everLocked = false;
   /** Quando true (menus abertos), teclas de jogo são ignoradas. */
   uiCapture = false;
 
@@ -51,9 +53,10 @@ export class Input {
       this.mouseDY += e.movementY;
     });
     window.addEventListener('wheel', (e) => { if (this.locked) this.wheel += Math.sign(e.deltaY); });
-    document.addEventListener('pointerlockerror', () => this.enableFallback());
+    document.addEventListener('pointerlockerror', () => { if (!this.everLocked) this.enableFallback(); });
     document.addEventListener('pointerlockchange', () => {
       this.locked = document.pointerLockElement === canvas;
+      if (this.locked) this.everLocked = true;
       if (!this.locked) { this.down.clear(); this.mouseDown.clear(); }
     });
   }
@@ -64,8 +67,8 @@ export class Input {
     if (!c.requestPointerLock) { this.enableFallback(); return; }
     try {
       const r = c.requestPointerLock() as unknown as Promise<void> | undefined;
-      r?.catch?.(() => this.enableFallback());
-    } catch { this.enableFallback(); }
+      r?.catch?.(() => { if (!this.everLocked) this.enableFallback(); });
+    } catch { if (!this.everLocked) this.enableFallback(); }
   }
 
   private enableFallback() {

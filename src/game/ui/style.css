@@ -203,3 +203,41 @@ button.link { background: none; border: none; color: var(--dim); padding: 4px 0;
 .opening .op-bar { position: absolute; left: 0; right: 0; bottom: 0; height: 3px; background: rgba(255,255,255,0.08); }
 .opening .op-bar i { display: block; height: 100%; width: 0; background: var(--neon); box-shadow: 0 0 8px var(--neon); }
 @keyframes opIn { to { opacity: 1; } }
+
+/* botão de menu e menu de pausa */
+.menu-btn { position: fixed; right: 178px; top: 16px; z-index: 4; display: flex; align-items: center; gap: 8px; padding: 7px 12px; font-size: 13px; color: #dff6ff; background: rgba(8,14,26,0.6); border-color: rgba(160,220,255,0.3); backdrop-filter: blur(6px); }
+.menu-btn kbd { font-size: 10px; opacity: 0.8; }
+.menu-btn.on { border-color: var(--neon); color: #fff; }
+.menu-btn .burger { display: flex; flex-direction: column; gap: 3px; }
+.menu-btn .burger i { display: block; width: 14px; height: 2px; border-radius: 1px; background: currentColor; }
+.menu.pause { width: min(440px, 92vw); height: auto; max-height: 90vh; z-index: 18; }
+.menu.pause .menu-head .muted { margin-left: auto; text-align: right; }
+.pause-body { display: flex; flex-direction: column; gap: 10px; padding: 18px 22px 20px; }
+.pause-body button { padding: 11px 16px; font-size: 15px; display: flex; align-items: center; justify-content: center; gap: 10px; }
+.pause-body button.primary { background: rgba(111,227,255,0.22); color: #fff; }
+.pause-body p { margin: 0 0 6px; color: #cfe3ec; line-height: 1.5; }
+button.danger { color: #ffb3bf; border-color: rgba(255,90,110,0.5); background: rgba(255,90,110,0.1); }
+button.danger:hover:not(:disabled) { background: rgba(255,90,110,0.25); color: #fff; }
+.save-info { text-align: center; margin-top: 2px; }
+
+/* configurações */
+.settings { padding: 6px 22px 18px; overflow-y: auto; text-align: left; }
+.overlay .settings { padding: 4px 0 0; }
+.set-group { font-size: 10px; letter-spacing: 0.2em; color: var(--neon); text-transform: uppercase; margin: 14px 0 4px; }
+.set-row { display: flex; align-items: center; gap: 12px; padding: 7px 0; border-bottom: 1px solid rgba(160,220,255,0.08); font-size: 13px; color: #e8f4fb; cursor: pointer; }
+.set-row > span { flex: 1; }
+.set-row small { display: block; font-size: 11px; color: var(--dim); margin-top: 1px; }
+.set-row output { width: 52px; text-align: right; font-variant-numeric: tabular-nums; color: var(--neon); }
+.set-row input[type=range] { width: 150px; accent-color: var(--neon); cursor: pointer; }
+.set-row.check input { position: absolute; opacity: 0; pointer-events: none; }
+.set-row .sw { position: relative; width: 38px; height: 21px; border-radius: 11px; background: rgba(255,255,255,0.12); border: 1px solid rgba(255,255,255,0.2); transition: background .2s; flex: none; }
+.set-row .sw::after { content: ''; position: absolute; left: 2px; top: 2px; width: 15px; height: 15px; border-radius: 50%; background: #cfe3ec; transition: transform .2s; }
+.set-row input:checked + .sw { background: rgba(111,227,255,0.45); border-color: var(--neon); }
+.set-row input:checked + .sw::after { transform: translateX(17px); background: #fff; }
+.set-row input:focus-visible + .sw { outline: 2px solid var(--neon); outline-offset: 2px; }
+.seg { display: flex; gap: 4px; }
+.seg button { padding: 5px 11px; font-size: 12px; color: var(--dim); background: rgba(255,255,255,0.05); border-color: rgba(255,255,255,0.15); }
+.seg button.on { color: #fff; border-color: var(--neon); background: rgba(111,227,255,0.2); }
+.set-foot { display: flex; justify-content: space-between; align-items: center; margin-top: 16px; }
+.overlay .box { max-height: 96vh; overflow-y: auto; }
+.overlay .box.configuring > p, .overlay .box.configuring .menu-main, .overlay .box.configuring .keys { display: none; }

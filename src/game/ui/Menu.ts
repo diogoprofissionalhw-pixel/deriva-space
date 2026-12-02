@@ -5,6 +5,8 @@ export class Menu {
   static current: Menu | null = null;
   el = document.createElement('div');
   open = false;
+  /** Teclas que fecham o painel. */
+  protected closeKeys = ['Escape', 'Tab', 'KeyE'];
 
   constructor(protected input: Input, className: string) {
     this.el.className = `menu panel ${className}`;
@@ -13,7 +15,7 @@ export class Menu {
     this.el.addEventListener('mousedown', (e) => e.stopPropagation());
     window.addEventListener('keydown', (e) => {
       if (!this.open) return;
-      if (e.code === 'Escape' || e.code === 'Tab' || (e.code === 'KeyE' && !(e.target instanceof HTMLInputElement))) {
+      if (this.closeKeys.includes(e.code) && !(e.code === 'KeyE' && e.target instanceof HTMLInputElement)) {
         e.preventDefault();
         // ignora a mesma tecla que abriu o menu
         if (performance.now() - this.openedAt < 150) return;

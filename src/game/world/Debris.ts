@@ -3,13 +3,12 @@ import type { Target, TargetSource } from './targets';
 import { pick, rand, weighted } from '../core/util';
 import type { Bag } from '../resources/Inventory';
 import { buildItemModel } from '../resources/itemModels';
-import { model as readyModel } from '../resources/models';
 
 export type DebrisKind = 'sucata' | 'cabo' | 'painel' | 'caixa' | 'gravador' | 'destroco';
 
 const KIND_LABEL: Record<DebrisKind, string> = {
   sucata: 'Sucata', cabo: 'Feixe de cabos', painel: 'Painel solar danificado', caixa: 'Caixa de suprimentos',
-  gravador: 'Astronauta à deriva (gravador de voz)', destroco: 'Destroço de nave (escaneável)',
+  gravador: 'Gravador de voz', destroco: 'Destroço de nave (escaneável)',
 };
 
 /** Fragmentos escaneáveis disponíveis no Campo de Sucata. */
@@ -111,22 +110,6 @@ export class Debris implements TargetSource {
 
   /** Mesmo modelo 3D do ícone do inventário, em escala de objeto flutuante. */
   private makeMesh(kind: DebrisKind): THREE.Object3D {
-    if (kind === 'gravador') {
-      // um tripulante da Aurora à deriva, com o gravador preso ao traje
-      const astro = readyModel('astronauta');
-      if (astro) {
-        astro.scale.setScalar(1.8);
-        astro.position.y = -0.9;
-        const rec = buildItemModel('gravador');
-        rec.scale.multiplyScalar(0.9);
-        rec.position.set(0.05, 1.05, -0.28);
-        astro.add(rec);
-        const g = new THREE.Group();
-        g.add(astro);
-        g.rotation.set(rand(0, 6), rand(0, 6), rand(0, 6));
-        return g;
-      }
-    }
     const SCALE: Record<DebrisKind, number> = { sucata: 1.5, cabo: 1.5, painel: 1.4, caixa: 1.15, gravador: 2.2, destroco: 1 };
     const model = buildItemModel(kind);
     model.scale.multiplyScalar(SCALE[kind]);
