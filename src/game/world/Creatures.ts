@@ -189,6 +189,15 @@ export class Creatures implements TargetSource {
     else {
       const o = oreObject(item, R);
       o.model.position.y = o.lift;
+      // o cascalho fica no chão quando ele levanta e sai andando
+      const rb = o.model.getObjectByName('rubble');
+      if (rb) {
+        o.model.remove(rb);
+        const s = this.game.surface;
+        rb.position.set(home.x, s.heightAt(home.x, home.z), home.z);
+        shadeObject(rb).value = s.lightAt(home.x, rb.position.y + 0.5, home.z);
+        this.group.add(rb);
+      }
       rig = buildMimic(o.model);
     }
     rig.root.rotation.order = 'YXZ';

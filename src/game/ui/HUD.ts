@@ -62,7 +62,7 @@ export class HUD {
     p.el.classList.remove('pop'); void p.el.offsetWidth; p.el.classList.add('pop');
   }
 
-  toast(text: string, tone: 'info' | 'good' | 'warn' | 'bad' = 'info') {
+  toast(text: string, tone: 'info' | 'good' | 'warn' | 'bad' = 'info', ms = 3000) {
     const box = this.q('.toasts');
     if ([...box.children].some((c) => c.textContent === text)) return;
     const el = document.createElement('div');
@@ -70,8 +70,8 @@ export class HUD {
     el.textContent = text;
     box.appendChild(el);
     while (box.children.length > 3) box.firstChild?.remove();
-    setTimeout(() => el.classList.add('out'), 3000);
-    setTimeout(() => el.remove(), 3600);
+    setTimeout(() => el.classList.add('out'), ms);
+    setTimeout(() => el.remove(), ms + 600);
   }
 
   banner(title: string, sub: string) {

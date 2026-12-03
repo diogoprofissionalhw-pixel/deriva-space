@@ -66,6 +66,23 @@ export class Radar {
       c.fillRect(x - 1, y - 1, d.fragment ? 4 : 2, d.fragment ? 4 : 2);
     }
 
+    // cavernas (boca): dentro do alcance, o símbolo no lugar; fora, na borda com a distância
+    if (g.surface.ready) {
+      for (const cave of g.surface.caves.caves) {
+        const [mx, my] = map(cave.mouth.x, cave.mouth.z);
+        const dist = Math.hypot(cave.mouth.x - center.x, cave.mouth.z - center.z);
+        let x = mx, y = my;
+        const off = Math.hypot(mx - cx, my - cy);
+        if (off > R - 9) { x = cx + ((mx - cx) / off) * (R - 9); y = cy + ((my - cy) / off) * (R - 9); }
+        c.strokeStyle = '#ffb020';
+        c.fillStyle = 'rgba(255,176,32,0.25)';
+        c.lineWidth = 2;
+        c.beginPath(); c.arc(x, y + 2, 5, Math.PI, 0); c.lineTo(x + 5, y + 4); c.lineTo(x - 5, y + 4); c.closePath(); c.fill(); c.stroke();
+        c.lineWidth = 1.5;
+        if (off > R - 9) { c.fillStyle = '#ffb020'; c.font = '9px monospace'; c.fillText(`${Math.round(dist)}`, x - 8, y - 6); }
+      }
+    }
+
     // meteoros + trajetórias
     for (const m of g.meteors.list) {
       const p = m.object.position;
@@ -106,6 +123,7 @@ export class Radar {
       c.fillStyle = '#ff3b5c';
       c.fillText(`⚠ ${threats.length} em colisão · ${soon.toFixed(0)}s`, 8, S - 6);
     }
+    if (g.surface.ready && g.surface.caves.caves.length) { c.fillStyle = '#ffb020'; c.fillText('∩ cavernas', S - 82, 12); }
     if (this.showerActive) { c.fillStyle = '#ff3b5c'; c.fillText('CHUVA DE METEOROS!', 8, 26); }
     else if (this.showerIn !== null) { c.fillStyle = '#ffb020'; c.fillText(`Chuva em ${Math.ceil(this.showerIn)}s`, 8, 26); }
   }

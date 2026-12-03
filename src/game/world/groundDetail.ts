@@ -21,9 +21,9 @@ interface Look {
 }
 
 const LOOKS: Record<string, Look> = {
-  cinza: { fine: 2.4, coarse: 13, macro: 170, albedo: 0.6, bump: 0.95, rough: [0.92, 1.08], tint: 0x000000, tintK: 0 },
-  hydra: { fine: 3.2, coarse: 23, macro: 210, albedo: 0.5, bump: 0.6, rough: [0.45, 2.4], tint: 0x1f5d9c, tintK: 0.55 },
-  vesper: { fine: 2.2, coarse: 11, macro: 150, albedo: 0.75, bump: 1.1, rough: [0.85, 1.1], tint: 0x1d6a5c, tintK: 0.45 },
+  cinza: { fine: 2.4, coarse: 13, macro: 170, albedo: 0.38, bump: 0.6, rough: [0.92, 1.08], tint: 0x000000, tintK: 0 },
+  hydra: { fine: 3.2, coarse: 23, macro: 210, albedo: 0.34, bump: 0.4, rough: [0.6, 2.2], tint: 0x2f6fae, tintK: 0.35 },
+  vesper: { fine: 2.2, coarse: 11, macro: 150, albedo: 0.45, bump: 0.7, rough: [0.85, 1.1], tint: 0x1d6a5c, tintK: 0.45 },
 };
 
 /** Origem das coordenadas do detalhe (perto do pouso, para não perder precisão longe do centro do mundo). */

@@ -44,8 +44,8 @@ export const PLANETS: PlanetDef[] = [
     id: 'cinza', nome: 'Cinza', tipo: 'Lua rochosa', descricao: 'Poeira cinza, crateras e gravidade baixíssima. Rica em metais.',
     pos: new THREE.Vector3(-3400, -940, 4800), raio: 900, cores: ['#8a8d93', '#5d6067', '#b5b8bd'], atmosfera: null, halo: 0xa9b8d4, haloAltura: 55,
     gravidade: 3.2, consumoO2: 1, temperatura: -40, ceu: 0x05060a, neblina: 0x05060a, neblinaDensidade: 0.0006, verEstrelas: true,
-    chao: [0x4b4c52, 0x66676d, 0x34353a], relevo: 9,
-    recursos: [['sucata', 6], ['ferro', 1]],
+    chao: [0x66676e, 0x80818a, 0x4a4b52], relevo: 9,
+    recursos: [['sucata', 6], ['cabo', 1]],
     cavernas: [['ferro', 5], ['niquel', 3], ['cristal', 2]],
   },
   {
@@ -60,8 +60,8 @@ export const PLANETS: PlanetDef[] = [
     id: 'vesper', nome: 'Vesper', tipo: 'Selva alienígena', descricao: 'Flora bioluminescente e ar respirável. Frutos, cristais e minério do núcleo.',
     pos: new THREE.Vector3(-9000, -2040, -12800), raio: 2000, cores: ['#5a2a8a', '#1fb8a8', '#ff6ae6'], atmosfera: 0xb07cff, halo: 0xb07cff, haloAltura: 160,
     gravidade: 9.5, consumoO2: 0, temperatura: 24, ceu: 0x0a0312, neblina: 0x2a0f30, neblinaDensidade: 0.0036, verEstrelas: false,
-    chao: [0x4a3862, 0x5d4680, 0x2c5e58], relevo: 11,
-    recursos: [['fruta', 5], ['agua', 2], ['cristal', 1]],
+    chao: [0x584672, 0x6c5492, 0x346a64], relevo: 11,
+    recursos: [['fruta', 5], ['agua', 2]],
     cavernas: [['cristal', 3], ['nucleo', 3], ['ferro', 1]],
   },
 ];

@@ -86,10 +86,11 @@ export class CaveSystem {
   /** Monta o desenho das cavernas em volta da origem (longe do ponto de pouso). */
   layout(p: PlanetDef, seed: number, ox: number, oz: number) {
     const R = rng(seed * 31 + 7);
-    const want = p.id === 'cinza' ? 4 : 3;
+    const want = p.id === 'cinza' ? 5 : 4;
     this.caves = [];
-    for (let tries = 0; this.caves.length < want && tries < 80; tries++) {
-      const ang = R() * Math.PI * 2, dist = 125 + R() * 190;
+    for (let tries = 0; this.caves.length < want && tries < 120; tries++) {
+      // a primeira fica logo ali (a boca a uns 80 m do pouso, à vista); as outras mais longe
+      const ang = R() * Math.PI * 2, dist = this.caves.length === 0 ? 122 + R() * 18 : 140 + R() * 170;
       const cx = ox + Math.cos(ang) * dist, cz = oz + Math.sin(ang) * dist;
       if (this.caves.some((c) => Math.hypot((c.x0 + c.x1) / 2 - cx, (c.z0 + c.z1) / 2 - cz) < 165)) continue;
       this.caves.push(this.makeCave(this.caves.length, cx, cz, ox, oz, R));
@@ -108,7 +109,7 @@ export class CaveSystem {
       shapes.push({ room: false, ax, az, bx, bz, rot: 0, w, d0, d1, h0, h1, hill });
 
     // boca virada para o ponto de pouso (dá para ver a entrada de lá)
-    const toPad = Math.atan2(oz - cz, ox - cx) + (R() - 0.5) * 1.1;
+    const toPad = Math.atan2(oz - cz, ox - cx) + (R() - 0.5) * (id === 0 ? 0.3 : 1.1);
     const r1 = 15 + R() * 6, d1 = 9 + R() * 3, h1 = 8.5 + R() * 3;
     room(cx, cz, r1, d1, h1);
     // segunda sala, mais funda, do outro lado da boca
@@ -367,7 +368,37 @@ export class CaveSystem {
     floor.receiveShadow = rock.receiveShadow = rock.castShadow = true;
     group.add(floor, rock);
     this.decorate(c, group, col, F, C, M, wall, rect.x0, rect.z0, step, nx, nz, p);
+    this.markMouth(c, group, col, host);
     return group;
+  }
+
+  /**
+   * Cristais grandes que brilham dos dois lados da boca: dá para ver a entrada
+   * de longe, mesmo na neblina.
+   */
+  private markMouth(c: Cave, group: THREE.Group, col: (typeof CAVE_COLORS)[string], host: CaveHost) {
+    const R = rng(c.id * 313 + 11);
+    const room = c.rooms[0];
+    const ux = c.mouth.x - room.x, uz = c.mouth.z - room.z, ul = Math.hypot(ux, uz) || 1;
+    const dx = ux / ul, dz = uz / ul, px = -dz, pz = dx;
+    const mats: THREE.Matrix4[] = [];
+    const q = new THREE.Quaternion(), e = new THREE.Euler(), v = new THREE.Vector3(), sc = new THREE.Vector3();
+    for (const side of [-1, 1]) for (let n = 0; n < 4; n++) {
+      const back = 1 + R() * 3, off = 5 + R() * 2.5;
+      const x = c.mouth.x - dx * back + px * side * off, z = c.mouth.z - dz * back + pz * side * off;
+      const y = host.coarse(x, z);
+      e.set((R() - 0.5) * 0.7, R() * 6.3, side * (0.15 + R() * 0.35)); q.setFromEuler(e);
+      const s = 0.7 + R() * 0.9;
+      mats.push(new THREE.Matrix4().compose(v.set(x, y - 0.3, z), q, sc.set(s, s * (2.2 + R() * 1.6), s)));
+    }
+    const geo = new THREE.OctahedronGeometry(0.5, 0);
+    geo.scale(0.6, 1, 0.6);
+    geo.translate(0, 0.45, 0);
+    geo.setAttribute('occ', new THREE.InstancedBufferAttribute(new Float32Array(mats.length).fill(1), 1));
+    const mat = occAttribute(new THREE.MeshStandardMaterial({ color: 0x101018, emissive: col.glow, emissiveIntensity: 2.6, flatShading: true, roughness: 0.3 }));
+    const inst = new THREE.InstancedMesh(geo, mat, mats.length);
+    mats.forEach((m, i) => inst.setMatrixAt(i, m));
+    group.add(inst);
   }
 
   /** Estalactites, estalagmites e cristais que brilham no escuro. */

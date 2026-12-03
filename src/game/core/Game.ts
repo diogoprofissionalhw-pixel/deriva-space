@@ -146,6 +146,8 @@ export class Game {
       cam.left = -70; cam.right = 70; cam.top = 70; cam.bottom = -70; cam.near = 1; cam.far = 600;
       cam.updateProjectionMatrix();
       sh.bias = -0.0004;
+      // sombra mais clara (a luz ambiente ainda chega): dá para ver o que está nela
+      sh.intensity = 0.62;
       sh.normalBias = 0.06;
     }
     this.scene.add(this.camera);
@@ -632,7 +634,7 @@ export class Game {
     const c = this.camera.position;
     const dark = this.surface.active ? 1 - this.surface.lightAt(c.x, c.y, c.z) : 0;
     this.lampK += (dark - this.lampK) * Math.min(1, dt * 2.5);
-    this.lamp.intensity = this.lampK * 10;
+    this.lamp.intensity = this.lampK * 20;
   }
 
   /** Passo do convidado: só o próprio jogador é simulado; o mundo vem da rede. */

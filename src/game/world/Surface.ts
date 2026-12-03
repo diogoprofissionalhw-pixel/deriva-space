@@ -13,7 +13,7 @@ import { SurfaceMood } from './SurfaceMood';
 import { Relics } from './Relics';
 import { detailOrigin, withDetail } from './groundDetail';
 import { config } from '../core/Settings';
-import { mergeVertices } from 'three/examples/jsm/utils/BufferGeometryUtils.js';
+import { mergeGeometries, mergeVertices } from 'three/examples/jsm/utils/BufferGeometryUtils.js';
 
 /** Ruído de valor 2D com várias oitavas (determinístico por semente). */
 function makeNoise(seed: number) {
@@ -127,6 +127,8 @@ export class Surface implements TargetSource {
   private rockColor = new THREE.Color();
   /** Colisões das pedras, troncos e colunas, numa grade de `SOLID_CELL` m. */
   private solids = new Map<number, Solid[]>();
+  /** Tempo até o ECO avisar das cavernas (depois do pouso). */
+  private caveHintT = -1;
   /** Tempo até remarcar o que projeta sombra (peças novas, bichos). */
   private shadowT = 0;
   /** Tempestade (ver `Weather`): mistura a cor e a densidade da neblina. */
@@ -299,6 +301,18 @@ export class Surface implements TargetSource {
     light.target.position.copy(p);
     light.position.copy(p).addScaledVector(dir, 250);
     light.target.updateMatrixWorld();
+  }
+
+  /** Primeira vez em cada planeta: um aviso aponta a caverna mais perto (marcada no radar). */
+  private caveHint() {
+    const g = this.game, p = this.planet;
+    if (!p || !this.caves.caves.length) return;
+    const flag = `cavernas:${p.id}`;
+    if (g.eco.flags.has(flag)) return;
+    g.eco.flags.add(flag);
+    const P = g.player.position;
+    const bd = Math.min(...this.caves.caves.map((c) => Math.hypot(c.mouth.x - P.x, c.mouth.z - P.z)));
+    g.hud.toast(`${this.caves.caves.length} cavernas marcadas no radar (∩) — a mais perto fica a ${Math.round(bd)} m, onde brilham os cristais. Os minérios estão lá dentro.`, 'info', 9000);
   }
 
   private solidKey(i: number, j: number) { return (i + 4096) * 8192 + (j + 4096); }
@@ -494,6 +508,7 @@ export class Surface implements TargetSource {
     g.player.gravity = this.planet!.gravidade;
     g.eco.flags.add('landed');
     this.setAir(1);
+    this.caveHintT = 4;
   }
 
   /** Chão montado (semente, origem do relevo, nível e ponto de pouso), para salvar e para a dupla. */
@@ -779,7 +794,10 @@ export class Surface implements TargetSource {
     const { model, lift } = oreObject(item, this.rand);
     const obj = new THREE.Group();
     obj.add(model);
-    const y = this.heightAt(x, z) + lift;
+    // encostado no chão: pelo ponto mais baixo em volta (nada de borda no ar)
+    let ground = this.heightAt(x, z);
+    for (let i = 0; i < 6; i++) { const a = (i / 6) * Math.PI * 2; ground = Math.min(ground, this.heightAt(x + Math.cos(a) * 0.8, z + Math.sin(a) * 0.8)); }
+    const y = ground + lift;
     obj.position.set(x, y, z);
     obj.rotation.y = this.rand() * 6;
     this.group.add(obj);
@@ -814,6 +832,7 @@ export class Surface implements TargetSource {
     if (!this.planet) return;
     this.applyFog();
     this.relics.update(dt);
+    if (this.caveHintT > 0 && (this.caveHintT -= dt) <= 0) this.caveHint();
     const t = this.game.time;
     for (const n of this.nodes) {
       if (n.hooked) {
@@ -823,7 +842,7 @@ export class Surface implements TargetSource {
         n.object.rotation.y += dt * 3;
         if (n.occU) n.occU.value = this.lightAt(n.object.position.x, n.object.position.y, n.object.position.z);
         if (dist < 1.4) { n.dead = true; onCollected(n.loot); }
-      } else if (n.item === 'fruta' || n.item === 'cristal') {
+      } else if (n.item === 'fruta') {
         n.object.position.y = n.baseY + Math.sin(t * 1.5 + n.baseY) * 0.12; // leve pulsar
       }
     }
@@ -908,12 +927,79 @@ function shard(salt: number, height: number, radius: number, top = 0): THREE.Buf
   return g;
 }
 
-/** Recurso no chão já em escala; `lift` = quanto o centro fica acima do chão. */
+/** Minérios (e o gelo): brotam do chão em vez de ficar soltos por cima. */
+const ORE_IDS = new Set(['ferro', 'niquel', 'nucleo', 'cristal', 'gelo']);
+let rubbleGeos: THREE.BufferGeometry[] | null = null;
+const rubbleMat = new THREE.MeshStandardMaterial({ color: 0x5c5650, roughness: 0.95, flatShading: true });
+let crystalGeo: THREE.BufferGeometry | null = null;
+
+/** Cascalho em volta do minério (como se a rocha tivesse rachado para ele sair). */
+function rubble(rand: () => number): THREE.Mesh {
+  rubbleGeos ??= [0, 1, 2].map((v) => {
+    const parts: THREE.BufferGeometry[] = [];
+    for (let i = 0; i < 9; i++) {
+      const a = (i / 9) * Math.PI * 2 + hash3(v, i, 1) * 0.6;
+      const d = 0.8 + hash3(v, i, 2) * 0.4;
+      const sc = 0.12 + hash3(v, i, 3) * 0.22;
+      const g = boulder(40 + v * 10 + i, 0, 2);
+      g.scale(sc, sc * 0.8, sc);
+      g.translate(Math.cos(a) * d, sc * 0.1, Math.sin(a) * d);
+      parts.push(g);
+    }
+    return mergeGeometries(parts)!;
+  });
+  const m = new THREE.Mesh(rubbleGeos[Math.floor(rand() * 3) % 3], rubbleMat);
+  m.name = 'rubble';
+  m.rotation.y = rand() * 6.28;
+  return m;
+}
+
+/** Cristal de energia: um aglomerado de prismas que sai do chão, um grande no meio. */
+function crystalCluster(rand: () => number): THREE.Group {
+  if (!crystalGeo) {
+    const body = new THREE.CylinderGeometry(0.5, 0.5, 0.72, 6);
+    body.translate(0, 0.36, 0);
+    const tip = new THREE.ConeGeometry(0.5, 0.28, 6);
+    tip.translate(0, 0.86, 0);
+    crystalGeo = mergeGeometries([body, tip])!;
+  }
+  const g = new THREE.Group();
+  const mat = new THREE.MeshStandardMaterial({ color: 0x0d3b3a, emissive: 0x3dffe2, emissiveIntensity: 0.75, roughness: 0.2, flatShading: true });
+  const n = 5 + Math.floor(rand() * 3);
+  for (let i = 0; i < n; i++) {
+    const main = i === 0;
+    const m = new THREE.Mesh(crystalGeo, mat);
+    const h = main ? 1.5 + rand() * 0.5 : 0.5 + rand() * 0.9, r = main ? 0.32 : 0.12 + rand() * 0.14;
+    const a = rand() * Math.PI * 2, d = main ? 0 : 0.22 + rand() * 0.35, tilt = main ? 0.08 : 0.35 + rand() * 0.3;
+    m.position.set(Math.cos(a) * d, 0, Math.sin(a) * d);
+    m.scale.set(r * 2, h, r * 2);
+    // inclinado para fora do centro
+    m.quaternion.setFromAxisAngle(new THREE.Vector3(Math.sin(a), 0, -Math.cos(a)), -tilt);
+    g.add(m);
+  }
+  g.userData.cluster = true;
+  return g;
+}
+
+/**
+ * Recurso no chão já em escala; `lift` = quanto a origem fica acima do chão.
+ * Minério sai meio enterrado, com cascalho em volta (o mímico usa o mesmo disfarce).
+ */
 export function oreObject(item: string, rand: () => number): { model: THREE.Group; lift: number } {
   const model = nodeModel(item, rand);
   const big = item === 'fruta' ? 1.8 : 2.6;
-  if (!model.userData.real) model.scale.multiplyScalar(big);
-  return { model, lift: model.userData.real ? -0.15 : 0.5 * big * 0.5 };
+  if (!model.userData.real && !model.userData.cluster) model.scale.multiplyScalar(big);
+  if (!ORE_IDS.has(item)) return { model, lift: model.userData.real ? -0.15 : 0.5 * big * 0.5 };
+  model.updateMatrixWorld(true);
+  const box = new THREE.Box3().setFromObject(model);
+  const h = box.max.y - box.min.y, w = Math.max(box.max.x - box.min.x, box.max.z - box.min.z);
+  model.position.y -= box.min.y + h * (model.userData.cluster ? 0.1 : 0.3);
+  const wrap = new THREE.Group();
+  wrap.add(model);
+  const rb = rubble(rand);
+  rb.scale.setScalar(Math.max(0.6, w * 0.55));
+  wrap.add(rb);
+  return { model: wrap, lift: 0 };
 }
 
 /** Sorteio com pesos usando o gerador dado (igual para a dupla). */
@@ -929,6 +1015,7 @@ const ORE_TINT: Record<string, number> = { ferro: 0xc98d72, niquel: 0xbfd0c4, nu
 
 /** Recurso no chão: minério e gelo usam modelos prontos; o resto, o modelo do item. */
 function nodeModel(item: string, rand: () => number): THREE.Group {
+  if (item === 'cristal') return crystalCluster(rand);
   if (ORE_TINT[item]) {
     const m = readyModel('ouro', { tint: ORE_TINT[item], edit: (mat) => { if (item === 'nucleo') { mat.emissive.setHex(0xc23aa8); mat.emissiveIntensity = 0.22; } } });
     if (m) { m.scale.setScalar(1.25 + rand() * 0.4); m.userData.real = true; return m; }

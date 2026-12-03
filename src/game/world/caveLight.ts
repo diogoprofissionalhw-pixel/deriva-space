@@ -14,7 +14,7 @@ function patch(sh: THREE.WebGLProgramParametersWithUniforms, vertexLine: string,
   sh.vertexShader = `${decl}\nvarying float vOcc;\n` + sh.vertexShader.replace('#include <begin_vertex>', `#include <begin_vertex>\n${vertexLine}`);
   sh.fragmentShader = 'varying float vOcc;\n' + sh.fragmentShader
     .replace('#include <lights_fragment_begin>', LIGHTS)
-    .replace('#include <lights_fragment_end>', '#if defined( RE_IndirectDiffuse )\nirradiance *= mix( 0.03, 1.0, vOcc );\n#endif\n#include <lights_fragment_end>');
+    .replace('#include <lights_fragment_end>', '#if defined( RE_IndirectDiffuse )\nirradiance *= mix( 0.2, 1.0, vOcc );\n#endif\n#include <lights_fragment_end>');
 }
 
 /** Material cujo escuro vem do atributo `occ` da geometria (malhas e instâncias das cavernas). */

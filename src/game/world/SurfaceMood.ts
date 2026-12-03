@@ -27,23 +27,23 @@ export const LOOKS: Record<PlanetId, Look> = {
   // lua sem ar: céu preto, sol rasante e duro, sombras quase pretas, poeira que flutua rente ao chão
   cinza: {
     zenith: 0x000000, horizon: 0x262a36, zAlpha: 0, hAlpha: 0.55,
-    fog: 0x0d0f15, density: 0.0012, mist: 0.22, mistFall: 4, mistBase: -2,
-    sun: [205, 7], sunColor: 0xe4ebff, sunI: 3.2, sunSize: 0.8,
-    hemiSky: 0x34405e, hemiGround: 0x0d0e14, hemiI: 1.4, fillColor: 0x7a62e0, fillI: 0.9, ring: 1,
+    fog: 0x0d0f15, density: 0.001, mist: 0.14, mistFall: 4, mistBase: -2,
+    sun: [205, 7], sunColor: 0xe4ebff, sunI: 3.6, sunSize: 0.8,
+    hemiSky: 0x56668c, hemiGround: 0x2a2c36, hemiI: 2.5, fillColor: 0x7a62e0, fillI: 0.9, ring: 1,
   },
   // crepúsculo eterno: céu verde-azulado escuro, sol pálido no horizonte, aurora e névoa fria
   hydra: {
     zenith: 0x01040a, horizon: 0x1b4656, zAlpha: 0.82, hAlpha: 1,
-    fog: 0x10293a, density: 0.0028, mist: 0.2, mistFall: 5, mistBase: -2,
-    sun: [140, 3], sunColor: 0xa8c6ff, sunI: 1.5, sunSize: 0.5,
-    hemiSky: 0x48708c, hemiGround: 0x0a121a, hemiI: 0.95, fillColor: 0x6a8cff, fillI: 0.4, ring: 0.55,
+    fog: 0x163246, density: 0.0021, mist: 0.12, mistFall: 5, mistBase: -2,
+    sun: [140, 3], sunColor: 0xc4d8ff, sunI: 2.1, sunSize: 0.5,
+    hemiSky: 0x6a8eaa, hemiGround: 0x1c2a36, hemiI: 1.6, fillColor: 0x6a8cff, fillI: 0.4, ring: 0.55,
   },
   // noite sob um eclipse vermelho: luz cor de sangue, névoa roxa grossa, o que brilha se destaca
   vesper: {
     zenith: 0x040108, horizon: 0x3c0f2a, zAlpha: 0.78, hAlpha: 1,
-    fog: 0x1a0820, density: 0.003, mist: 0.3, mistFall: 4, mistBase: -2,
-    sun: [60, 24], sunColor: 0xff5a40, sunI: 2.3, sunSize: 0,
-    hemiSky: 0x6a3a92, hemiGround: 0x180a24, hemiI: 1.35, fillColor: 0x9a5aff, fillI: 0.35, ring: 0.5,
+    fog: 0x220b2a, density: 0.0023, mist: 0.18, mistFall: 4, mistBase: -2,
+    sun: [60, 24], sunColor: 0xff6a50, sunI: 2.8, sunSize: 0,
+    hemiSky: 0x8c5cb8, hemiGround: 0x341c40, hemiI: 2.3, fillColor: 0x9a5aff, fillI: 0.35, ring: 0.5,
   },
 };
 
