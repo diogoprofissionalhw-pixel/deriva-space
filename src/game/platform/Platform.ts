@@ -5,6 +5,7 @@ import { MODULES, type ModuleId } from './modules';
 import { bus } from '../core/EventBus';
 import { buildModuleVisual, MODULE_BOX } from './moduleVisuals';
 import { Wires } from './Wires';
+import type { ChestSlot } from './Chest';
 
 export const CELL = 2.4;
 const HALF = CELL / 2;
@@ -25,6 +26,8 @@ export interface Cell {
   /** Rede coletora: o que ela pegou (tipo da sucata e carga). */
   store?: { kind: string; loot: Record<string, number> }[];
   storeView?: THREE.Group;
+  /** Mini baú espacial: 20 espaços. */
+  chest?: ChestSlot[];
 }
 
 const key = (x: number, y: number, z: number) => `${x},${y},${z}`;

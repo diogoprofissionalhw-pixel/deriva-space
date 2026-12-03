@@ -1,5 +1,5 @@
 import type { Game } from '../core/Game';
-import { Save } from '../core/Save';
+import { Save, type SaveSlot } from '../core/Save';
 import { config, setConfig, onConfig } from '../core/Settings';
 import { createCharacter } from './CharacterCreator';
 import { defaultAppearance, type Appearance } from '../player/Avatar';
@@ -19,7 +19,7 @@ const FEATURES: [icon: string, title: string, text: string][] = [
 
 const CONTROLS = `
   <div><kbd>W A S D</kbd> andar · <kbd>Espaço</kbd> pular</div><div><kbd>Clique</kbd> lançar o gancho</div>
-  <div><kbd>1–0</kbd> / <kbd>Roda</kbd> barra de itens</div><div><kbd>B</kbd> martelo · <kbd>Q</kbd> peças</div>
+  <div><kbd>1–0</kbd> / <kbd>Roda</kbd> barra de itens</div><div><kbd>H</kbd> mão vazia</div><div><kbd>B</kbd> martelo · <kbd>Q</kbd> peças</div>
   <div><kbd>E</kbd> usar / assumir o leme</div><div><kbd>Tab</kbd> inventário · <kbd>F</kbd> comer</div>
   <div><kbd>R</kbd> no leme: navegação automática</div><div><kbd>M</kbd> no leme: mapa estelar</div>
   <div><kbd>Esc</kbd> menu e configurações</div><div><kbd>Shift</kbd> correr</div>`;
@@ -29,6 +29,42 @@ function playTime(sec: number) {
   if (m < 1) return 'menos de 1 min de jogo';
   const h = Math.floor(m / 60);
   return h ? `${h} h ${m % 60} min de jogo` : `${m} min de jogo`;
+}
+
+/** "hoje às 14:32", "ontem às 09:10", "12/11 às 18:00". */
+function savedAt(ms: number) {
+  const d = new Date(ms);
+  const now = new Date();
+  const hm = d.toLocaleTimeString('pt-BR', { hour: '2-digit', minute: '2-digit' });
+  const day = (x: Date) => new Date(x.getFullYear(), x.getMonth(), x.getDate()).getTime();
+  const diff = Math.round((day(now) - day(d)) / 86400000);
+  if (diff === 0) return `hoje às ${hm}`;
+  if (diff === 1) return `ontem às ${hm}`;
+  const date = d.toLocaleDateString('pt-BR', d.getFullYear() === now.getFullYear() ? { day: '2-digit', month: '2-digit' } : { day: '2-digit', month: '2-digit', year: 'numeric' });
+  return `${date} às ${hm}`;
+}
+
+const esc = (t: string) => t.replace(/[&<>"']/g, (c) => `&#${c.charCodeAt(0)};`);
+const pieces = (n: number) => `${n} ${n === 1 ? 'peça' : 'peças'}`;
+const ICON_EDIT = '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M12 20h9"/><path d="M16.5 3.5a2.1 2.1 0 0 1 3 3L7 19l-4 1 1-4Z"/></svg>';
+const ICON_TRASH = '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M3 6h18"/><path d="M8 6V4h8v2"/><path d="M19 6l-1 14H6L5 6"/><path d="M10 11v6M14 11v6"/></svg>';
+
+function saveRow(s: SaveSlot, latest: boolean) {
+  const thumb = s.thumb && /^data:image\/(jpeg|png);base64,[A-Za-z0-9+/=]+$/.test(s.thumb) ? `<img src="${s.thumb}" alt="">` : '';
+  return `<div class="sv-row" data-id="${esc(s.id)}">
+    <button class="sv-thumb" data-sv="play" title="Jogar">${thumb}</button>
+    <div class="sv-info">
+      <div class="sv-name"><b>${esc(s.name)}</b>${latest ? '<i class="sv-tag">último</i>' : ''}${s.duo ? '<i class="sv-tag">em dupla</i>' : ''}</div>
+      <small>${playTime(s.time)} · ${pieces(s.pieces)}${s.planet ? ` · em ${esc(s.planet)}` : ''}</small>
+      <small>salvo ${savedAt(s.updated)}</small>
+    </div>
+    <div class="sv-actions">
+      <button class="sv-play" data-sv="play">Jogar</button>
+      <button class="sv-icon" data-sv="rename" title="Renomear">${ICON_EDIT}</button>
+      <button class="sv-icon del" data-sv="delete" title="Apagar">${ICON_TRASH}</button>
+      <div class="sv-confirm"><span>Apagar para sempre?</span><button class="danger" data-sv="yes">Apagar</button><button data-sv="no">Não</button></div>
+    </div>
+  </div>`;
 }
 
 /**
@@ -42,7 +78,6 @@ export function showTitle(game: Game) {
   const ambience = new Ambience();
   if (config.ambience) ambience.start();
 
-  const save = Save.summary();
   const supabase = !!(window as unknown as { DERIVA_SUPABASE?: unknown }).DERIVA_SUPABASE;
   const el = document.createElement('div');
   el.className = 'title-screen';
@@ -55,17 +90,15 @@ export function showTitle(game: Game) {
       <p class="ts-tag">A Estação Aurora caiu. Você acordou numa cápsula presa a uma plataforma em ruínas,
         no meio do nada. Puxe destroços, construa, navegue entre planetas e descubra o que aconteceu,
         <b>sozinho ou em dupla</b>.</p>
-      <nav class="ts-menu">
-        ${save ? `<button id="continue" class="primary"><b>Continuar</b><small>${playTime(save.time)} · plataforma com ${save.pieces} peças${save.planet ? ` · pousado em ${save.planet}` : ''}</small></button>` : ''}
-        <button id="new"${save ? '' : ' class="primary"'}><b>${save ? 'Novo jogo' : 'Jogar sozinho'}</b>${save ? '<small>começa do zero (substitui o jogo salvo)</small>' : '<small>acorde na cápsula 7</small>'}</button>
-        <button id="duo"><b>Jogar em dupla</b><small>crie uma sala ou entre com um código</small></button>
-        <button id="config"><b>Configurações</b></button>
-        <button id="howto"><b>Como jogar</b></button>
-        <button id="replay"><b>Ver a abertura</b></button>
-      </nav>
+      <nav class="ts-menu"></nav>
+      <div class="ts-panel saves" hidden>
+        <div class="ts-panel-title">Jogos salvos</div>
+        <div class="sv-list"></div>
+        <div class="sv-foot"><button class="link ts-back">voltar</button><span class="muted">guardados neste navegador</span><button class="sv-new">+ Novo jogo</button></div>
+      </div>
       <div class="ts-panel lobby" hidden>
         <div class="ts-panel-title">Jogar em dupla</div>
-        <div class="lobby-row"><button id="host">Criar sala</button>${save ? '<label class="muted"><input type="checkbox" id="useSave" checked> continuar meu jogo salvo</label>' : ''}</div>
+        <div class="lobby-row"><button id="host">Criar sala</button><span class="host-save"></span></div>
         <div class="lobby-row"><input id="code" maxlength="6" placeholder="CÓDIGO"><button id="join">Entrar na sala</button></div>
         ${supabase ? '<div class="muted">Conexão: Supabase Realtime</div>' : `<details><summary class="muted">Servidor (opcional)</summary>
           <input id="server" placeholder="ws://seu-servidor:8787" style="width:100%">
@@ -102,30 +135,115 @@ export function showTitle(game: Game) {
     if (!config.ambience && ambience.playing) ambience.stop(600);
   });
 
-  // ── painéis (dupla, configurações, como jogar) ──
+  // ── menu: o último jogo em "Continuar" e um botão para ver todos ──
   const menu = $('.ts-menu');
+  const renderMenu = () => {
+    const saves = Save.list();
+    const last = saves[0];
+    menu.innerHTML = `
+      ${last ? `<button id="continue" class="primary"><b>Continuar</b><small>${esc(last.name)} · ${playTime(last.time)} · ${pieces(last.pieces)}</small></button>
+        <button id="saves"><b>Jogos salvos</b><small>${saves.length} ${saves.length === 1 ? 'jogo' : 'jogos'} · carregar, renomear ou apagar</small></button>` : ''}
+      <button id="new"${last ? '' : ' class="primary"'}><b>${last ? 'Novo jogo' : 'Jogar sozinho'}</b><small>acorde na cápsula 7${last ? ' · os outros jogos ficam guardados' : ''}</small></button>
+      <button id="duo"><b>Jogar em dupla</b><small>crie uma sala ou entre com um código</small></button>
+      <button id="config"><b>Configurações</b></button>
+      <button id="howto"><b>Como jogar</b></button>
+      <button id="replay"><b>Ver a abertura</b></button>`;
+  };
+  renderMenu();
+
+  // ── painéis (jogos salvos, dupla, configurações, como jogar) ──
   let current: HTMLElement | null = null;
   const openPanel = (p: HTMLElement) => { menu.hidden = true; el.classList.add('panel-open'); p.hidden = false; current = p; };
   const closePanel = () => {
     if (current) { if (current.classList.contains('settings')) current.remove(); else current.hidden = true; }
     current = null;
+    // a lista pode ter mudado (apagou ou renomeou): monta de novo, sem repetir a animação de entrada
+    menu.classList.add('ready');
+    renderMenu();
     menu.hidden = false;
     el.classList.remove('panel-open');
   };
   for (const b of el.querySelectorAll('.ts-back')) b.addEventListener('click', closePanel);
-  $('#duo').addEventListener('click', () => openPanel($('.lobby')));
-  $('#howto').addEventListener('click', () => openPanel($('.howto')));
-  $('#config').addEventListener('click', () => {
-    const form = settingsForm(closePanel);
-    form.classList.add('ts-panel');
-    menu.after(form);
-    openPanel(form);
+
+  const savesPanel = $('.saves');
+  const renderSaves = () => {
+    const saves = Save.list();
+    if (!saves.length) { closePanel(); return; }
+    $('.sv-list').innerHTML = saves.map((s, i) => saveRow(s, i === 0)).join('');
+  };
+  const renameRow = (row: HTMLElement, id: string) => {
+    const name = row.querySelector('.sv-name') as HTMLElement;
+    const old = name.querySelector('b')?.textContent ?? '';
+    name.innerHTML = '<input maxlength="32">';
+    const input = name.querySelector('input')!;
+    input.value = old;
+    input.focus();
+    input.select();
+    let done = false;
+    const finish = (ok: boolean) => {
+      if (done) return;
+      done = true;
+      if (ok && input.value.trim()) Save.rename(id, input.value);
+      renderSaves();
+    };
+    input.addEventListener('keydown', (e) => {
+      e.stopPropagation();
+      if (e.key === 'Enter') finish(true);
+      if (e.key === 'Escape') finish(false);
+    });
+    input.addEventListener('blur', () => finish(true));
+  };
+  savesPanel.addEventListener('click', (e) => {
+    const t = e.target as HTMLElement;
+    if (t.closest('.sv-new')) { void newGame(); return; }
+    const b = t.closest<HTMLButtonElement>('button[data-sv]');
+    const row = t.closest<HTMLElement>('.sv-row');
+    const id = row?.dataset.id;
+    if (!b || !row || !id) return;
+    switch (b.dataset.sv) {
+      case 'play': void begin({ slot: id, look: defaultAppearance() }); break;
+      case 'rename': renameRow(row, id); break;
+      case 'delete':
+        for (const r of savesPanel.querySelectorAll('.sv-row.confirm')) r.classList.remove('confirm');
+        row.classList.add('confirm');
+        break;
+      case 'no': row.classList.remove('confirm'); break;
+      case 'yes': Save.remove(id); renderSaves(); break;
+    }
   });
-  $('#replay').addEventListener('click', async () => {
-    const wasOn = ambience.playing;
-    ambience.stop(400);
-    await playOpening();
-    if (wasOn && config.ambience && el.isConnected) ambience.start();
+
+  /** Lista de mundos para hospedar: novo ou um dos salvos (o último já vem marcado). */
+  const fillHostSave = () => {
+    const saves = Save.list();
+    $('.host-save').innerHTML = saves.length
+      ? `<label class="muted">mundo <select id="hostSave">${saves.map((s, i) => `<option value="${esc(s.id)}"${i ? '' : ' selected'}>${esc(s.name)} · ${playTime(s.time)}</option>`).join('')}<option value="">novo jogo</option></select></label>`
+      : '';
+  };
+
+  menu.addEventListener('click', async (e) => {
+    const b = (e.target as HTMLElement).closest('button');
+    if (!b) return;
+    switch (b.id) {
+      case 'continue': { const last = Save.latest(); if (last) void begin({ slot: last.id, look: defaultAppearance() }); break; }
+      case 'saves': renderSaves(); openPanel(savesPanel); break;
+      case 'new': void newGame(); break;
+      case 'duo': fillHostSave(); openPanel($('.lobby')); break;
+      case 'howto': openPanel($('.howto')); break;
+      case 'config': {
+        const form = settingsForm(closePanel);
+        form.classList.add('ts-panel');
+        menu.after(form);
+        openPanel(form);
+        break;
+      }
+      case 'replay': {
+        const wasOn = ambience.playing;
+        ambience.stop(400);
+        await playOpening();
+        if (wasOn && config.ambience && el.isConnected) ambience.start();
+        break;
+      }
+    }
   });
 
   // ── começar ──
@@ -139,7 +257,8 @@ export function showTitle(game: Game) {
     setTimeout(res, 450);
   });
 
-  async function begin(opts: { load: boolean; look: Appearance; net?: { role: 'host' | 'guest'; room: string } }) {
+  /** `slot`: jogo salvo a carregar (null = jogo novo, que vira um save novo). */
+  async function begin(opts: { slot: string | null; look: Appearance; net?: { role: 'host' | 'guest'; room: string } }) {
     const server = (document.getElementById('server') as HTMLInputElement | null)?.value.trim() ?? '';
     ambience.stop(900);
     await dark(true, opts.net ? 'Conectando à sala…' : '');
@@ -147,7 +266,9 @@ export function showTitle(game: Game) {
     document.body.classList.remove('title-mode');
     game.cinematic = false;
     game.setAppearance(opts.look);
-    if (opts.load) { if (Save.read(game)) game.lastSaveAt = performance.now(); } else if (!opts.net || opts.net.role === 'host') Save.clear();
+    let slot = opts.slot;
+    if (slot && Save.read(game, slot)) game.lastSaveAt = performance.now();
+    else slot = null;
     if (opts.net) {
       const net = new NetSession(game, opts.net.role, opts.net.room, server, opts.look);
       try {
@@ -162,7 +283,10 @@ export function showTitle(game: Game) {
     }
     game.paused = false;
     game.input.lock();
-    if (!game.net?.isGuest) game.enableAutosave((g) => Save.write(g));
+    if (!game.net?.isGuest) {
+      const id = slot ?? Save.newId();
+      game.enableAutosave((g) => Save.write(g, id));
+    }
     // trilha do jogo: começa depois de alguns segundos de silêncio
     music.danger = () => game.danger;
     music.start(7);
@@ -185,19 +309,18 @@ export function showTitle(game: Game) {
     return look;
   };
 
-  $('#continue')?.addEventListener('click', () => begin({ load: true, look: defaultAppearance() }));
-  $('#new').addEventListener('click', async () => begin({ load: false, look: await character() }));
+  async function newGame() { void begin({ slot: null, look: await character() }); }
   $('#host').addEventListener('click', async () => {
     const room = roomCode();
-    const useSave = (document.getElementById('useSave') as HTMLInputElement | null)?.checked ?? false;
+    const slot = (document.getElementById('hostSave') as HTMLSelectElement | null)?.value || null;
     const look = await character(`Sala <b>${room}</b> — passe este código para a sua dupla`);
-    begin({ load: useSave, look, net: { role: 'host', room } });
+    void begin({ slot, look, net: { role: 'host', room } });
   });
   $('#join').addEventListener('click', async () => {
     const input = $<HTMLInputElement>('#code');
     const room = input.value.trim().toUpperCase();
     if (room.length < 4) { input.focus(); return; }
     const look = await character(`Entrando na sala <b>${room}</b>`);
-    begin({ load: false, look, net: { role: 'guest', room } });
+    void begin({ slot: null, look, net: { role: 'guest', room } });
   });
 }

@@ -19,7 +19,7 @@ export class BuildMenu extends Menu {
       const unlocked = g.crafting.moduleUnlocked(id);
       const afford = inv.canAfford(d.custo);
       const sel = !g.build.wireMode && g.build.selected === id;
-      const fx = [d.energia ? `⚡${d.energia > 0 ? '+' : ''}${d.energia}` : '', d.oxigenio ? `O₂ +${d.oxigenio}` : '', d.comida ? `comida +${d.comida}` : ''].filter(Boolean).join(' · ');
+      const fx = [id === 'bau' ? 'guarda 20 pilhas' : '', d.energia ? `⚡${d.energia > 0 ? '+' : ''}${d.energia}` : '', d.oxigenio ? `O₂ +${d.oxigenio}` : '', d.comida ? `comida +${d.comida}` : ''].filter(Boolean).join(' · ');
       const cost = Object.entries(d.custo).map(([k, v]) => `<span class="${inv.has(k, v) ? '' : 'miss'}"><img src="${itemIcon(k)}">${v}</span>`).join('');
       return `<button class="bcard ${sel ? 'sel' : ''} ${unlocked ? '' : 'locked'} ${afford ? '' : 'poor'}" data-id="${id}" ${unlocked ? '' : 'disabled'} title="${d.descricao}">
         <img class="thumb" src="${moduleThumb(id)}">

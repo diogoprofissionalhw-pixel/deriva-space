@@ -14,6 +14,8 @@ import { Tools } from '../player/Tools';
 import { HUD } from '../ui/HUD';
 import { Crafting } from '../crafting/Crafting';
 import { CraftUI } from '../ui/CraftUI';
+import { ChestUI } from '../ui/ChestUI';
+import { CHEST_SLOTS, usedSlots } from '../platform/Chest';
 import { InventoryUI } from '../ui/InventoryUI';
 import { Menu } from '../ui/Menu';
 import { PauseMenu } from '../ui/PauseMenu';
@@ -65,6 +67,7 @@ export class Game {
   readonly hud: HUD;
   readonly crafting: Crafting;
   readonly craftUI: CraftUI;
+  readonly chestUI: ChestUI;
   readonly inventoryUI: InventoryUI;
   readonly survival: Survival;
   readonly build: BuildMode;
@@ -156,6 +159,7 @@ export class Game {
     this.crafting.canWork = (s) => this.stationPowered(s);
     this.hud = new HUD(this);
     this.craftUI = new CraftUI(this);
+    this.chestUI = new ChestUI(this);
     this.inventoryUI = new InventoryUI(this);
     this.nav = new Navigation(this);
     this.surface = new Surface(this);
@@ -246,6 +250,9 @@ export class Game {
         if (this.net?.isGuest) this.net.act({ k: 'collect', x: c.x, y: c.y, z: c.z });
         else this.nets.collect(c);
       }
+    } else if (c?.type === 'bau') {
+      this.hud.setHint(`Mini baú espacial · ${usedSlots(c.chest)}/${CHEST_SLOTS} espaços · <kbd>E</kbd> abrir`);
+      if (this.input.wasPressed('KeyE')) this.chestUI.openFor(c);
     } else if (c && def?.interativo) {
       this.hud.setHint(`<kbd>E</kbd> ${c.type === 'leme' ? 'Assumir o leme' : `Usar ${def.nome}`}${c.issue ? ` · <span class="bad">${c.issue}</span>` : ''}`);
       if (this.input.wasPressed('KeyE')) {
@@ -368,7 +375,12 @@ export class Game {
 
   enableAutosave(save: (g: Game) => boolean) {
     this.saver = save;
-    setInterval(() => { if (!this.paused) this.saveNow(); }, 30000);
+    let warned = false;
+    setInterval(() => {
+      if (this.paused || this.saveNow() || warned) return;
+      warned = true;
+      this.hud.toast('Não foi possível salvar: o armazenamento do navegador está cheio. Apague jogos antigos na tela inicial.', 'bad');
+    }, 30000);
     window.addEventListener('beforeunload', () => { if (!this.leaving) this.saveNow(); });
   }
 
@@ -379,6 +391,24 @@ export class Game {
     if (!s.pressurized) k = Math.max(k, s.suitO2 < 15 ? 1 : 0.35);
     if (s.health < 35) k = Math.max(k, 0.9);
     return k;
+  }
+
+  /** Miniatura da cena atual (JPEG pequeno, recorte 16:9) para a lista de jogos salvos. */
+  snapshot(w = 192, h = 108): string | null {
+    try {
+      // desenha um quadro e copia na mesma hora (antes do navegador limpar o buffer)
+      this.composer.render();
+      const src = this.renderer.domElement;
+      const c = document.createElement('canvas');
+      c.width = w;
+      c.height = h;
+      const ctx = c.getContext('2d');
+      if (!ctx || !src.width || !src.height) return null;
+      const cw = Math.min(src.width, (src.height * w) / h);
+      const ch = (cw * h) / w;
+      ctx.drawImage(src, (src.width - cw) / 2, (src.height - ch) / 2, cw, ch, 0, 0, w, h);
+      return c.toDataURL('image/jpeg', 0.72);
+    } catch { return null; }
   }
 
   /** Este jogador salva o mundo (sozinho ou hospedando; o convidado não). */

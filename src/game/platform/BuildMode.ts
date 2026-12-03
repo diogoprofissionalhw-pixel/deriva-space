@@ -1,5 +1,6 @@
 import * as THREE from 'three';
 import type { Game } from '../core/Game';
+import { applyChestOp } from './Chest';
 import { CELL, NEIGHBORS, SIDES, type Cell } from './Platform';
 import { BUILD_ORDER, MODULES, type ModuleId } from './modules';
 import { bus } from '../core/EventBus';
@@ -258,6 +259,8 @@ export class BuildMode {
     if (cell.type === 'estrutura' && above && above.type !== 'estrutura') return bus.emit('toast', { text: 'Desmonte primeiro o módulo de cima', tone: 'warn' });
     if (cell.store?.length) g.nets.collect(cell);
     if (!this.stillConnected(cell)) return bus.emit('toast', { text: 'Isso separaria parte da plataforma', tone: 'warn' });
+    // baú desmontado: o que estava dentro volta para o inventário
+    if (cell.chest && applyChestOp(g.inventory, cell.chest, { op: 'takeAll' })) bus.emit('toast', { text: 'O que estava no baú voltou para o inventário', tone: 'info' });
     const wires = g.platform.wires.of(cell).length;
     if (wires) g.inventory.add('cabo', wires * WIRE_COST.cabo);
     g.platform.remove(cell);

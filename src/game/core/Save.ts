@@ -3,15 +3,39 @@ import type { ModuleId } from '../platform/modules';
 import type { StationId } from '../crafting/recipes';
 import type { Job } from '../crafting/Crafting';
 import { planetById } from '../world/planets';
+import { cleanChest, usedSlots, type ChestSlot } from '../platform/Chest';
 
-const KEY = 'deriva.save.v2';
+/** Dados de cada jogo: `deriva.save.v2:<id>`. Antes havia um único jogo em `deriva.save.v2`. */
+const OLD_KEY = 'deriva.save.v2';
+const dataKey = (id: string) => `${OLD_KEY}:${id}`;
+/** Lista dos jogos salvos (nome, resumo, miniatura). */
+const INDEX_KEY = 'deriva.saves.v1';
+
+/** Um jogo salvo, como aparece na tela inicial. */
+export interface SaveSlot {
+  id: string;
+  name: string;
+  /** Datas (ms desde 1970) de criação e do último salvamento. */
+  created: number;
+  updated: number;
+  /** Tempo de jogo em segundos. */
+  time: number;
+  pieces: number;
+  planet: string | null;
+  /** Último salvamento foi hospedando uma dupla. */
+  duo: boolean;
+  /** Miniatura JPEG (data URL) da cena no último salvamento. */
+  thumb?: string;
+}
+
+interface SaveIndex { next: number; slots: SaveSlot[] }
 
 interface SaveData {
   version: 2;
   time: number;
   player: { pos: number[]; yaw: number; pitch: number };
   inventory: Record<string, number>;
-  cells: { x: number; y: number; z: number; type: ModuleId; hp: number; store?: { kind: string; loot: Record<string, number> }[] }[];
+  cells: { x: number; y: number; z: number; type: ModuleId; hp: number; store?: { kind: string; loot: Record<string, number> }[]; chest?: ChestSlot[] }[];
   survival: Record<string, number>;
   crafting: { queues: Record<StationId, Job[]>; recipes: string[]; modules: ModuleId[]; scans: Record<string, number> };
   eco: { memory: number; flags: string[]; logs: string[]; objective: number };
@@ -25,30 +49,84 @@ interface SaveData {
 
 const SURVIVAL_KEYS = ['energy', 'oxygen', 'food', 'capsuleHealth', 'health', 'suitO2', 'satiety', 'temperature'] as const;
 
-/** Salvamento local (localStorage). Mundo transitório (sucata/meteoros) é regenerado. */
+function readIndex(): SaveIndex {
+  let idx: SaveIndex | null = null;
+  try { idx = JSON.parse(localStorage.getItem(INDEX_KEY) ?? 'null'); } catch { /* corrompido: refaz */ }
+  if (!idx || !Array.isArray(idx.slots)) idx = { next: 1, slots: [] };
+  migrateOld(idx);
+  return idx;
+}
+
+function writeIndex(idx: SaveIndex): boolean {
+  try { localStorage.setItem(INDEX_KEY, JSON.stringify(idx)); return true; } catch { return false; }
+}
+
+/** Jogo do formato antigo (um só): vira o "Jogo 1" da lista. */
+function migrateOld(idx: SaveIndex) {
+  let raw: string | null = null;
+  try { raw = localStorage.getItem(OLD_KEY); } catch { return; }
+  if (!raw) return;
+  let data: SaveData | null = null;
+  try { data = JSON.parse(raw); } catch { /* ilegível */ }
+  if (data?.version !== 2) return;
+  const id = newId();
+  try { localStorage.setItem(dataKey(id), raw); } catch { return; }
+  const now = Date.now();
+  idx.slots.push({ id, name: `Jogo ${idx.next++}`, created: now, updated: now, duo: false, ...summarize(data) });
+  try { localStorage.removeItem(writeIndex(idx) ? OLD_KEY : dataKey(id)); } catch { /* sem armazenamento */ }
+}
+
+function summarize(data: SaveData) {
+  const landed = data.platform?.landed ? planetById(data.platform.landed) : null;
+  return { time: data.time, pieces: data.cells.length, planet: landed?.nome ?? null };
+}
+
+function newId() { return Date.now().toString(36) + Math.random().toString(36).slice(2, 6); }
+
+function hasData(id: string) {
+  try { return localStorage.getItem(dataKey(id)) !== null; } catch { return false; }
+}
+
+/**
+ * Salvamento local (localStorage), vários jogos lado a lado.
+ * Mundo transitório (sucata/meteoros) é regenerado.
+ */
 export const Save = {
-  has(): boolean {
-    try { return !!localStorage.getItem(KEY); } catch { return false; }
+  /** Jogos salvos, do mais recente ao mais antigo. */
+  list(): SaveSlot[] {
+    return readIndex().slots.filter((s) => hasData(s.id)).sort((a, b) => b.updated - a.updated);
   },
 
-  /** Resumo do jogo salvo para a tela inicial (null se não houver ou estiver ilegível). */
-  summary(): { time: number; pieces: number; planet: string | null } | null {
-    try {
-      const data = JSON.parse(localStorage.getItem(KEY) ?? 'null') as SaveData | null;
-      if (data?.version !== 2) return null;
-      const landed = data.platform?.landed ? planetById(data.platform.landed) : null;
-      return { time: data.time, pieces: data.cells.length, planet: landed?.nome ?? null };
-    } catch { return null; }
+  latest(): SaveSlot | null { return Save.list()[0] ?? null; },
+
+  /** Identificador para um jogo novo (só aparece na lista depois do primeiro salvamento). */
+  newId,
+
+  rename(id: string, name: string) {
+    const idx = readIndex();
+    const slot = idx.slots.find((s) => s.id === id);
+    const clean = name.replace(/\s+/g, ' ').trim().slice(0, 32);
+    if (!slot || !clean) return;
+    slot.name = clean;
+    writeIndex(idx);
   },
 
-  write(g: Game): boolean {
+  remove(id: string) {
+    const idx = readIndex();
+    idx.slots = idx.slots.filter((s) => s.id !== id);
+    writeIndex(idx);
+    try { localStorage.removeItem(dataKey(id)); } catch { /* sem armazenamento */ }
+  },
+
+  /** Salva o jogo `id` (cria na lista se for novo). */
+  write(g: Game, id: string): boolean {
     const s = g.survival as unknown as Record<string, number>;
     const data: SaveData = {
       version: 2,
       time: g.time,
       player: { pos: g.player.position.toArray(), yaw: g.player.yaw, pitch: g.player.pitch },
       inventory: { ...g.inventory.items },
-      cells: [...g.platform.cells.values()].map((c) => ({ x: c.x, y: c.y, z: c.z, type: c.type, hp: c.hp, ...(c.store?.length ? { store: c.store } : {}) })),
+      cells: [...g.platform.cells.values()].map((c) => ({ x: c.x, y: c.y, z: c.z, type: c.type, hp: c.hp, ...(c.store?.length ? { store: c.store } : {}), ...(usedSlots(c.chest) ? { chest: c.chest } : {}) })),
       survival: Object.fromEntries(SURVIVAL_KEYS.map((k) => [k, s[k]])),
       crafting: { queues: g.crafting.queues, recipes: [...g.crafting.unlockedRecipes], modules: [...g.crafting.unlockedModules], scans: g.crafting.scanProgress },
       eco: { memory: g.eco.memory, flags: [...g.eco.flags], logs: g.eco.logsFound, objective: g.eco.objectiveIndex },
@@ -58,13 +136,30 @@ export const Save = {
       wires: g.platform.wires.serialize(),
       cruise: g.nav.cruise,
     };
-    try { localStorage.setItem(KEY, JSON.stringify(data)); return true; } catch { return false; }
+    try { localStorage.setItem(dataKey(id), JSON.stringify(data)); } catch { return false; }
+    const idx = readIndex();
+    let slot = idx.slots.find((s) => s.id === id);
+    const isNew = !slot;
+    if (!slot) {
+      slot = { id, name: `Jogo ${idx.next++}`, created: Date.now(), updated: 0, time: 0, pieces: 0, planet: null, duo: false };
+      idx.slots.push(slot);
+    }
+    Object.assign(slot, summarize(data), { updated: Date.now(), duo: !!g.net });
+    const thumb = g.snapshot();
+    if (thumb) slot.thumb = thumb;
+    // armazenamento quase cheio: tenta de novo sem a miniatura
+    if (writeIndex(idx)) return true;
+    delete slot.thumb;
+    if (writeIndex(idx) || !isNew) return true;
+    // jogo novo que não coube na lista: não deixa dados perdidos para trás
+    try { localStorage.removeItem(dataKey(id)); } catch { /* sem armazenamento */ }
+    return false;
   },
 
-  read(g: Game): boolean {
+  read(g: Game, id: string): boolean {
     let data: SaveData;
     try {
-      const raw = localStorage.getItem(KEY);
+      const raw = localStorage.getItem(dataKey(id));
       if (!raw) return false;
       data = JSON.parse(raw);
     } catch { return false; }
@@ -84,6 +179,7 @@ export const Save = {
       if (!cell) continue;
       cell.hp = c.hp;
       if (c.store?.length) { cell.store = c.store; g.nets.refreshView(cell); }
+      if (c.chest) cell.chest = cleanChest(c.chest);
     }
     // saves de antes dos fios: liga tudo automaticamente para nada parar de funcionar
     if (data.wires) g.platform.wires.apply(data.wires);
@@ -110,6 +206,4 @@ export const Save = {
     g.meteors.attraction = data.attraction;
     return true;
   },
-
-  clear() { try { localStorage.removeItem(KEY); } catch { /* sem armazenamento */ } },
 };

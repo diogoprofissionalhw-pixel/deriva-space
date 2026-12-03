@@ -1,7 +1,7 @@
 import type { Bag } from '../resources/Inventory';
 
 export type ModuleId =
-  | 'estrutura' | 'rede' | 'capsula' | 'fabricador' | 'painel_solar' | 'gerador' | 'coletor_h' | 'tanque_algas'
+  | 'estrutura' | 'rede' | 'bau' | 'capsula' | 'fabricador' | 'painel_solar' | 'gerador' | 'coletor_h' | 'tanque_algas'
   | 'acumulador' | 'dormitorio' | 'estufa' | 'oficina' | 'fabricador_av' | 'fusao' | 'motor_ion' | 'leme' | 'propulsor';
 
 export interface ModuleDef {
@@ -30,6 +30,7 @@ export interface ModuleDef {
 export const MODULES: Record<ModuleId, ModuleDef> = {
   estrutura: { id: 'estrutura', nome: 'Placa estrutural', descricao: 'Expande a plataforma para os lados (encaixa na borda de outra placa).', cor: 0x5a6470, brilho: 0x00e5ff, custo: { placa: 2 }, hp: 80 },
   rede: { id: 'rede', nome: 'Rede coletora', descricao: 'Placa de rede para a borda. Sua gravidade puxa a sucata que passa por cima ou por baixo; recolha com [E].', cor: 0x8a7a5a, brilho: 0x3cff9e, custo: { placa: 1, cabo: 3, sucata: 2 }, hp: 50, interativo: true },
+  bau: { id: 'bau', nome: 'Mini baú espacial', descricao: 'Guarda 20 pilhas de itens (duas linhas da barra), até 99 de cada. [E] para abrir.', cor: 0x4a5563, brilho: 0xffb020, custo: { sucata: 5, placa: 1 }, hp: 60, interativo: true },
   capsula: { id: 'capsula', nome: 'Cápsula de emergência', descricao: 'Onde você acordou. Suporte de vida falhando e baterias de reserva.', cor: 0xd8dde3, brilho: 0xffb020, custo: {}, energia: 0.6, oxigenio: 0.35, armazenaEnergia: 80, hp: 200, unico: true },
   fabricador: { id: 'fabricador', nome: 'Fabricador Básico', descricao: 'Bancada de fabricação com sucata. [E] para usar.', cor: 0x3a4a5c, brilho: 0x00e5ff, custo: { sucata: 8, cabo: 3 }, energia: -0.2, hp: 80, interativo: true },
   painel_solar: { id: 'painel_solar', nome: 'Painel solar', descricao: '+1,5 energia/s.', cor: 0x1e3a8a, brilho: 0x4d7cff, custo: { painel: 1, placa: 1, fiacao: 1 }, energia: 1.5, hp: 30 },
@@ -48,4 +49,4 @@ export const MODULES: Record<ModuleId, ModuleDef> = {
 };
 
 /** Ordem exibida no menu de construção. */
-export const BUILD_ORDER: ModuleId[] = ['estrutura', 'rede', 'leme', 'propulsor', 'painel_solar', 'tanque_algas', 'coletor_h', 'gerador', 'acumulador', 'dormitorio', 'estufa', 'fusao', 'fabricador_av', 'oficina', 'motor_ion', 'fabricador'];
+export const BUILD_ORDER: ModuleId[] = ['estrutura', 'rede', 'bau', 'leme', 'propulsor', 'painel_solar', 'tanque_algas', 'coletor_h', 'gerador', 'acumulador', 'dormitorio', 'estufa', 'fusao', 'fabricador_av', 'oficina', 'motor_ion', 'fabricador'];

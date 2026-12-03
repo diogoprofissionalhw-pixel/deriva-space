@@ -10,6 +10,7 @@ import { destinations } from '../platform/Navigation';
 import type { Target } from '../world/targets';
 import type { StationId } from '../crafting/recipes';
 import type { Meteor } from '../world/Meteors';
+import { applyChestOp, decodeChest, emptyChest, encodeChest, type ChestOp } from '../platform/Chest';
 
 export type Action =
   | { k: 'build'; x: number; y: number; z: number; type: ModuleId }
@@ -25,7 +26,8 @@ export type Action =
   | { k: 'route'; id: string | null }
   | { k: 'cruise'; v: number }
   | { k: 'wire'; a: number[]; b: number[] }
-  | { k: 'unwire'; x: number; y: number; z: number };
+  | { k: 'unwire'; x: number; y: number; z: number }
+  | { k: 'chest'; x: number; y: number; z: number; o: ChestOp };
 
 interface Peer {
   id: string; look: Appearance; avatar: Avatar; holder: THREE.Group;
@@ -230,12 +232,13 @@ export class NetSession {
         break;
       }
       case 'unwire': { const c = g.platform.get(a.x, a.y, a.z); if (c) g.build.removeWires(c, true); break; }
+      case 'chest': { const c = g.platform.get(a.x, a.y, a.z); if (c?.type === 'bau') applyChestOp(g.inventory, (c.chest ??= emptyChest()), a.o); break; }
     }
   }
 
   // ─── Estado do mundo ────────────────────────────────────────────────
   private cellsList() {
-    return [...this.game.platform.cells.values()].map((c) => [c.x, c.y, c.z, c.type, Math.round(c.hp), c.type === 'rede' ? (c.store ?? []).map((s) => s.kind).join(',') : '']);
+    return [...this.game.platform.cells.values()].map((c) => [c.x, c.y, c.z, c.type, Math.round(c.hp), c.type === 'rede' ? (c.store ?? []).map((s) => s.kind).join(',') : c.type === 'bau' ? encodeChest(c.chest) : '']);
   }
 
   private worldSnapshot() {
@@ -264,6 +267,7 @@ export class NetSession {
       const cell = P.get(x, y, z) ?? P.add(x, y, z, type);
       if (cell) cell.hp = hp;
       if (cell && type === 'rede') this.game.nets.setKinds(cell, kinds ? kinds.split(',') : []);
+      if (cell && type === 'bau') cell.chest = decodeChest(kinds ?? '');
     }
     for (const c of [...P.cells.values()]) if (!keys.has(c.key)) P.remove(c);
   }
@@ -374,7 +378,7 @@ export class NetSession {
       this.accW += dt;
       if (this.accW > 1 / 8) { this.accW = 0; this.send({ t: 'w', w: this.worldSnapshot() }); }
       this.accC += dt;
-      const sig = [...g.platform.cells.values()].map((c) => c.key + c.type + (c.store?.length ?? '')).join('|') + '#' + [...g.platform.wires.list.keys()].join(';');
+      const sig = [...g.platform.cells.values()].map((c) => c.key + c.type + (c.store?.length ?? '') + (c.chest ? encodeChest(c.chest) : '')).join('|') + '#' + [...g.platform.wires.list.keys()].join(';');
       if (sig !== this.cellsSig || this.accC > 2) { this.cellsSig = sig; this.accC = 0; this.send({ t: 'cells', cells: this.cellsList(), wires: g.platform.wires.serialize() }); }
     }
 

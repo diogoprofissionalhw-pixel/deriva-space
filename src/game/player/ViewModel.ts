@@ -94,8 +94,11 @@ export class ViewModel {
     this.show(this.current);
   }
 
+  /** `''` = mão vazia: o braço some. */
   private show(id: HeldId) {
+    this.arm.visible = id !== '';
     for (const [k, h] of Object.entries(this.holders)) h.visible = k === id;
+    if (id === '') { this.itemHolder.visible = false; return; }
     const isItem = !this.holders[id];
     this.itemHolder.visible = isItem;
     if (isItem) {

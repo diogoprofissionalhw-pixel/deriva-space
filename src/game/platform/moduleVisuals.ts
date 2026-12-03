@@ -9,7 +9,7 @@ const BASE = -CELL / 2; // módulos ficam apoiados no piso da célula de baixo
 
 /** Caixa de colisão dos módulos: largura (x/z) e altura a partir do piso. */
 export const MODULE_BOX: Record<Exclude<ModuleId, 'estrutura'>, { w: number; h: number }> = {
-  rede: { w: CELL, h: 0.3 },
+  rede: { w: CELL, h: 0.3 }, bau: { w: 1.1, h: 0.85 },
   capsula: { w: 1.7, h: 2.3 }, fabricador: { w: 1.7, h: 1.25 }, painel_solar: { w: 0.5, h: 1.6 },
   gerador: { w: 1.5, h: 2.1 }, coletor_h: { w: 1.2, h: 2.2 }, tanque_algas: { w: 1.5, h: 2.1 },
   acumulador: { w: 1.6, h: 1.3 }, dormitorio: { w: 2.0, h: 2.0 }, estufa: { w: 2.0, h: 2.0 },
@@ -71,6 +71,22 @@ export function buildModuleVisual(type: ModuleId, glow: THREE.MeshStandardMateri
   add(mesh(new RoundedBoxGeometry(Math.min(1.9, MODULE_BOX[type as keyof typeof MODULE_BOX].w + 0.3), 0.12, Math.min(1.9, MODULE_BOX[type as keyof typeof MODULE_BOX].w + 0.3), 2, 0.04), dark), 0, 0.06, 0);
 
   switch (type) {
+    case 'bau': {
+      // baú pequeno de carga: corpo cinza, tampa branca, cintas escuras, faixa de luz e trava na frente (+z)
+      const accent = std(0xff8c1a, 0.3, 0.4);
+      add(mesh(new RoundedBoxGeometry(1.0, 0.5, 0.68, 3, 0.05), body), 0, 0.37, 0);
+      add(mesh(new THREE.BoxGeometry(1.02, 0.035, 0.7), glow), 0, 0.635, 0);
+      add(mesh(new RoundedBoxGeometry(1.04, 0.2, 0.72, 3, 0.07), white), 0, 0.75, 0);
+      for (const sx of [-1, 1]) {
+        add(mesh(new THREE.BoxGeometry(0.09, 0.74, 0.74), dark), sx * 0.36, 0.5, 0);
+        const handle = add(mesh(new THREE.TorusGeometry(0.09, 0.022, 8, 16, Math.PI), dark), sx * 0.53, 0.44, 0);
+        handle.rotation.set(0, sx * Math.PI / 2, 0);
+      }
+      add(mesh(new RoundedBoxGeometry(0.2, 0.2, 0.06, 2, 0.02), accent), 0, 0.6, 0.36);
+      const lock = add(mesh(new THREE.SphereGeometry(0.035, 10, 8), std(0x331a00, 0, 0.5, { emissive: 0xffb020, emissiveIntensity: 2 })), 0, 0.6, 0.4);
+      g.userData.animate = (t: number) => { (lock.material as THREE.MeshStandardMaterial).emissiveIntensity = 1.2 + Math.sin(t * 2) * 0.8; };
+      break;
+    }
     case 'capsula': {
       add(mesh(new THREE.CapsuleGeometry(0.72, 0.8, 8, 24), white), 0, 1.15, 0);
       const band = add(mesh(new THREE.TorusGeometry(0.74, 0.06, 8, 32), std(0xff8c1a, 0.3, 0.4)), 0, 1.15, 0);

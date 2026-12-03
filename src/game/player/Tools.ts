@@ -39,7 +39,10 @@ type HookState = 'idle' | 'flying' | 'latched' | 'returning';
  * e a corda puxa o objeto de volta até você.
  */
 export class Tools {
+  /** Espaço da barra na mão (-1 = mão vazia). */
   selected = 0;
+  /** Último espaço usado antes de guardar o item (para H voltar a ele). */
+  private lastSelected = 0;
   /** Alvo sob a mira (para o HUD). */
   aimed: Target | null = null;
   handlers: ToolHandlers = {};
@@ -98,6 +101,15 @@ export class Tools {
     return out;
   }
 
+  get emptyHand() { return this.selected < 0; }
+
+  /** Guarda o que está na mão (ou pega de volta o último item). */
+  toggleEmptyHand() {
+    if (this.selected >= 0) { this.lastSelected = this.selected; this.selected = -1; return; }
+    const slots = this.slots;
+    this.selected = slots[this.lastSelected] ? this.lastSelected : Math.max(0, slots.findIndex(Boolean));
+  }
+
   /** Ferramenta na mão (null = segurando um recurso ou nada). */
   get current(): ToolId | null {
     const s = this.slots[this.selected];
@@ -136,16 +148,22 @@ export class Tools {
 
   update(dt: number) {
     const inp = this.input;
-    // seleção: 1-9, 0 e roda do mouse
-    for (let i = 0; i < HOTBAR_SIZE; i++) if (inp.wasPressed(`Digit${(i + 1) % 10}`)) this.selected = i;
+    // seleção: 1-9, 0 e roda do mouse; o mesmo número de novo (ou H) deixa a mão vazia
+    for (let i = 0; i < HOTBAR_SIZE; i++) {
+      if (!inp.wasPressed(`Digit${(i + 1) % 10}`)) continue;
+      if (this.selected === i) this.toggleEmptyHand();
+      else this.selected = i;
+    }
+    if (inp.wasPressed('KeyH') && !inp.uiCapture) this.toggleEmptyHand();
     if (inp.wheel !== 0 && !inp.uiCapture) {
       const filled = this.slots.map((s, i) => (s ? i : -1)).filter((i) => i >= 0);
       const k = filled.indexOf(this.selected);
-      this.selected = filled[((k < 0 ? 0 : k) + inp.wheel + filled.length) % filled.length];
+      this.selected = k < 0 ? filled[inp.wheel > 0 ? 0 : filled.length - 1] : filled[(k + inp.wheel + filled.length) % filled.length];
     }
-    if (!this.slots[this.selected]) this.selected = 0;
+    // espaço vazio (ou o item acabou): mão vazia
+    if (this.selected >= 0 && !this.slots[this.selected]) { this.lastSelected = 0; this.selected = -1; }
 
-    const held = this.slots[this.selected]?.id ?? 'gancho';
+    const held = this.slots[this.selected]?.id ?? '';
     if (held !== this.lastHeld) { this.viewModel.setHeld(held); this.lastHeld = held; }
 
     const cur = this.current;
