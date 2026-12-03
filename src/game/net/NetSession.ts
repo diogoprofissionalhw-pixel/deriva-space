@@ -10,6 +10,7 @@ import { destinations } from '../platform/Navigation';
 import type { Target } from '../world/targets';
 import type { StationId } from '../crafting/recipes';
 import type { Meteor } from '../world/Meteors';
+import type { DescentNet } from '../world/Descent';
 import { applyChestOp, decodeChest, emptyChest, encodeChest, type ChestOp } from '../platform/Chest';
 
 export type Action =
@@ -222,7 +223,7 @@ export class NetSession {
         break;
       }
       case 'nav': g.nav.remoteInput = { throttle: a.th, steer: a.st, t: performance.now() }; break;
-      case 'land': if (g.nav.nearPlanet) g.land(g.nav.nearPlanet); break;
+      case 'land': break; // pouso agora é automático (descida pela atmosfera)
       case 'takeoff': g.takeoff(); break;
       case 'route': g.nav.setAutopilot(a.id ? destinations().find((d) => d.id === a.id) ?? null : null); break;
       case 'cruise': g.nav.setCruise(a.v); break;
@@ -248,11 +249,11 @@ export class NetSession {
     return {
       plat: [...arr(gp.position), +gp.rotation.y.toFixed(4)], vel: arr(g.nav.velocity), yr: g.nav.yawRate,
       nv: [+g.nav.throttle.toFixed(2), +g.nav.steer.toFixed(2)], ap: g.nav.autopilot?.id ?? null, cr: g.nav.cruise,
-      landed: g.surface.planet?.id ?? null, seed: g.surface.seed,
+      landed: g.surface.planet?.id ?? null, seed: g.surface.seed, ds: g.descent.netState(),
       surv: [s.energy, s.energyCap, s.oxygen, s.oxygenCap, s.food, s.foodCap, s.powerRatio, s.energyIn, s.energyOut, s.capsuleHealth].map((v) => +v.toFixed(2)),
       inv: g.inventory.items, q: g.crafting.queues,
       unl: { r: [...g.crafting.unlockedRecipes], m: [...g.crafting.unlockedModules], s: g.crafting.scanProgress },
-      deb: g.surface.active ? [] : g.debris.snapshot(), met: g.surface.active ? [] : g.meteors.snapshot(), nodes: g.surface.active ? g.surface.snapshot() : [],
+      deb: g.descent.inAtmosphere ? [] : g.debris.snapshot(), met: g.descent.inAtmosphere ? [] : g.meteors.snapshot(), nodes: g.surface.active ? g.surface.snapshot() : [],
       ev: [g.events.phase, +g.events.timer.toFixed(1)], eco: [g.eco.memory, g.eco.objectiveIndex],
     };
   }
@@ -287,7 +288,8 @@ export class NetSession {
     g.nav.cruise = (w.cr as number) ?? 0;
     // pouso/decolagem
     const landed = w.landed as string | null;
-    if (landed && !g.surface.active) { const p = planetById(landed); if (p) g.land(p, first, w.seed as number); }
+    g.descent.mirror((w.ds as DescentNet | undefined) ?? null, first);
+    if (landed && !g.surface.active) { const p = planetById(landed); if (p && !g.descent.guestTouchdown()) g.land(p, first, w.seed as number); }
     if (!landed && g.surface.active) g.takeoff();
     // plataforma
     const s = g.survival;
@@ -307,7 +309,7 @@ export class NetSession {
     g.crafting.unlockedRecipes = new Set(unl.r);
     g.crafting.unlockedModules = new Set(unl.m);
     g.crafting.scanProgress = unl.s;
-    if (!g.surface.active) {
+    if (!g.descent.inAtmosphere) {
       g.debris.mirror(w.deb as Parameters<typeof g.debris.mirror>[0]);
       g.meteors.mirror(w.met as Parameters<typeof g.meteors.mirror>[0]);
     } else g.surface.mirror(w.nodes as number[][]);
@@ -350,7 +352,7 @@ export class NetSession {
         pl.position.copy(gp.position).add(rel);
         pl.yaw += dYaw;
       }
-      if (!g.surface.active) g.meteors.extrapolate(dt);
+      if (!g.descent.inAtmosphere) g.meteors.extrapolate(dt);
     }
 
     // quem hospeda: objetos puxados pelo convidado vão até a mão dele

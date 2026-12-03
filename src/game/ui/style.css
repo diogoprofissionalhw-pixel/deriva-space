@@ -78,8 +78,9 @@ button:disabled { opacity: 0.35; cursor: not-allowed; }
 .compass .speed { position: absolute; left: 50%; top: -4px; transform: translate(-50%, -100%); font-size: 11px; color: #cfe3ec; white-space: nowrap; text-shadow: 0 1px 3px #000; }
 
 .banner { position: absolute; left: 50%; top: 30%; transform: translateX(-50%); text-align: center; opacity: 0; pointer-events: none; }
-.banner b { display: block; font-weight: 200; font-size: 44px; letter-spacing: 0.35em; color: #fff; text-shadow: 0 0 24px rgba(111,227,255,0.8); }
-.banner span { font-size: 14px; color: #bcd6e2; }
+.banner b { display: block; font-weight: 200; font-size: 44px; letter-spacing: 0.35em; color: #fff; text-shadow: 0 0 24px rgba(111,227,255,0.8), 0 1px 3px rgba(4,14,24,0.55); }
+/* fundo escuro leve: o céu dos planetas pode ser claro */
+.banner span { display: inline-block; margin-top: 6px; padding: 3px 12px; border-radius: 999px; font-size: 14px; color: #dcebf2; background: rgba(4,14,24,0.42); }
 .banner.show { animation: banner 5s ease forwards; }
 @keyframes banner { 0% { opacity: 0; transform: translate(-50%, 10px); } 12% { opacity: 1; transform: translate(-50%, 0); } 75% { opacity: 1; } 100% { opacity: 0; } }
 
@@ -358,3 +359,20 @@ body.title-mode .menu-btn, body.title-mode .paused-hint { display: none !importa
 .chest-bar { display: flex; align-items: center; gap: 8px; margin-top: 10px; }
 .chest-bar .muted { flex: 1; }
 .cempty { grid-column: 1 / -1; padding: 10px 0; }
+
+/* altímetro (perto de planetas e na descida) */
+.altimeter { position: absolute; right: 26px; top: 50%; transform: translateY(-50%); width: 96px; display: none; text-align: center; color: #e8f4fb; text-shadow: 0 1px 3px #000; }
+.altimeter small { display: block; font-size: 9.5px; letter-spacing: 0.22em; text-transform: uppercase; color: var(--neon); }
+.altimeter b { display: block; font-size: 21px; font-weight: 600; margin: 2px 0 8px; font-variant-numeric: tabular-nums; }
+.alt-bar { position: relative; width: 10px; height: 170px; margin: 0 auto 8px; border-radius: 5px; background: rgba(8,14,26,0.55); border: 1px solid rgba(160,220,255,0.3); }
+.alt-bar i { position: absolute; left: 0; right: 0; bottom: 0; border-radius: 5px; background: linear-gradient(0deg, #ffb020, var(--neon)); }
+.alt-bar em { position: absolute; left: -9px; right: -9px; height: 2px; background: rgba(255,255,255,0.75); }
+.alt-bar em.m100 { background: #ffb020; }
+.altimeter span { font-size: 11px; color: #bcd6e2; line-height: 1.4; }
+.altimeter.landing b { color: #ffb020; }
+
+/* entrada na atmosfera: plasma nas bordas e clarão de névoa */
+.atm-entry { position: fixed; inset: 0; z-index: 1; pointer-events: none; display: none; --plasma: 0; --haze: 0; --haze-color: #ffffff; }
+.atm-entry::before { content: ''; position: absolute; inset: -2%; opacity: var(--plasma); background: radial-gradient(ellipse at 50% 55%, transparent 28%, rgba(255,110,30,0.35) 56%, rgba(255,180,80,0.85) 80%, rgba(255,245,220,1) 100%); animation: atmFlicker .08s infinite alternate; }
+.atm-entry::after { content: ''; position: absolute; inset: 0; opacity: var(--haze); background: radial-gradient(circle at 50% 45%, var(--haze-color), color-mix(in srgb, var(--haze-color) 65%, #000)); }
+@keyframes atmFlicker { from { filter: brightness(0.85); transform: scale(1); } to { filter: brightness(1.2); transform: scale(1.02); } }

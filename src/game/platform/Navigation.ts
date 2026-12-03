@@ -3,13 +3,14 @@ import type { Game } from '../core/Game';
 import { bus } from '../core/EventBus';
 import { regionAt, DEEP_SPACE, REGIONS, type Region } from '../world/regions';
 import { PLANETS, type PlanetDef } from '../world/planets';
+import { ATMOSPHERE, spaceAltitude } from '../world/Descent';
 
 export interface Destination { id: string; nome: string; kind: 'planeta' | 'regiao'; pos: THREE.Vector3; chegada: number }
 
 /** Todos os destinos do mapa estelar. */
 export function destinations(): Destination[] {
   return [
-    ...PLANETS.map((p) => ({ id: p.id, nome: p.nome, kind: 'planeta' as const, pos: p.pos, chegada: p.raio + 450 })),
+    ...PLANETS.map((p) => ({ id: p.id, nome: p.nome, kind: 'planeta' as const, pos: p.pos, chegada: p.raio + ATMOSPHERE - 60 })),
     ...REGIONS.map((r) => ({ id: r.id, nome: r.nome, kind: 'regiao' as const, pos: r.center, chegada: r.radius * 0.5 })),
   ];
 }
@@ -18,7 +19,8 @@ export function destinations(): Destination[] {
  * Navegação: no Leme [E], W/S aceleram e A/D giram. [R] liga a navegação
  * automática (a plataforma segue em frente sozinha, W/S mudam a potência).
  * [M] abre o mapa estelar e traça rota (cruzeiro 3x fora das regiões).
- * Perto de um planeta, [P] pousa a plataforma inteira; pousado, [P] decola.
+ * A 1000 m de um planeta a plataforma entra sozinha na atmosfera e desce
+ * (ver `Descent`); pousada, [P] no leme decola.
  * Cada propulsor ligado por fio deixa a plataforma mais rápida.
  */
 export class Navigation {
@@ -32,8 +34,9 @@ export class Navigation {
   autopilot: Destination | null = null;
   /** Navegação automática em frente: potência 0 (desligada) a 1. */
   cruise = 0;
-  /** Planeta próximo o bastante para pousar. */
+  /** Planeta à vista (até 4 km da superfície) e a altitude sobre ele. */
   nearPlanet: PlanetDef | null = null;
+  planetAlt = Infinity;
   private lastRegionId = '';
   /** Comandos do leme vindos do convidado (quem hospeda aplica). */
   remoteInput: { throttle: number; steer: number; t: number } | null = null;
@@ -77,7 +80,7 @@ export class Navigation {
   setAutopilot(d: Destination | null) {
     if (this.game.net?.isGuest) { this.game.net.act({ k: 'route', id: d?.id ?? null }); return; }
     if (d && !this.canMove()) { bus.emit('toast', { text: this.noThrustReason(), tone: 'warn' }); return; }
-    if (this.landed) { bus.emit('toast', { text: 'Decole primeiro [P no leme]', tone: 'warn' }); return; }
+    if (this.landed || this.game.descent.busy) { bus.emit('toast', { text: this.landed ? 'Decole primeiro [P no leme]' : 'Espere o pouso terminar', tone: 'warn' }); return; }
     this.autopilot = d;
     if (d) { this.cruise = 0; bus.emit('toast', { text: `Rota traçada: ${d.nome}. Você pode andar pela plataforma durante a viagem.`, tone: 'good' }); }
   }
@@ -87,7 +90,7 @@ export class Navigation {
     if (this.game.net?.isGuest) { this.game.net.act({ k: 'cruise', v }); return; }
     v = THREE.MathUtils.clamp(Math.round(v * 4) / 4, 0, 1);
     if (v > 0 && !this.canMove()) { bus.emit('toast', { text: this.noThrustReason(), tone: 'warn' }); return; }
-    if (v > 0 && this.landed) { bus.emit('toast', { text: 'Decole primeiro [P no leme]', tone: 'warn' }); return; }
+    if (v > 0 && (this.landed || this.game.descent.busy)) { bus.emit('toast', { text: this.landed ? 'Decole primeiro [P no leme]' : 'Na atmosfera a plataforma desce sozinha', tone: 'warn' }); return; }
     const was = this.cruise;
     this.cruise = v;
     if (v > 0) this.autopilot = null;
@@ -117,20 +120,21 @@ export class Navigation {
     if (this.piloting && (!helm || inp.wasPressed('KeyE') || inp.wasPressed('Escape'))) this.exit();
     if (!helm && this.cruise > 0) this.setCruise(0);
 
-    // pousar / decolar
+    // planeta à vista; a 1000 m a plataforma entra sozinha na atmosfera
     const group = g.platform.group;
-    this.nearPlanet = null;
-    if (!this.landed) for (const p of PLANETS) if (group.position.distanceTo(p.pos) < p.raio + 900) this.nearPlanet = p;
+    const descent = g.descent;
+    this.findPlanet();
+    if (!this.landed && !descent.busy && this.nearPlanet && this.planetAlt <= ATMOSPHERE) descent.enter(this.nearPlanet);
     if (this.piloting && inp.wasPressed('KeyP')) {
       if (this.landed) { g.takeoff(); return; }
-      if (this.nearPlanet) { this.velocity.set(0, 0, 0); this.yawRate = 0; this.autopilot = null; this.cruise = 0; g.land(this.nearPlanet); return; }
-      bus.emit('toast', { text: 'Nenhum planeta perto o bastante para pousar', tone: 'warn' });
+      bus.emit('toast', { text: descent.busy ? 'Descendo: o pouso é automático aos 100 m' : 'Para pousar, leve a plataforma até 1000 m de um planeta', tone: 'info' });
     }
-    if (this.piloting && inp.wasPressed('KeyM')) g.starMap.show();
-    if (this.landed) {
-      for (const c of g.platform.cells.values()) if (c.type === 'propulsor') c.mesh.userData.thrust = 0;
+    if (this.piloting && inp.wasPressed('KeyM')) { if (descent.inAtmosphere) bus.emit('toast', { text: 'O mapa estelar só funciona no espaço', tone: 'info' }); else g.starMap.show(); }
+    if (this.landed || descent.phase === 'landing') {
+      if (this.landed) for (const c of g.platform.cells.values()) if (c.type === 'propulsor') c.mesh.userData.thrust = 0;
       return;
     }
+    const inAir = descent.inAtmosphere;
 
     const n = this.thrusters();
     const motor = this.hasMotor();
@@ -138,7 +142,7 @@ export class Navigation {
     let wantThrottle = 0;
     let wantSteer = 0;
     if (this.piloting && !inp.uiCapture) {
-      if (inp.wasPressed('KeyR')) this.setCruise(this.cruise > 0 ? 0 : 1);
+      if (inp.wasPressed('KeyR') && !inAir) this.setCruise(this.cruise > 0 ? 0 : 1);
       if (this.cruise > 0) {
         // automático: W/S mudam a potência em passos de 25%
         if (inp.wasPressed('KeyW')) this.setCruise(this.cruise + 0.25, true);
@@ -164,8 +168,9 @@ export class Navigation {
       const to = this.autopilot.pos.clone().sub(group.position);
       to.y = 0;
       const dist = to.length();
-      if (dist < this.autopilot.chegada) {
-        bus.emit('toast', { text: `Chegamos: ${this.autopilot.nome}${this.autopilot.kind === 'planeta' ? ' — no leme, aperte P para pousar' : ''}`, tone: 'good' });
+      // planeta: segue direto até a atmosfera (a entrada desliga o piloto automático)
+      if (dist < this.autopilot.chegada && this.autopilot.kind !== 'planeta') {
+        bus.emit('toast', { text: `Chegamos: ${this.autopilot.nome}`, tone: 'good' });
         this.autopilot = null;
         this.velocity.multiplyScalar(0.2);
       } else {
@@ -173,7 +178,7 @@ export class Navigation {
         const diff = Math.atan2(Math.sin(targetYaw - group.rotation.y), Math.cos(targetYaw - group.rotation.y));
         wantSteer = THREE.MathUtils.clamp(diff * 2, -1, 1);
         // desacelera ao se aproximar
-        const brake = THREE.MathUtils.clamp((dist - this.autopilot.chegada) / 250, 0.15, 1);
+        const brake = this.autopilot.kind === 'planeta' ? 1 : THREE.MathUtils.clamp((dist - this.autopilot.chegada) / 250, 0.15, 1);
         wantThrottle = Math.abs(diff) < 0.4 ? brake : 0.15;
       }
     }
@@ -191,8 +196,10 @@ export class Navigation {
     const accel = ((n > 0 ? 0.4 + n * 0.3 : 0) * boost + (motor ? 1.5 : 0)) * (this.autopilot && this.region === DEEP_SPACE ? 3 : 1);
     const forward = new THREE.Vector3(0, 0, -1).applyAxisAngle(new THREE.Vector3(0, 1, 0), group.rotation.y);
     this.velocity.addScaledVector(forward, this.throttle * accel * power * dt);
-    this.velocity.multiplyScalar(Math.exp(-0.12 * dt));
-    if (this.velocity.length() > Math.max(maxSpeed, 0.01)) this.velocity.setLength(Math.max(maxSpeed, this.velocity.length() - dt * 4));
+    // no ar a plataforma freia mais e não passa de 12 m/s (o pouso fica perto)
+    this.velocity.multiplyScalar(Math.exp(-(inAir ? 0.35 : 0.12) * dt));
+    const cap = inAir ? Math.min(12, Math.max(maxSpeed, 4)) : maxSpeed;
+    if (this.velocity.length() > Math.max(cap, 0.01)) this.velocity.setLength(Math.max(cap, this.velocity.length() - dt * 4));
     const targetYaw = n > 0 || motor ? this.steer * (0.18 + Math.min(0.25, n * 0.04)) * power : 0;
     this.yawRate += (targetYaw - this.yawRate) * Math.min(1, dt * 2);
 
@@ -201,17 +208,37 @@ export class Navigation {
       if (c.type === 'leme') c.mesh.userData.steer = this.steer;
     }
 
-    if (this.velocity.lengthSq() < 1e-6 && Math.abs(this.yawRate) < 1e-5) { this.checkRegion(); return; }
+    if (this.velocity.lengthSq() < 1e-6 && Math.abs(this.yawRate) < 1e-5) { if (!inAir) this.checkRegion(); return; }
 
-    const prevPos = group.position.clone();
-    const dYaw = this.yawRate * dt;
-    group.position.addScaledVector(this.velocity, dt);
-    // não atravessar planetas
-    for (const p of PLANETS) {
-      const d = group.position.clone().sub(p.pos);
+    const next = group.position.clone().addScaledVector(this.velocity, dt);
+    // não atravessar planetas (no espaço)
+    if (!inAir) for (const p of PLANETS) {
+      const d = next.clone().sub(p.pos);
       const min = p.raio + 250;
-      if (d.length() < min) { group.position.copy(p.pos).addScaledVector(d.normalize(), min); this.velocity.multiplyScalar(0.5); }
+      if (d.length() < min) { next.copy(p.pos).addScaledVector(d.normalize(), min); this.velocity.multiplyScalar(0.5); }
     }
+    this.moveTo(next, this.yawRate * dt);
+    g.meteors.platformVelocity.copy(this.velocity);
+    if (!inAir) this.checkRegion();
+  }
+
+  /** Planeta mais próximo a até 4 km da superfície (para o HUD e a entrada na atmosfera). */
+  private findPlanet() {
+    this.nearPlanet = null;
+    this.planetAlt = Infinity;
+    if (this.landed || this.game.descent.inAtmosphere) return;
+    for (const p of PLANETS) {
+      const alt = spaceAltitude(this.game.platform.group.position, p);
+      if (alt < 4000 && alt < this.planetAlt) { this.nearPlanet = p; this.planetAlt = alt; }
+    }
+  }
+
+  /** Move a plataforma (e quem está em cima dela) até `pos`, girando `dYaw`. */
+  moveTo(pos: THREE.Vector3, dYaw: number) {
+    const g = this.game;
+    const group = g.platform.group;
+    const prevPos = group.position.clone();
+    group.position.copy(pos);
     group.rotation.y += dYaw;
     group.updateMatrixWorld(true);
     const pl = g.player;
@@ -220,9 +247,9 @@ export class Navigation {
       pl.position.copy(group.position).add(rel);
       pl.yaw += dYaw;
     }
-    g.meteors.platformVelocity.copy(this.velocity);
-    this.checkRegion();
   }
+
+  moveBy(delta: THREE.Vector3, dYaw: number) { this.moveTo(this.game.platform.group.position.clone().add(delta), dYaw); }
 
   /** Convidado: o leme envia comandos; a plataforma vem de quem hospeda. */
   private guestUpdate(dt: number) {
@@ -230,14 +257,13 @@ export class Navigation {
     const inp = g.input;
     const helm = [...g.platform.cells.values()].find((c) => c.type === 'leme');
     if (this.piloting && (!helm || inp.wasPressed('KeyE') || inp.wasPressed('Escape'))) this.exit();
-    this.nearPlanet = null;
-    if (!this.landed) for (const p of PLANETS) if (g.platform.group.position.distanceTo(p.pos) < p.raio + 900) this.nearPlanet = p;
+    this.findPlanet();
     if (this.piloting) {
-      if (inp.wasPressed('KeyP')) g.net!.act(this.landed ? { k: 'takeoff' } : { k: 'land' });
-      if (inp.wasPressed('KeyM')) g.starMap.show();
+      if (inp.wasPressed('KeyP')) { if (this.landed) g.net!.act({ k: 'takeoff' }); else bus.emit('toast', { text: 'Para pousar, leve a plataforma até 1000 m de um planeta', tone: 'info' }); }
+      if (inp.wasPressed('KeyM') && !g.descent.inAtmosphere) g.starMap.show();
       let th = 0, st = 0;
       if (!inp.uiCapture) {
-        if (inp.wasPressed('KeyR')) this.setCruise(this.cruise > 0 ? 0 : 1);
+        if (inp.wasPressed('KeyR') && !g.descent.inAtmosphere) this.setCruise(this.cruise > 0 ? 0 : 1);
         if (this.cruise > 0) {
           if (inp.wasPressed('KeyW')) this.setCruise(this.cruise + 0.25);
           if (inp.wasPressed('KeyS')) this.setCruise(this.cruise - 0.25);
@@ -251,7 +277,7 @@ export class Navigation {
       this.sendAcc += dt;
       if (this.sendAcc > 0.1) { this.sendAcc = 0; g.net!.act({ k: 'nav', th, st }); }
     }
-    this.checkRegion();
+    if (!g.descent.inAtmosphere) this.checkRegion();
   }
 
   private checkRegion() {

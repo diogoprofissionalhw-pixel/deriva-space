@@ -38,6 +38,7 @@ import { buildLandmarks } from '../world/regions';
 import type { Target } from '../world/targets';
 import { Surface } from '../world/Surface';
 import { buildPlanetGlobes, type PlanetDef } from '../world/planets';
+import { Descent, aboveAtmosphere } from '../world/Descent';
 import { StarMap } from '../ui/StarMap';
 import type { Collider } from '../player/Player';
 import type { NetSession } from '../net/NetSession';
@@ -80,6 +81,7 @@ export class Game {
   readonly events: EventSystem;
   readonly nav: Navigation;
   readonly surface: Surface;
+  readonly descent: Descent;
   readonly scanner: ScannerTool;
   /** Sessão do modo dupla (null = jogo solo). */
   net: NetSession | null = null;
@@ -136,7 +138,7 @@ export class Game {
     // colisão: plataforma + chão do planeta (quando pousado)
     const platform = this.platform;
     const collider: Collider = {
-      resolveSphere: (pos, r, vel) => Math.max(platform.resolveSphere(pos, r, vel), this.surface?.active ? this.surface.resolveSphere(pos, r, vel) : -Infinity),
+      resolveSphere: (pos, r, vel) => Math.max(platform.resolveSphere(pos, r, vel), this.surface?.ready ? this.surface.resolveSphere(pos, r, vel) : -Infinity),
       distanceTo: (p) => platform.distanceTo(p),
       lowestY: () => (this.surface?.active ? -1e9 : platform.lowestY()),
     };
@@ -163,6 +165,7 @@ export class Game {
     this.inventoryUI = new InventoryUI(this);
     this.nav = new Navigation(this);
     this.surface = new Surface(this);
+    this.descent = new Descent(this);
     this.tools.addSource(this.surface);
     this.starMap = new StarMap(this);
     this.survival.planet = () => this.surface.planet;
@@ -264,32 +267,45 @@ export class Game {
     } else this.hud.setHint('');
   }
 
-  /** Pousa a plataforma inteira no planeta (com transição). */
-  land(planet: PlanetDef, instant = false, seed?: number) {
-    if (!planet || this.transitioning || this.surface.active) return;
-    const doLand = () => {
-      // o que é do espaço some: sucata, meteoros, marcos e globos
-      for (const p of this.debris.pieces) { p.dead = true; this.scene.remove(p.object); }
-      this.debris.pieces = [];
-      for (const m of this.meteors.list) { m.dead = true; this.scene.remove(m.object); }
-      this.meteors.list = [];
-      this.landmarks.group.visible = false;
-      this.globes.group.visible = false;
-      this.nav.velocity.set(0, 0, 0);
-      this.surface.land(planet, seed);
-      this.hud.banner(planet.nome, `${planet.tipo} — ${planet.descricao}`);
-    };
-    if (instant) { doLand(); return; }
-    this.transition(`Entrando na atmosfera de ${planet.nome}…`, doLand);
+  /**
+   * O espaço some (sucata, meteoros, marcos e globos): a plataforma entrou na
+   * atmosfera de um planeta (ver `Descent`).
+   */
+  enterAtmosphere() {
+    for (const p of this.debris.pieces) { p.dead = true; this.scene.remove(p.object); }
+    this.debris.pieces = [];
+    for (const m of this.meteors.list) { m.dead = true; this.scene.remove(m.object); }
+    this.meteors.list = [];
+    this.landmarks.group.visible = false;
+    this.globes.group.visible = false;
   }
 
+  /** Pouso imediato, sem descida (carregar um jogo pousado ou entrar numa sala já pousada). */
+  land(planet: PlanetDef, _instant = true, seed?: number) {
+    if (!planet || this.surface.active) return;
+    this.enterAtmosphere();
+    this.nav.velocity.set(0, 0, 0);
+    this.surface.land(planet, seed);
+    this.descent.landedNow(planet);
+  }
+
+  /** Decola: a plataforma volta ao espaço, logo acima da atmosfera. */
   takeoff() {
     if (this.transitioning || !this.surface.active) return;
-    const name = this.surface.planet!.nome;
-    this.transition(`Decolando de ${name}…`, () => {
+    const planet = this.surface.planet!;
+    this.transition(`Decolando de ${planet.nome}…`, () => {
+      const pl = this.player;
+      const aboard = this.platform.distanceTo(pl.feet) < 6;
+      if (!this.net?.isGuest) {
+        this.nav.moveTo(this.descent.spacePos ?? aboveAtmosphere(planet, this.platform.group.position), 0);
+        this.nav.velocity.set(0, 0, 0);
+      }
       this.surface.takeoff();
+      this.descent.reset();
       this.landmarks.group.visible = true;
       this.globes.group.visible = true;
+      // quem estava andando no chão volta para a plataforma
+      if (!aboard) { const sp = this.freeFloorNear(0, 0, 1); if (sp) pl.placeAt(this.platform.floorTop(sp)); }
     });
   }
 
@@ -480,6 +496,7 @@ export class Game {
     if (this.net?.isGuest) { this.guestStep(dt); return; }
     this.time += dt;
     this.nav.update(dt);
+    this.descent.update(dt);
     this.player.update(dt);
     this.tools.update(dt);
     this.updateInteraction();
@@ -490,7 +507,7 @@ export class Game {
     const region = this.nav.region;
     this.debris.population = region.debrisPopulation;
     this.film.update(this.time, this.survival.oxygen);
-    if (this.surface.active) {
+    if (this.descent.inAtmosphere) {
       this.surface.update(dt, this.tools.hand, (loot) => { for (const [id, n] of Object.entries(loot)) this.inventory.add(id, n); });
     } else {
       this.nets.update();
@@ -515,6 +532,7 @@ export class Game {
   private guestStep(dt: number) {
     this.time += dt;
     this.nav.update(dt);
+    this.descent.guestUpdate(dt);
     this.player.update(dt);
     this.tools.update(dt);
     this.updateInteraction();

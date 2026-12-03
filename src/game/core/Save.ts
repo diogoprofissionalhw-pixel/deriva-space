@@ -1,3 +1,4 @@
+import * as THREE from 'three';
 import type { Game } from './Game';
 import type { ModuleId } from '../platform/modules';
 import type { StationId } from '../crafting/recipes';
@@ -41,7 +42,8 @@ interface SaveData {
   eco: { memory: number; flags: string[]; logs: string[]; objective: number };
   events: { phase: string; timer: number; showers: number };
   attraction: number;
-  platform?: { pos: number[]; rotY: number; visited: string[]; landed?: string | null };
+  /** `space`: onde a plataforma volta ao decolar (pousada depois de descer). */
+  platform?: { pos: number[]; rotY: number; visited: string[]; landed?: string | null; space?: number[] | null };
   /** Fios de energia [ax, ay, az, bx, by, bz]. Saves antigos não têm. */
   wires?: number[][];
   cruise?: number;
@@ -121,10 +123,15 @@ export const Save = {
   /** Salva o jogo `id` (cria na lista se for novo). */
   write(g: Game, id: string): boolean {
     const s = g.survival as unknown as Record<string, number>;
+    // no meio da descida: salva como se estivesse logo antes de entrar na atmosfera
+    const gp = g.platform.group.position;
+    const rewind = g.descent.busy && g.descent.spacePos ? g.descent.spacePos : null;
+    const platPos = rewind ?? gp;
+    const playerPos = rewind ? rewind.clone().add(g.player.position.clone().sub(gp)) : g.player.position;
     const data: SaveData = {
       version: 2,
       time: g.time,
-      player: { pos: g.player.position.toArray(), yaw: g.player.yaw, pitch: g.player.pitch },
+      player: { pos: playerPos.toArray(), yaw: g.player.yaw, pitch: g.player.pitch },
       inventory: { ...g.inventory.items },
       cells: [...g.platform.cells.values()].map((c) => ({ x: c.x, y: c.y, z: c.z, type: c.type, hp: c.hp, ...(c.store?.length ? { store: c.store } : {}), ...(usedSlots(c.chest) ? { chest: c.chest } : {}) })),
       survival: Object.fromEntries(SURVIVAL_KEYS.map((k) => [k, s[k]])),
@@ -132,7 +139,10 @@ export const Save = {
       eco: { memory: g.eco.memory, flags: [...g.eco.flags], logs: g.eco.logsFound, objective: g.eco.objectiveIndex },
       events: { phase: g.events.phase === 'shower' ? 'calm' : g.events.phase, timer: Math.max(g.events.timer, 90), showers: g.events.showersSurvived },
       attraction: g.meteors.attraction,
-      platform: { pos: g.platform.group.position.toArray(), rotY: g.platform.group.rotation.y, visited: [...g.nav.visited], landed: g.surface.planet?.id ?? null },
+      platform: {
+        pos: platPos.toArray(), rotY: g.platform.group.rotation.y, visited: [...g.nav.visited],
+        landed: rewind ? null : g.surface.planet?.id ?? null, space: g.surface.active ? g.descent.spacePos?.toArray() ?? null : null,
+      },
       wires: g.platform.wires.serialize(),
       cruise: g.nav.cruise,
     };
@@ -165,13 +175,14 @@ export const Save = {
     } catch { return false; }
     if (data?.version !== 2) return false;
     g.time = data.time;
+    let landed: ReturnType<typeof planetById> | null = null;
     if (data.platform) {
       g.platform.group.position.fromArray(data.platform.pos);
       g.platform.group.rotation.y = data.platform.rotY;
       g.platform.group.updateMatrixWorld(true);
       g.nav.visited = new Set(data.platform.visited);
-      const landed = data.platform.landed ? planetById(data.platform.landed) : null;
-      if (landed) g.land(landed, true);
+      landed = data.platform.landed ? planetById(data.platform.landed) ?? null : null;
+      if (data.platform.space) g.descent.spacePos = new THREE.Vector3().fromArray(data.platform.space);
     }
     for (const c of [...g.platform.cells.values()]) g.platform.remove(c);
     for (const c of data.cells) {
@@ -184,6 +195,8 @@ export const Save = {
     // saves de antes dos fios: liga tudo automaticamente para nada parar de funcionar
     if (data.wires) g.platform.wires.apply(data.wires);
     else g.platform.wires.autoWire();
+    // pousado: o chão é montado depois das peças (a área plana cobre a plataforma inteira)
+    if (landed) g.land(landed, true);
     g.nav.cruise = data.cruise ?? 0;
     g.player.position.fromArray(data.player.pos);
     g.player.velocity.set(0, 0, 0);

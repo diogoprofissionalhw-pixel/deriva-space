@@ -35,6 +35,7 @@ export class HUD {
       <div class="hint"></div>
       <div class="alert"></div>
       <div class="compass"></div>
+      <div class="altimeter"><small>Altitude</small><b></b><div class="alt-bar"><i></i><em class="m1000"></em><em class="m100"></em></div><span></span></div>
       <div class="banner"><b></b><span></span></div>
       <div class="toasts"></div>
       <div class="party"></div>`;
@@ -149,7 +150,7 @@ export class HUD {
     // bússola (pilotando ou em movimento)
     const nav = g.nav;
     const comp = this.q('.compass');
-    if (nav.piloting || nav.speed > 0.3 || nav.autopilot || nav.cruise > 0) {
+    if (nav.piloting || nav.speed > 0.3 || nav.autopilot || nav.cruise > 0 || g.descent.busy) {
       const pos = g.platform.group.position;
       const heading = g.player.yaw;
       const used: number[] = [];
@@ -157,7 +158,7 @@ export class HUD {
         ...PLANETS.map((p) => ({ id: p.id, nome: `● ${p.nome}`, center: p.pos, planet: true })),
         ...REGIONS.filter((r) => r.id !== nav.region.id || nav.region.radius === 0).map((r) => ({ id: r.id, nome: r.nome, center: r.center, planet: false })),
       ];
-      const marks = g.surface.active ? '' : targets.map((r) => {
+      const marks = g.descent.inAtmosphere ? '' : targets.map((r) => {
         const dx = r.center.x - pos.x, dz = r.center.z - pos.z;
         let ang = Math.atan2(-dx, -dz) - heading;
         ang = Math.atan2(Math.sin(ang), Math.cos(ang));
@@ -171,14 +172,38 @@ export class HUD {
         return `<div class="mark ${signal ? 'signal' : ''} ${r.planet ? 'planet' : ''} ${nav.autopilot?.id === r.id ? 'route' : ''}" style="left:${left}%;top:${2 + row * 26}px"><b>${signal ? '◆ Sinal: Arca Lumen' : r.nome}</b>${km > 2000 ? (km / 1000).toFixed(1) + ' km' : Math.round(km) + ' m'}</div>`;
       }).join('');
       const auto = nav.cruise > 0 ? `<b class="auto">Automático ${Math.round(nav.cruise * 100)}%</b> · ` : '';
-      const action = !nav.piloting ? (nav.autopilot ? `Piloto automático → ${nav.autopilot.nome} · ` : auto)
+      const d = g.descent;
+      const near = nav.nearPlanet ? `<b class="land">${nav.nearPlanet.nome}: atmosfera em ${Math.max(0, Math.round(nav.planetAlt - 1000))} m · siga em frente</b> · ` : '';
+      const action = d.phase === 'landing' ? `<b class="land">Pouso automático em ${d.planet?.nome ?? ''}</b> · `
+        : d.busy ? `<b class="land">Descendo em ${d.planet?.nome ?? ''}</b> · ${nav.piloting ? '<kbd>W</kbd> acelerar · <kbd>S</kbd> frear e segurar a descida · <kbd>A</kbd>/<kbd>D</kbd> virar · <kbd>E</kbd> soltar · ' : ''}`
+        : !nav.piloting ? (nav.autopilot ? `${near}Piloto automático → ${nav.autopilot.nome} · ` : near + auto)
         : nav.landed ? `Pousado em ${g.surface.planet!.nome} · <kbd>P</kbd> decolar · <kbd>E</kbd> soltar o leme · `
-        : `${nav.nearPlanet ? `<b class="land"><kbd>P</kbd> pousar em ${nav.nearPlanet.nome}</b> · ` : ''}${auto}<kbd>R</kbd> ${nav.cruise > 0 ? 'desligar automático' : 'automático'} · <kbd>M</kbd> mapa · <kbd>W</kbd>/<kbd>S</kbd> ${nav.cruise > 0 ? 'potência' : 'acelerar'} · <kbd>A</kbd>/<kbd>D</kbd> virar · <kbd>E</kbd> soltar · `;
+        : `${near}${auto}<kbd>R</kbd> ${nav.cruise > 0 ? 'desligar automático' : 'automático'} · <kbd>M</kbd> mapa · <kbd>W</kbd>/<kbd>S</kbd> ${nav.cruise > 0 ? 'potência' : 'acelerar'} · <kbd>A</kbd>/<kbd>D</kbd> virar · <kbd>E</kbd> soltar · `;
       const n = nav.thrusters();
       const total = g.platform.count('propulsor');
       const engines = nav.piloting && !nav.landed ? ` · ${n}${total > n ? `/${total}` : ''} propulsor${total === 1 ? '' : 'es'}${total > n ? ' <span class="bad">(sem fio)</span>' : ''} · máx. ${nav.maxSpeed(1, false).toFixed(1)} m/s` : '';
-      comp.innerHTML = `${marks}<div class="speed">${action}${nav.landed ? '' : `${nav.speed.toFixed(1)} m/s · ${nav.region.nome}${engines}`}</div>`;
+      comp.innerHTML = `${marks}<div class="speed">${action}${nav.landed ? '' : `${nav.speed.toFixed(1)} m/s${d.inAtmosphere ? '' : ` · ${nav.region.nome}`}${engines}`}</div>`;
       comp.style.display = 'block';
     } else comp.style.display = 'none';
+    this.updateAltimeter();
+  }
+
+  /** Altímetro: perto de um planeta e durante a descida (escala de 0 a 1500 m). */
+  private updateAltimeter() {
+    const g = this.game;
+    const d = g.descent;
+    const el = this.q('.altimeter');
+    const alt = d.busy ? d.altitude : g.nav.nearPlanet && g.nav.planetAlt < 2500 ? g.nav.planetAlt : null;
+    if (alt === null) { el.style.display = 'none'; return; }
+    el.style.display = 'block';
+    const k = (v: number) => `${Math.min(100, (v / 1500) * 100)}%`;
+    (el.querySelector('b') as HTMLElement).textContent = `${Math.max(0, Math.round(alt))} m`;
+    (el.querySelector('.alt-bar i') as HTMLElement).style.height = k(Math.max(0, alt));
+    (el.querySelector('.m1000') as HTMLElement).style.bottom = k(1000);
+    (el.querySelector('.m100') as HTMLElement).style.bottom = k(100);
+    (el.querySelector('span') as HTMLElement).innerHTML = d.phase === 'landing' ? 'pousando…'
+      : d.busy ? `↓ ${Math.round(d.sinkRate)} m/s<br>pouso aos 100 m`
+      : 'atmosfera aos 1000 m';
+    el.classList.toggle('landing', d.phase === 'landing');
   }
 }
