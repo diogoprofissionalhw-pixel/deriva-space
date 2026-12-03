@@ -1,6 +1,7 @@
 import * as THREE from 'three';
 import type { PlanetDef } from './planets';
 import { occAttribute } from './caveLight';
+import { smoothShade, withDetail } from './groundDetail';
 
 /**
  * Cavernas dos planetas. Cada caverna é um vão escavado embaixo de um morro de
@@ -206,7 +207,7 @@ export class CaveSystem {
     const group = new THREE.Group();
     const p = host.planet;
     const col = CAVE_COLORS[p.id] ?? CAVE_COLORS.cinza;
-    const step = rect.coarse / 3;
+    const step = rect.coarse / 2;
     const nx = Math.round((rect.x1 - rect.x0) / step), nz = Math.round((rect.z1 - rect.z0) / step);
     const W = nx + 1, N = W * (nz + 1);
     const F = new Float32Array(N), C = new Float32Array(N), T = new Float32Array(N), M = new Float32Array(N), HM = new Float32Array(N);
@@ -356,12 +357,15 @@ export class CaveSystem {
       if (!has(i, j + 1)) edge((j + 1) * W + i, (j + 1) * W + i + 1, x0, z1, x1, z1);
     }
     const ice = p.id === 'hydra';
-    const floorMat = occAttribute(new THREE.MeshStandardMaterial({ vertexColors: true, flatShading: true, roughness: ice ? 0.35 : 0.92, metalness: 0 }));
-    const rockMat = occAttribute(new THREE.MeshStandardMaterial({
-      vertexColors: true, flatShading: true, roughness: ice ? 0.25 : 0.95, metalness: 0,
+    // mesmo detalhe e sombreamento suave do chão de fora (sem costura na borda da caixa)
+    const floorMat = withDetail(occAttribute(new THREE.MeshStandardMaterial({ vertexColors: true, roughness: ice ? 0.35 : 0.92, metalness: 0 })), p.id);
+    const rockMat = withDetail(occAttribute(new THREE.MeshStandardMaterial({
+      vertexColors: true, roughness: ice ? 0.25 : 0.95, metalness: 0,
       emissive: ice ? 0x1d4a66 : 0x000000, emissiveIntensity: ice ? 0.35 : 0, side: THREE.DoubleSide,
-    }));
-    group.add(fl.mesh(floorMat), rk.mesh(rockMat));
+    })), p.id);
+    const floor = fl.mesh(floorMat), rock = rk.mesh(rockMat);
+    floor.receiveShadow = rock.receiveShadow = rock.castShadow = true;
+    group.add(floor, rock);
     this.decorate(c, group, col, F, C, M, wall, rect.x0, rect.z0, step, nx, nz, p);
     return group;
   }
@@ -457,7 +461,7 @@ class Mesher {
     geo.setAttribute('position', new THREE.Float32BufferAttribute(this.pos, 3));
     geo.setAttribute('color', new THREE.Float32BufferAttribute(this.col, 3));
     geo.setAttribute('occ', new THREE.Float32BufferAttribute(this.occ, 1));
-    geo.computeVertexNormals();
+    smoothShade(geo, 50);
     return new THREE.Mesh(geo, mat);
   }
 }

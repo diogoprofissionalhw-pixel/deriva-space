@@ -15,6 +15,8 @@ export class Space {
   readonly stars: THREE.Points;
   /** Direção do sol no espaço. */
   static readonly SUN_DIR = new THREE.Vector3(0.6, 0.35, -0.7).normalize();
+  /** Direção do sol agora (para a luz e as sombras). */
+  readonly sunDir = new THREE.Vector3();
 
   constructor(scene: THREE.Scene) {
     scene.background = new THREE.Color(0x02030a);
@@ -83,6 +85,7 @@ export class Space {
   /** Põe o sol (disco, brilho e luz) na direção dada. */
   setSun(dir: THREE.Vector3, size = 1) {
     const d = dir.clone().normalize();
+    this.sunDir.copy(d);
     this.sun.position.copy(d).multiplyScalar(700);
     this.sun.scale.setScalar(size);
     this.halo.position.copy(this.sun.position);

@@ -118,7 +118,7 @@ function rng(seed: number) {
 
 export class Creatures implements TargetSource {
   list: Creature[] = [];
-  private group = new THREE.Group();
+  readonly group = new THREE.Group();
   private silkMat = new THREE.LineBasicMaterial({ color: 0xcfefff, transparent: true, opacity: 0.6 });
   /** Perigo para a trilha sonora (0–1): algum bicho atrás de você. */
   threat = 0;

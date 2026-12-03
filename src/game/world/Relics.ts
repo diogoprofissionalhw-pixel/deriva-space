@@ -95,7 +95,8 @@ const SHARED = new Set<THREE.BufferGeometry>(Object.values(EYE_GEO));
 const std = (o: THREE.MeshStandardMaterialParameters) => new THREE.MeshStandardMaterial({ flatShading: true, roughness: 0.85, ...o });
 
 export class Relics implements TargetSource {
-  private root = new THREE.Group();
+  /** Tudo das relíquias (para as sombras do sol). */
+  root = new THREE.Group();
   private pieces: Piece[] = [];
   private taken: { x: number; z: number; r: number }[] = [];
   private eyes: Eye[] = [];

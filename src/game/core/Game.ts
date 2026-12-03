@@ -135,9 +135,19 @@ export class Game {
     this.renderer.setPixelRatio(Math.min(2, window.devicePixelRatio));
     this.renderer.toneMapping = THREE.ACESFilmicToneMapping;
     this.renderer.toneMappingExposure = 1.05;
+    // sombras do sol (só nos planetas há algo que projeta; ver `Surface.updateShadows`)
+    this.renderer.shadowMap.enabled = true;
+    this.renderer.shadowMap.type = THREE.PCFSoftShadowMap;
     container.appendChild(this.renderer.domElement);
     this.input = new Input(this.renderer.domElement);
     this.space = new Space(this.scene);
+    {
+      const sh = this.space.light.shadow, cam = sh.camera;
+      cam.left = -70; cam.right = 70; cam.top = 70; cam.bottom = -70; cam.near = 1; cam.far = 600;
+      cam.updateProjectionMatrix();
+      sh.bias = -0.0004;
+      sh.normalBias = 0.06;
+    }
     this.scene.add(this.camera);
     this.lamp.position.set(0.3, 0.2, -0.1);
     this.camera.add(this.lamp);
@@ -173,6 +183,8 @@ export class Game {
     this.effects = new Effects(this.scene);
     this.meteors = new Meteors(this.scene, this.platform, this.effects);
     this.tools = new Tools(this.input, this.player, this.inventory, this.camera, this.scene);
+    // gancho que bate em algo sólido: poeira no chão do planeta, faíscas no metal
+    this.tools.onHookHit = (p) => this.effects.burst(p, this.surface?.ready ? 0xb9c2cc : 0xffc070, 10, 3, 0.45, 0.16);
     this.tools.addSource(this.debris);
     this.tools.addSource(this.meteors);
     this.tools.handlers.laser = (t, holding, dt) => this.useLaser(t, holding, dt);
@@ -556,6 +568,9 @@ export class Game {
     this.renderer.setPixelRatio(ratio);
     this.composer.setPixelRatio(ratio);
     this.bloom.enabled = config.quality !== 'baixa';
+    const light = this.space.light, size = config.quality === 'alta' ? 2048 : 1024;
+    light.castShadow = config.quality !== 'baixa';
+    if (light.shadow.mapSize.x !== size) { light.shadow.mapSize.set(size, size); light.shadow.map?.dispose(); light.shadow.map = null; }
     this.renderer.toneMappingExposure = 1.05 * config.brightness;
     this.camera.fov = config.fov;
     this.resize();

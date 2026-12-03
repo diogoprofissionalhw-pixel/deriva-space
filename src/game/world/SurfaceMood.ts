@@ -35,15 +35,15 @@ export const LOOKS: Record<PlanetId, Look> = {
   hydra: {
     zenith: 0x01040a, horizon: 0x1b4656, zAlpha: 0.82, hAlpha: 1,
     fog: 0x10293a, density: 0.0028, mist: 0.2, mistFall: 5, mistBase: -2,
-    sun: [140, 3], sunColor: 0x86b8ff, sunI: 1.1, sunSize: 0.5,
-    hemiSky: 0x3a6a8a, hemiGround: 0x081018, hemiI: 0.85, fillColor: 0x6a8cff, fillI: 0.4, ring: 0.55,
+    sun: [140, 3], sunColor: 0xa8c6ff, sunI: 1.5, sunSize: 0.5,
+    hemiSky: 0x48708c, hemiGround: 0x0a121a, hemiI: 0.95, fillColor: 0x6a8cff, fillI: 0.4, ring: 0.55,
   },
   // noite sob um eclipse vermelho: luz cor de sangue, névoa roxa grossa, o que brilha se destaca
   vesper: {
     zenith: 0x040108, horizon: 0x3c0f2a, zAlpha: 0.78, hAlpha: 1,
     fog: 0x1a0820, density: 0.003, mist: 0.3, mistFall: 4, mistBase: -2,
-    sun: [60, 24], sunColor: 0xff4a36, sunI: 1.7, sunSize: 0,
-    hemiSky: 0x55287a, hemiGround: 0x10061c, hemiI: 1.05, fillColor: 0x9a5aff, fillI: 0.35, ring: 0.5,
+    sun: [60, 24], sunColor: 0xff5a40, sunI: 2.3, sunSize: 0,
+    hemiSky: 0x6a3a92, hemiGround: 0x180a24, hemiI: 1.35, fillColor: 0x9a5aff, fillI: 0.35, ring: 0.5,
   },
 };
 

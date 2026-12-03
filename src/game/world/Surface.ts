@@ -11,6 +11,9 @@ import { shadeObject } from './caveLight';
 import { HeightFog } from './heightFog';
 import { SurfaceMood } from './SurfaceMood';
 import { Relics } from './Relics';
+import { detailOrigin, withDetail } from './groundDetail';
+import { config } from '../core/Settings';
+import { mergeVertices } from 'three/examples/jsm/utils/BufferGeometryUtils.js';
 
 /** Ruído de valor 2D com várias oitavas (determinístico por semente). */
 function makeNoise(seed: number) {
@@ -42,6 +45,30 @@ const MOUNT: Record<string, number> = { cinza: 70, hydra: 150, vesper: 110 };
 /** Rocha nas encostas íngremes e detalhes do chão, por planeta. */
 const ROCK: Record<string, number> = { cinza: 0x2b2d32, hydra: 0x5f8aa8, vesper: 0x22192f };
 const ss = THREE.MathUtils.smoothstep;
+/** Relevo miúdo (m): montinhos e ondulações de poucos metros que a malha fina mostra. */
+const MICRO: Record<string, number> = { cinza: 0.5, hydra: 0.4, vesper: 0.45 };
+/** Casas da malha detalhada (lado `SIZE`) conforme a qualidade gráfica. */
+const segsFor = () => (config.quality === 'alta' ? 300 : config.quality === 'media' ? 240 : 180);
+/** Quantas pedras/decorações (fração) conforme a qualidade gráfica. */
+const decorK = () => (config.quality === 'baixa' ? 0.5 : 1);
+
+/** Corpo sólido da decoração: rocha (elipsoide) ou tronco/coluna (cilindro de pé). */
+interface Solid { x: number; y: number; z: number; ax: number; ay: number; az: number; cyl: boolean }
+const ORIGIN = new THREE.Vector3();
+const UP = new THREE.Vector3(0, 1, 0);
+/** Casa da grade das colisões da decoração (m). */
+const SOLID_CELL = 12;
+
+interface ScatterOpts {
+  count: number; scale: [number, number]; minR: number;
+  tilt?: number; sink?: number; salt?: number; stretch?: boolean;
+  /** Projeta sombra (padrão: sim). */
+  shadow?: boolean;
+  /** Variação de brilho por peça (0 = todas iguais). */
+  vary?: number;
+  /** Colisão: rocha (elipsoide) ou cilindro de pé (raio e altura por unidade de escala). */
+  solid?: 'rock' | { r: number; h: number };
+}
 
 /** Lado do terreno detalhado (m) e até onde dá para andar a partir do ponto de pouso. */
 const SIZE = 900;
@@ -98,6 +125,10 @@ export class Surface implements TargetSource {
   private caveRects: { x0: number; z0: number; x1: number; z1: number; coarse: number }[] = [];
   private palette: THREE.Color[] = [];
   private rockColor = new THREE.Color();
+  /** Colisões das pedras, troncos e colunas, numa grade de `SOLID_CELL` m. */
+  private solids = new Map<number, Solid[]>();
+  /** Tempo até remarcar o que projeta sombra (peças novas, bichos). */
+  private shadowT = 0;
   /** Tempestade (ver `Weather`): mistura a cor e a densidade da neblina. */
   weatherFog: { color: THREE.Color; density: number; k: number } | null = null;
 
@@ -131,6 +162,9 @@ export class Surface implements TargetSource {
       const r = 1 - Math.abs(this.noise(dx / 140 + 7, dz / 140 - 3));
       h += r * r * r * 9;
     }
+    // relevo miúdo: montinhos e covas; em Hydra, dunas de neve alongadas pelo vento
+    const mic = MICRO[p.id] ?? 0.45;
+    h += p.id === 'hydra' ? this.noise(dx / 26 + 61, dz / 7 - 13) * mic * 1.3 : this.noise(dx / 9 + 211, dz / 9 - 87) * mic;
     // montanhas no horizonte (longe de onde dá para andar)
     const dist = Math.hypot(dx, dz);
     if (dist > 460) {
@@ -220,14 +254,95 @@ export class Surface implements TargetSource {
       const r = Math.hypot(dx, dz);
       if (r > LIMIT) { pos.x = this.center.x + (dx / r) * LIMIT; pos.z = this.center.z + (dz / r) * LIMIT; vel.x *= -0.2; vel.z *= -0.2; }
       this.relics.collide(pos, radius, vel);
+      up = this.collideSolids(pos, radius, vel);
     }
     const s = this.caveAt(pos.x, pos.z);
-    if (s && (s.m > 0.003 || s.hm > 0.001)) return this.resolveCave(s, pos, radius, vel);
+    if (s && (s.m > 0.003 || s.hm > 0.001)) return Math.max(up, this.resolveCave(s, pos, radius, vel));
     const ground = this.heightAt(pos.x, pos.z);
     if (pos.y - radius < ground) {
       pos.y = ground + radius;
       if (vel.y < 0) vel.y = 0;
       up = 1;
+    }
+    return up;
+  }
+
+  private shadowBasis = new THREE.Matrix4();
+  private shadowInv = new THREE.Matrix4();
+  private shadowP = new THREE.Vector3();
+
+  /**
+   * Sombra do sol: a câmera de sombra acompanha o jogador, presa à grade dos texels
+   * (a borda das sombras não treme ao andar). De tempos em tempos marca o que
+   * apareceu de novo (peças construídas, bichos, recursos) para projetar sombra.
+   */
+  private updateShadows(dt: number) {
+    const g = this.game, light = g.space.light;
+    if (!light.castShadow) return;
+    this.shadowT -= dt;
+    if (this.shadowT <= 0) {
+      this.shadowT = 1;
+      markShadows(this.group);
+      markShadows(g.platform.group);
+      markShadows(this.relics.root);
+      markShadows(g.creatures.group);
+    }
+    const cam = light.shadow.camera;
+    const texel = (cam.right - cam.left) / light.shadow.mapSize.x;
+    const dir = g.space.sunDir;
+    this.shadowBasis.lookAt(dir, ORIGIN, UP);
+    this.shadowInv.copy(this.shadowBasis).transpose();
+    const p = this.shadowP.copy(g.player.position).applyMatrix4(this.shadowInv);
+    p.x = Math.round(p.x / texel) * texel;
+    p.y = Math.round(p.y / texel) * texel;
+    p.applyMatrix4(this.shadowBasis);
+    light.target.position.copy(p);
+    light.position.copy(p).addScaledVector(dir, 250);
+    light.target.updateMatrixWorld();
+  }
+
+  private solidKey(i: number, j: number) { return (i + 4096) * 8192 + (j + 4096); }
+
+  private addSolid(sd: Solid) {
+    const k = this.solidKey(Math.floor((sd.x - this.origin.x) / SOLID_CELL), Math.floor((sd.z - this.origin.z) / SOLID_CELL));
+    let list = this.solids.get(k);
+    if (!list) this.solids.set(k, (list = []));
+    list.push(sd);
+  }
+
+  /** Pedras grandes (elipsoides), troncos e colunas de gelo (cilindros). */
+  private collideSolids(pos: THREE.Vector3, radius: number, vel: THREE.Vector3): number {
+    let up = -Infinity;
+    const ci = Math.floor((pos.x - this.origin.x) / SOLID_CELL), cj = Math.floor((pos.z - this.origin.z) / SOLID_CELL);
+    for (let di = -1; di <= 1; di++) for (let dj = -1; dj <= 1; dj++) {
+      const list = this.solids.get(this.solidKey(ci + di, cj + dj));
+      if (!list) continue;
+      for (const sd of list) {
+        if (sd.cyl) {
+          if (pos.y + radius < sd.y || pos.y - radius > sd.y + sd.ay) continue;
+          const dx = pos.x - sd.x, dz = pos.z - sd.z, d = Math.hypot(dx, dz), min = sd.ax + radius;
+          if (d >= min || d < 1e-5) continue;
+          const nx = dx / d, nz = dz / d;
+          pos.x = sd.x + nx * min;
+          pos.z = sd.z + nz * min;
+          const into = vel.x * nx + vel.z * nz;
+          if (into < 0) { vel.x -= nx * into; vel.z -= nz * into; }
+          continue;
+        }
+        const ex = sd.ax + radius, ey = sd.ay + radius, ez = sd.az + radius;
+        const lx = pos.x - sd.x, ly = pos.y - sd.y, lz = pos.z - sd.z;
+        const L = Math.hypot(lx / ex, ly / ey, lz / ez);
+        if (L >= 1 || L < 1e-6) continue;
+        // volta para a casca do elipsoide, na mesma direção
+        const px = lx / L, py = ly / L, pz = lz / L;
+        let nx = px / (ex * ex), ny = py / (ey * ey), nz = pz / (ez * ez);
+        const nl = Math.hypot(nx, ny, nz);
+        nx /= nl; ny /= nl; nz /= nl;
+        pos.set(sd.x + px, sd.y + py, sd.z + pz);
+        const vn = vel.x * nx + vel.y * ny + vel.z * nz;
+        if (vn < 0) { vel.x -= nx * vn; vel.y -= ny * vn; vel.z -= nz * vn; }
+        up = Math.max(up, ny);
+      }
     }
     return up;
   }
@@ -409,6 +524,12 @@ export class Surface implements TargetSource {
     const g = this.game;
     this.def = null;
     this.clear();
+    // no espaço nada projeta sombra; a luz volta a ser só uma direção
+    g.platform.group.traverse((o) => { o.castShadow = false; });
+    const light = g.space.light;
+    light.position.copy(g.space.sunDir).multiplyScalar(100);
+    light.target.position.set(0, 0, 0);
+    light.target.updateMatrixWorld();
     if (this.saved) { g.scene.background = this.saved.bg; g.scene.fog = this.saved.fog; }
     this.saved = null;
     this.mood.leave();
@@ -420,6 +541,7 @@ export class Surface implements TargetSource {
   }
 
   private clear() {
+    this.solids.clear();
     this.game.creatures?.clear();
     this.relics?.clear();
     this.game.scene.remove(this.group);
@@ -434,13 +556,18 @@ export class Surface implements TargetSource {
     this.clear();
     const p = this.def!;
     // caixas das cavernas encaixadas na grade da malha principal (que fica furada ali)
-    const step = SIZE / 180, gx = this.center.x - SIZE / 2, gz = this.center.z - SIZE / 2;
+    const segs = segsFor();
+    const step = SIZE / segs, gx = this.center.x - SIZE / 2, gz = this.center.z - SIZE / 2;
+    detailOrigin.value.set(this.origin.x, this.groundY, this.origin.z);
     this.caveRects = this.caves.caves.map((c) => ({
       x0: gx + Math.floor((c.x0 - gx) / step) * step, x1: gx + Math.ceil((c.x1 - gx) / step) * step,
       z0: gz + Math.floor((c.z0 - gz) / step) * step, z1: gz + Math.ceil((c.z1 - gz) / step) * step, coarse: step,
     }));
-    this.group.add(this.terrainMesh(p, SIZE, 180, 0, 0));
-    this.group.add(this.terrainMesh(p, FAR, 110, SIZE / 2 - 40, p.relevo * 0.5 + 2));
+    const ground = withDetail(new THREE.MeshStandardMaterial({ vertexColors: true, roughness: p.id === 'hydra' ? 0.35 : 0.9, metalness: 0 }), p.id);
+    const near = this.terrainMesh(SIZE, segs, 0, 0, ground);
+    near.castShadow = true;
+    this.group.add(near);
+    this.group.add(this.terrainMesh(FAR, 110, SIZE / 2 - 40, p.relevo * 0.5 + 2, ground));
     const host = {
       planet: p,
       base: (x: number, z: number) => this.baseHeight(x, z),
@@ -451,6 +578,7 @@ export class Surface implements TargetSource {
     this.caves.caves.forEach((c, i) => this.group.add(this.caves.build(c, host, this.caveRects[i])));
     this.buildDecor(p);
     this.relics.build(p);
+    this.shadowT = 0;
   }
 
   /** Cor do chão: altura, manchas, rocha nas encostas e detalhes de cada planeta. */
@@ -478,51 +606,71 @@ export class Surface implements TargetSource {
   }
 
   /**
-   * Grade de terreno centrada no centro atual, com altura absoluta. `hole` deixa
-   * um buraco no meio (para o anel distante) e `drop` o afunda um pouco (o detalhado fica por cima).
+   * Grade de terreno centrada no centro atual, com altura absoluta e sombreamento
+   * suave. `hole` deixa um buraco no meio (para o anel distante) e `drop` o afunda
+   * um pouco (o detalhado fica por cima). A cor sai por vértice, escurecida nas
+   * dobras (covas, pés de morro) e clareada nas cristas.
    */
-  private terrainMesh(p: PlanetDef, size: number, segs: number, hole: number, drop: number) {
-    const step = size / segs, half = size / 2;
+  private terrainMesh(size: number, segs: number, hole: number, drop: number, mat: THREE.Material) {
+    const step = size / segs, half = size / 2, W = segs + 1;
     const cx = this.center.x, cz = this.center.z;
-    const pos: number[] = [];
-    const vy = (lx: number, lz: number) => this.heightAt(cx + lx, cz + lz) - drop;
+    const pos = new Float32Array(W * W * 3), H = new Float32Array(W * W);
+    for (let j = 0; j < W; j++) for (let i = 0; i < W; i++) {
+      const k = j * W + i, x = -half + i * step, z = -half + j * step;
+      const h = this.heightAt(cx + x, cz + z) - drop;
+      H[k] = h;
+      pos[k * 3] = x; pos[k * 3 + 1] = h; pos[k * 3 + 2] = z;
+    }
     const rects = hole ? [] : this.caveRects;
+    const idx: number[] = [];
     for (let i = 0; i < segs; i++) for (let j = 0; j < segs; j++) {
       const x0 = -half + i * step, z0 = -half + j * step, x1 = x0 + step, z1 = z0 + step;
       if (hole && Math.max(Math.abs(x0), Math.abs(x1)) < hole && Math.max(Math.abs(z0), Math.abs(z1)) < hole) continue;
       const mx = cx + (x0 + x1) / 2, mz = cz + (z0 + z1) / 2;
       if (rects.some((r) => mx > r.x0 && mx < r.x1 && mz > r.z0 && mz < r.z1)) continue;
-      const a = [x0, vy(x0, z0), z0], b = [x0, vy(x0, z1), z1], c = [x1, vy(x1, z1), z1], d = [x1, vy(x1, z0), z0];
-      pos.push(...a, ...b, ...d, ...b, ...c, ...d);
+      const a = j * W + i, b = (j + 1) * W + i, c = (j + 1) * W + i + 1, d = j * W + i + 1;
+      // a diagonal que acompanha o relevo (sem dentes de serra nas encostas)
+      if (Math.abs(H[a] - H[c]) < Math.abs(H[b] - H[d])) idx.push(a, b, c, a, c, d);
+      else idx.push(a, b, d, b, c, d);
     }
     const geo = new THREE.BufferGeometry();
-    geo.setAttribute('position', new THREE.Float32BufferAttribute(pos, 3));
+    geo.setAttribute('position', new THREE.BufferAttribute(pos, 3));
+    geo.setIndex(idx);
     geo.computeVertexNormals();
-    // cores por face (visual low-poly)
-    const cols = new Float32Array(pos.length);
+    const nrm = geo.attributes.normal as THREE.BufferAttribute;
+    const cols = new Float32Array(W * W * 3);
     const col = new THREE.Color();
-    for (let i = 0; i < pos.length; i += 9) {
-      const xs = [pos[i], pos[i + 3], pos[i + 6]], ys = [pos[i + 1], pos[i + 4], pos[i + 7]], zs = [pos[i + 2], pos[i + 5], pos[i + 8]];
-      const ux = xs[1] - xs[0], uy = ys[1] - ys[0], uz = zs[1] - zs[0], vx = xs[2] - xs[0], vy = ys[2] - ys[0], vz = zs[2] - zs[0];
-      const ny = uz * vx - ux * vz;
-      const slope = Math.hypot(uy * vz - uz * vy, ux * vy - uy * vx) / Math.max(1e-6, Math.abs(ny));
-      this.groundColor(cx + (xs[0] + xs[1] + xs[2]) / 3, cz + (zs[0] + zs[1] + zs[2]) / 3, (ys[0] + ys[1] + ys[2]) / 3 + drop, slope, col);
-      for (let k = 0; k < 3; k++) cols.set([col.r, col.g, col.b], i + k * 3);
+    const at = (i: number, j: number) => H[Math.min(W - 1, Math.max(0, j)) * W + Math.min(W - 1, Math.max(0, i))];
+    const reach = Math.max(1, Math.round(5 / step));
+    for (let j = 0; j < W; j++) for (let i = 0; i < W; i++) {
+      const k = j * W + i;
+      const ny = Math.max(0.05, nrm.getY(k));
+      const slope = Math.hypot(nrm.getX(k), nrm.getZ(k)) / ny;
+      this.groundColor(cx + pos[k * 3], cz + pos[k * 3 + 2], H[k] + drop, slope, col);
+      const avg = (at(i - reach, j) + at(i + reach, j) + at(i, j - reach) + at(i, j + reach)) / 4;
+      const cav = (H[k] - avg) / (reach * step);
+      col.multiplyScalar(THREE.MathUtils.clamp(1 + cav * 1.6, 0.6, 1.15));
+      cols[k * 3] = col.r; cols[k * 3 + 1] = col.g; cols[k * 3 + 2] = col.b;
     }
     geo.setAttribute('color', new THREE.BufferAttribute(cols, 3));
-    const mesh = new THREE.Mesh(geo, new THREE.MeshStandardMaterial({ vertexColors: true, flatShading: true, roughness: p.id === 'hydra' ? 0.35 : 0.9, metalness: 0 }));
+    const mesh = new THREE.Mesh(geo, mat);
     mesh.position.set(cx, 0, cz);
+    mesh.receiveShadow = true;
     return mesh;
   }
 
   /**
    * Espalha instâncias numa grade presa ao mundo (cada casa tem no máximo uma, com
    * posição sorteada fixa): ao assentar, o que já estava à vista continua no lugar.
+   * As maiores ganham colisão (`solid`) e todas podem projetar sombra.
    */
-  private scatter(parts: [THREE.BufferGeometry, THREE.Material][], count: number, scale: [number, number], minR: number, tilt = 0.15, sink = 0, salt = 1, stretch = false) {
+  private scatter(parts: [THREE.BufferGeometry, THREE.Material][], o: ScatterOpts) {
+    const count = Math.round(o.count * decorK());
+    const tilt = o.tilt ?? 0.15, sink = o.sink ?? 0, salt = o.salt ?? 1;
     const cell = Math.sqrt((Math.PI * LIMIT * LIMIT) / count);
     const ox = this.origin.x, oz = this.origin.z;
     const mats: THREE.Matrix4[] = [];
+    const tints: number[] = [];
     const q = new THREE.Quaternion();
     const i0 = Math.floor((this.center.x - LIMIT - ox) / cell), i1 = Math.ceil((this.center.x + LIMIT - ox) / cell);
     const j0 = Math.floor((this.center.z - LIMIT - oz) / cell), j1 = Math.ceil((this.center.z + LIMIT - oz) / cell);
@@ -530,18 +678,28 @@ export class Surface implements TargetSource {
       const r = (k: number) => hash3(i, j, salt * 977 + k + this.seed);
       const x = ox + (i + r(1)) * cell, z = oz + (j + r(2)) * cell;
       if (Math.hypot(x - this.center.x, z - this.center.z) > LIMIT) continue;
-      if (this.pad && Math.hypot(x - this.pad.x, z - this.pad.z) < minR) continue;
+      if (this.pad && Math.hypot(x - this.pad.x, z - this.pad.z) < o.minR) continue;
       const cs = this.caveAt(x, z);
       if (cs && cs.m > 0.005) continue;
-      const s = scale[0] + r(3) * (scale[1] - scale[0]);
+      const sc = o.scale[0] + r(3) * (o.scale[1] - o.scale[0]);
       q.setFromEuler(new THREE.Euler((r(4) - 0.5) * tilt, r(5) * 6.28, (r(6) - 0.5) * tilt));
-      const sy = stretch ? s * (0.55 + r(7) * 0.9) : s;
-      mats.push(new THREE.Matrix4().compose(new THREE.Vector3(x, this.topAt(x, z) - sink * s, z), q, new THREE.Vector3(s, sy, stretch ? s * (0.7 + r(8) * 0.6) : s)));
+      const sy = o.stretch ? sc * (0.55 + r(7) * 0.9) : sc;
+      const sz = o.stretch ? sc * (0.7 + r(8) * 0.6) : sc;
+      const y = this.topAt(x, z) - sink * sc;
+      mats.push(new THREE.Matrix4().compose(new THREE.Vector3(x, y, z), q, new THREE.Vector3(sc, sy, sz)));
+      tints.push(1 + (r(9) - 0.5) * (o.vary ?? 0.35));
+      if (o.solid && sc >= 0.55) {
+        if (o.solid === 'rock') this.addSolid({ x, y, z, ax: 0.85 * (sc + sz) / 2, ay: 0.68 * sy, az: 0.85 * (sc + sz) / 2, cyl: false });
+        else this.addSolid({ x, y, z, ax: o.solid.r * sc, ay: o.solid.h * sy, az: 0, cyl: true });
+      }
     }
+    const col = new THREE.Color();
     for (const [geo, mat] of parts) {
       const inst = new THREE.InstancedMesh(geo, mat, Math.max(1, mats.length));
       inst.count = mats.length;
-      mats.forEach((m, k) => inst.setMatrixAt(k, m));
+      mats.forEach((m, k) => { inst.setMatrixAt(k, m); inst.setColorAt(k, col.setScalar(tints[k])); });
+      inst.castShadow = o.shadow ?? true;
+      inst.receiveShadow = true;
       this.group.add(inst);
     }
   }
@@ -549,38 +707,43 @@ export class Surface implements TargetSource {
   private buildDecor(p: PlanetDef) {
     const minR = (this.pad?.r ?? 0) + 6;
     const mat = (o: THREE.MeshStandardMaterialParameters) => new THREE.MeshStandardMaterial({ flatShading: true, roughness: 0.85, ...o });
+    /** Pedra com o mesmo detalhe (grão, pedrinhas, musgo) do chão do planeta. */
+    const stone = (color: number, roughness = 0.92, fineScale = 0.55) => withDetail(new THREE.MeshStandardMaterial({ color, roughness, metalness: 0 }), p.id, fineScale);
     if (p.id === 'cinza') {
-      this.scatter([[lumpy(1, 1), mat({ color: 0x7a7d84, roughness: 0.95 })]], 260, [0.5, 4], minR, 1.5, 0.4, 1, true);
-      this.scatter([[lumpy(1, 2), mat({ color: 0x5d6066, roughness: 0.95 })]], 40, [4, 9], minR + 10, 0.6, 0.45, 8, true);
-      this.scatter([[new THREE.DodecahedronGeometry(1, 0), mat({ color: 0x8c8f96, roughness: 0.95 })]], 700, [0.12, 0.45], minR - 3, 1.5, 0.3, 9, true);
-      this.scatter([[new THREE.ConeGeometry(0.4, 2.2, 5), mat({ color: 0x9a9da6 })]], 90, [0.6, 2.2], minR, 0.8, 0.2, 2);
+      this.scatter([[boulder(1, 2, 5), stone(0x74777e)]], { count: 230, scale: [0.5, 3.2], minR, tilt: 0.5, sink: 0.3, salt: 1, stretch: true, solid: 'rock' });
+      this.scatter([[boulder(2, 2, 7), stone(0x5c5f66)]], { count: 45, scale: [3.5, 8], minR: minR + 10, tilt: 0.3, sink: 0.35, salt: 8, stretch: true, solid: 'rock' });
+      // lajes meio enterradas (rocha que aflora)
+      this.scatter([[boulder(3, 2, 4), stone(0x66696f)]], { count: 70, scale: [1.5, 4.5], minR, tilt: 0.25, sink: 0.55, salt: 2, stretch: true, solid: 'rock' });
+      this.scatter([[boulder(4, 0, 3), stone(0x8a8d94, 0.95, 0.35)]], { count: 2600, scale: [0.08, 0.38], minR: minR - 3, tilt: 1.5, sink: 0.3, salt: 9, stretch: true, shadow: false, vary: 0.6 });
     } else if (p.id === 'hydra') {
-      const spike = new THREE.ConeGeometry(0.8, 6, 6);
-      spike.translate(0, 3, 0);
-      const ice = mat({ color: 0xcdeeff, roughness: 0.1, emissive: 0x2a6a9a, emissiveIntensity: 0.25, transparent: true, opacity: 0.85 });
-      this.scatter([[spike, ice]], 220, [0.4, 2.2], minR, 0.5, 0, 3);
-      this.scatter([[new THREE.BoxGeometry(2, 1.4, 2), mat({ color: 0xeaf6ff, roughness: 0.3 })]], 120, [0.5, 2.5], minR, 0.9, 0.3, 4, true);
-      // colunas de gelo altas e lascas pelo chão
-      const col = new THREE.CylinderGeometry(0.7, 1.1, 9, 6);
-      col.translate(0, 4.5, 0);
-      this.scatter([[col, ice]], 45, [0.6, 1.6], minR + 8, 0.25, 0.5, 10, true);
-      this.scatter([[new THREE.OctahedronGeometry(0.5, 0), ice]], 500, [0.2, 0.6], minR - 3, 1.2, 0.1, 11, true);
+      const ice = mat({ color: 0xcdeeff, roughness: 0.1, emissive: 0x2a6a9a, emissiveIntensity: 0.25, transparent: true, opacity: 0.88 });
+      this.scatter([[shard(5, 6, 0.8), ice]], { count: 200, scale: [0.4, 2.2], minR, tilt: 0.5, salt: 3, solid: { r: 0.55, h: 5 } });
+      // blocos de gelo quebrados, rocha escura saindo da neve e cascalho
+      this.scatter([[boulder(5, 1, 7), withDetail(mat({ color: 0xdff1ff, roughness: 0.25, emissive: 0x16405e, emissiveIntensity: 0.2 }), p.id, 0.5)]], { count: 130, scale: [0.6, 3], minR, tilt: 0.7, sink: 0.3, salt: 4, stretch: true, solid: 'rock' });
+      this.scatter([[boulder(6, 2, 6), stone(0x56697c, 0.85)]], { count: 90, scale: [0.8, 4.2], minR, tilt: 0.4, sink: 0.4, salt: 14, stretch: true, solid: 'rock' });
+      const col = shard(7, 9, 1.1, 0.65);
+      this.scatter([[col, ice]], { count: 45, scale: [0.6, 1.6], minR: minR + 8, tilt: 0.25, sink: 0.5, salt: 10, stretch: true, solid: { r: 0.85, h: 8 } });
+      this.scatter([[new THREE.OctahedronGeometry(0.5, 0), ice]], { count: 500, scale: [0.2, 0.6], minR: minR - 3, tilt: 1.2, sink: 0.1, salt: 11, stretch: true, shadow: false });
+      this.scatter([[boulder(8, 0, 3), stone(0x9fb6c9, 0.6, 0.35)]], { count: 1500, scale: [0.08, 0.3], minR: minR - 3, tilt: 1.5, sink: 0.3, salt: 15, stretch: true, shadow: false, vary: 0.5 });
     } else {
       // árvores alienígenas: tronco + copa luminosa (duas cores)
       const trunk = new THREE.CylinderGeometry(0.25, 0.5, 9, 7);
       trunk.translate(0, 4.5, 0);
       const cap = new THREE.SphereGeometry(2.2, 9, 5, 0, Math.PI * 2, 0, Math.PI / 2);
       cap.translate(0, 8.8, 0);
-      const trunkMat = mat({ color: 0x3a2350, roughness: 0.9 });
-      this.scatter([[trunk, trunkMat], [cap, mat({ color: 0x1a1030, emissive: 0x1fd8c0, emissiveIntensity: 1.2 })]], 90, [0.6, 1.6], minR, 0.25, 0, 5);
-      this.scatter([[trunk, trunkMat], [cap, mat({ color: 0x1a1030, emissive: 0xff5ae0, emissiveIntensity: 1.1 })]], 60, [0.6, 1.5], minR, 0.25, 0, 6);
+      const trunkMat = withDetail(new THREE.MeshStandardMaterial({ color: 0x3a2350, roughness: 0.9 }), p.id, 0.5);
+      this.scatter([[trunk, trunkMat], [cap, mat({ color: 0x1a1030, emissive: 0x1fd8c0, emissiveIntensity: 1.2 })]], { count: 90, scale: [0.6, 1.6], minR, tilt: 0.25, salt: 5, vary: 0.2, solid: { r: 0.45, h: 8 } });
+      this.scatter([[trunk, trunkMat], [cap, mat({ color: 0x1a1030, emissive: 0xff5ae0, emissiveIntensity: 1.1 })]], { count: 60, scale: [0.6, 1.5], minR, tilt: 0.25, salt: 6, vary: 0.2, solid: { r: 0.45, h: 8 } });
       const shroom = new THREE.SphereGeometry(0.5, 10, 6, 0, Math.PI * 2, 0, Math.PI / 2);
-      this.scatter([[shroom, new THREE.MeshStandardMaterial({ color: 0x220a30, emissive: 0x7ae8ff, emissiveIntensity: 1.6 })]], 300, [0.4, 1.4], minR - 2, 0.3, 0, 7);
+      this.scatter([[shroom, new THREE.MeshStandardMaterial({ color: 0x220a30, emissive: 0x7ae8ff, emissiveIntensity: 1.6 })]], { count: 300, scale: [0.4, 1.4], minR: minR - 2, tilt: 0.3, salt: 7, shadow: false, vary: 0 });
+      // pedras com musgo e cascalho
+      this.scatter([[boulder(9, 2, 5), stone(0x3d3552, 0.9)]], { count: 110, scale: [0.7, 3.4], minR, tilt: 0.5, sink: 0.35, salt: 16, stretch: true, solid: 'rock' });
+      this.scatter([[boulder(10, 0, 3), stone(0x43354f, 0.95, 0.35)]], { count: 1500, scale: [0.08, 0.3], minR: minR - 3, tilt: 1.5, sink: 0.3, salt: 17, stretch: true, shadow: false, vary: 0.5 });
       // tufos de capim alienígena e flores que brilham
-      this.scatter([[grassTuft(), mat({ color: 0x2f5a52, roughness: 0.8, emissive: 0x0b3a34, emissiveIntensity: 0.5, side: THREE.DoubleSide })]], 1400, [0.7, 1.6], minR - 3, 0.35, 0, 12);
+      this.scatter([[grassTuft(), mat({ color: 0x2f5a52, roughness: 0.8, emissive: 0x0b3a34, emissiveIntensity: 0.5, side: THREE.DoubleSide })]], { count: 1400, scale: [0.7, 1.6], minR: minR - 3, tilt: 0.35, salt: 12, shadow: false });
       const bloom = new THREE.IcosahedronGeometry(0.22, 0);
       bloom.translate(0, 0.5, 0);
-      this.scatter([[bloom, new THREE.MeshStandardMaterial({ color: 0x220a30, emissive: 0xff6ae6, emissiveIntensity: 2 })]], 260, [0.6, 1.3], minR - 2, 0.3, 0, 13);
+      this.scatter([[bloom, new THREE.MeshStandardMaterial({ color: 0x220a30, emissive: 0xff6ae6, emissiveIntensity: 2 })]], { count: 260, scale: [0.6, 1.3], minR: minR - 2, tilt: 0.3, salt: 13, shadow: false, vary: 0 });
     }
   }
 
@@ -647,7 +810,7 @@ export class Surface implements TargetSource {
   }
 
   update(dt: number, pullTo: THREE.Vector3, onCollected: (loot: Record<string, number>) => void) {
-    if (this.def) this.mood.update(dt);
+    if (this.def) { this.mood.update(dt); this.updateShadows(dt); }
     if (!this.planet) return;
     this.applyFog();
     this.relics.update(dt);
@@ -667,6 +830,82 @@ export class Surface implements TargetSource {
     for (const n of this.nodes) if (n.dead) this.group.remove(n.object);
     this.nodes = this.nodes.filter((n) => !n.dead);
   }
+}
+
+/** Liga a sombra do sol nos objetos sólidos (nada de vidro, brilho ou sprite). */
+function markShadows(root: THREE.Object3D) {
+  root.traverse((o) => {
+    const m = o as THREE.Mesh;
+    // instâncias já vêm marcadas (o cascalho miúdo não projeta sombra)
+    if (!m.isMesh || (o as THREE.InstancedMesh).isInstancedMesh || o.userData.noShadow) return;
+    const mat = (Array.isArray(m.material) ? m.material[0] : m.material) as THREE.Material;
+    const lit = mat && ('roughness' in mat || 'shininess' in mat || (mat as THREE.MeshLambertMaterial).isMeshLambertMaterial);
+    if (!lit || mat.transparent || mat.blending !== THREE.NormalBlending || !mat.depthWrite) return;
+    o.castShadow = true;
+    o.receiveShadow = true;
+  });
+}
+
+/** Ruído de valor 3D (para deformar pedras), entre -1 e 1. */
+function noise3(x: number, y: number, z: number, salt: number) {
+  const xi = Math.floor(x), yi = Math.floor(y), zi = Math.floor(z);
+  const fx = x - xi, fy = y - yi, fz = z - zi;
+  const u = fx * fx * (3 - 2 * fx), v = fy * fy * (3 - 2 * fy), w = fz * fz * (3 - 2 * fz);
+  const h = (a: number, b: number, c: number) => hash3(a + salt * 131, b * 7 + c * 53, c + salt);
+  const l = (a: number, b: number, t: number) => a + (b - a) * t;
+  const x00 = l(h(xi, yi, zi), h(xi + 1, yi, zi), u), x10 = l(h(xi, yi + 1, zi), h(xi + 1, yi + 1, zi), u);
+  const x01 = l(h(xi, yi, zi + 1), h(xi + 1, yi, zi + 1), u), x11 = l(h(xi, yi + 1, zi + 1), h(xi + 1, yi + 1, zi + 1), u);
+  return l(l(x00, x10, v), l(x01, x11, v), w) * 2 - 1;
+}
+
+/**
+ * Pedra natural: esfera deformada por ruído, com `cuts` planos de quebra (faces
+ * lisas de rocha partida) e a base achatada (fica enterrada no chão).
+ */
+function boulder(salt: number, detail: number, cuts: number): THREE.BufferGeometry {
+  const ico = new THREE.IcosahedronGeometry(1, detail);
+  ico.deleteAttribute('normal');
+  ico.deleteAttribute('uv');
+  const g = mergeVertices(ico);
+  const p = g.attributes.position as THREE.BufferAttribute;
+  const v = new THREE.Vector3();
+  const planes: [THREE.Vector3, number][] = [];
+  for (let i = 0; i < cuts; i++) {
+    const n = new THREE.Vector3(hash3(salt, i, 1) - 0.5, (hash3(salt, i, 2) - 0.3) * 0.9, hash3(salt, i, 3) - 0.5).normalize();
+    planes.push([n, 0.62 + hash3(salt, i, 4) * 0.3]);
+  }
+  for (let i = 0; i < p.count; i++) {
+    v.fromBufferAttribute(p, i);
+    const r = 1 + noise3(v.x * 1.4, v.y * 1.4, v.z * 1.4, salt) * 0.32 + noise3(v.x * 3.3 + 7, v.y * 3.3, v.z * 3.3, salt + 5) * 0.1;
+    v.multiplyScalar(r);
+    for (const [n, d] of planes) { const k = v.dot(n); if (k > d) v.addScaledVector(n, d - k); }
+    v.y *= 0.72;
+    if (v.y < -0.22) v.y = -0.22 + (v.y + 0.22) * 0.35;
+    p.setXYZ(i, v.x, v.y, v.z);
+  }
+  g.computeVertexNormals();
+  return g;
+}
+
+/** Lasca de gelo: cone de faces tortas, de pé (base em y = 0). */
+function shard(salt: number, height: number, radius: number, top = 0): THREE.BufferGeometry {
+  const g = new THREE.CylinderGeometry(radius * top, radius, height, 6, 3);
+  g.translate(0, height / 2, 0);
+  const p = g.attributes.position as THREE.BufferAttribute;
+  const seen = new Map<string, [number, number, number]>();
+  for (let i = 0; i < p.count; i++) {
+    const key = `${p.getX(i).toFixed(3)},${p.getY(i).toFixed(3)},${p.getZ(i).toFixed(3)}`;
+    let d = seen.get(key);
+    if (!d) {
+      const t = p.getY(i) / height;
+      d = [(hash3(i, salt, 1) - 0.5) * radius * 0.45, (hash3(i, salt, 2) - 0.5) * height * 0.06, (hash3(i, salt, 3) - 0.5) * radius * 0.45];
+      d[0] += t * t * radius * 0.6;
+      seen.set(key, d);
+    }
+    p.setXYZ(i, p.getX(i) + d[0], p.getY(i) + d[1], p.getZ(i) + d[2]);
+  }
+  g.computeVertexNormals();
+  return g;
 }
 
 /** Recurso no chão já em escala; `lift` = quanto o centro fica acima do chão. */
@@ -699,21 +938,6 @@ function nodeModel(item: string, rand: () => number): THREE.Group {
     if (m) { const c = m.children[0]; c.position.y = 0.45; m.scale.setScalar(1.6 + rand() * 0.6); m.userData.real = true; return m; }
   }
   return buildItemModel(item);
-}
-
-/** Pedra irregular (dodecaedro com os vértices mexidos). */
-function lumpy(r: number, salt: number): THREE.BufferGeometry {
-  const g = new THREE.DodecahedronGeometry(r, 1);
-  const p = g.attributes.position as THREE.BufferAttribute;
-  const seen = new Map<string, number>();
-  for (let i = 0; i < p.count; i++) {
-    const key = `${p.getX(i).toFixed(3)},${p.getY(i).toFixed(3)},${p.getZ(i).toFixed(3)}`;
-    let k = seen.get(key);
-    if (k === undefined) { k = 0.8 + hash3(i, salt, seen.size) * 0.4; seen.set(key, k); }
-    p.setXYZ(i, p.getX(i) * k, p.getY(i) * k * 0.8, p.getZ(i) * k);
-  }
-  g.computeVertexNormals();
-  return g;
 }
 
 /** Tufo de capim: cinco lâminas finas abertas em leque. */

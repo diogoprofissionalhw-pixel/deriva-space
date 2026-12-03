@@ -57,6 +57,8 @@ export class Tools {
   /** Rede: gancho prendeu/soltou um alvo. */
   onLatch: ((t: Target) => void) | null = null;
   onRelease: ((t: Target) => void) | null = null;
+  /** O gancho bateu em algo sólido (chão, rocha, módulo) e está voltando. */
+  onHookHit: ((pos: THREE.Vector3) => void) | null = null;
   readonly viewModel = new ViewModel();
   hook: { state: HookState; pos: THREE.Vector3; vel: THREE.Vector3; target: Target | null; traveled: number } =
     { state: 'idle', pos: new THREE.Vector3(), vel: new THREE.Vector3(), target: null, traveled: 0 };
@@ -71,6 +73,8 @@ export class Tools {
   /** Tempo até o próximo golpe de adaga. */
   private swordCd = 0;
   private lastAimed: Target | null = null;
+  private tmpA = new THREE.Vector3();
+  private tmpV = new THREE.Vector3();
   private outlineMat = new THREE.MeshBasicMaterial({ color: 0xffffff, side: THREE.BackSide, transparent: true, opacity: 0.9, depthWrite: false });
 
   constructor(private input: Input, private player: Player, private inventory: Inventory, private camera: THREE.Camera, scene: THREE.Scene) {
@@ -252,23 +256,41 @@ export class Tools {
     this.viewModel.hookInHand = false;
   }
 
+  /**
+   * Empurra `p` para fora do que é sólido (chão, cavernas, rochas, relíquias,
+   * peças da plataforma). Devolve true se estava dentro de algo.
+   */
+  private pushOut(p: THREE.Vector3, r: number): boolean {
+    const before = this.tmpA.copy(p);
+    this.player.collider.resolveSphere(p, r, this.tmpV.set(0, 0, 0));
+    return p.distanceToSquared(before) > 1e-8;
+  }
+
   private updateHook(dt: number) {
     const h = this.hook;
     const hand = this.hand;
     if (h.state === 'flying') {
+      // passos curtos: rápido como é, o gancho não pode atravessar uma placa fina
       const step = h.vel.clone().multiplyScalar(dt);
-      h.pos.add(step);
-      h.traveled += step.length();
-      h.vel.y -= 4 * dt; // leve queda da corda
-      // tocou em algo?
-      for (const s of this.sources) for (const t of s.targets()) {
-        if (t.dead || t.hooked) continue;
-        if (t.object.position.distanceTo(h.pos) < t.radius + 0.8) {
-          if (t.hookable) { t.hooked = true; h.target = t; h.state = 'latched'; this.onLatch?.(t); }
-          else { bus.emit('toast', { text: `${t.label}: grande demais para o gancho`, tone: 'warn' }); h.state = 'returning'; }
-          break;
+      const n = Math.max(1, Math.ceil(step.length() / 0.3));
+      step.divideScalar(n);
+      for (let i = 0; i < n && h.state === 'flying'; i++) {
+        h.pos.add(step);
+        h.traveled += step.length();
+        // tocou num alvo?
+        for (const s of this.sources) for (const t of s.targets()) {
+          if (t.dead || t.hooked) continue;
+          if (t.object.position.distanceTo(h.pos) < t.radius + 0.8) {
+            if (t.hookable) { t.hooked = true; h.target = t; h.state = 'latched'; this.onLatch?.(t); }
+            else { bus.emit('toast', { text: `${t.label}: grande demais para o gancho`, tone: 'warn' }); h.state = 'returning'; }
+            break;
+          }
         }
+        if (h.state !== 'flying') break;
+        // bateu em algo sólido: fica na superfície e volta
+        if (this.pushOut(h.pos, 0.18)) { h.state = 'returning'; this.onHookHit?.(h.pos.clone()); }
       }
+      h.vel.y -= 4 * dt; // leve queda da corda
       if (h.state === 'flying' && h.traveled > TOOL_INFO.gancho.alcance) h.state = 'returning';
     } else if (h.state === 'latched') {
       const t = h.target;
@@ -299,6 +321,8 @@ export class Tools {
         const t = i / 16;
         const p = hand.clone().lerp(h.pos, t);
         p.y -= Math.sin(t * Math.PI) * sag * Math.min(1, hand.distanceTo(h.pos) / 15);
+        // a corda deita no chão e nas peças em vez de atravessar
+        if (i > 0 && i < 16) this.pushOut(p, 0.05);
         pts.push(p.x, p.y, p.z);
       }
       this.ropeGeo.setPositions(pts);
