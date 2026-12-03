@@ -372,6 +372,15 @@ export class Game {
     window.addEventListener('beforeunload', () => { if (!this.leaving) this.saveNow(); });
   }
 
+  /** Perigo para a trilha (0–1): chuva de meteoros, fora da película com pouco O₂, vida baixa. */
+  get danger(): number {
+    const s = this.survival;
+    let k = this.events.phase === 'shower' ? 0.75 : this.events.phase === 'warning' ? 0.3 : 0;
+    if (!s.pressurized) k = Math.max(k, s.suitO2 < 15 ? 1 : 0.35);
+    if (s.health < 35) k = Math.max(k, 0.9);
+    return k;
+  }
+
   /** Este jogador salva o mundo (sozinho ou hospedando; o convidado não). */
   get canSave() { return !!this.saver; }
 

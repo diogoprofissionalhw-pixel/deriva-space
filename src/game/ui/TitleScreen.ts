@@ -8,17 +8,7 @@ import { playOpening } from './Opening';
 import { settingsForm } from './SettingsPanel';
 import { itemIcon } from './icons';
 import { Ambience } from './Ambience';
-
-/** Transmissões da ECO que passam na tela inicial (no tom das falas do jogo). */
-const TRANSMISSIONS = [
-  'ALERTA. CÁPSULA 7 — INTEGRIDADE 41%. PELÍCULA DE OXIGÊNIO: ATIVA.',
-  'Material à deriva a 30 metros. O gancho alcança.',
-  'Sinal de socorro enviado. Nenhuma resposta da Estação Aurora.',
-  'Três planetas ao alcance dos propulsores: Cinza, Hydra e Vesper.',
-  'Gravações da tripulação flutuam pelo cinturão. Alguém sabia o que ia acontecer.',
-  'Os meteoros são o nosso mar, Kael. Precisamos aprender a pescar.',
-  'Sinal fraco além do cinturão. Origem: desconhecida.',
-];
+import { music } from './Music';
 
 const FEATURES: [icon: string, title: string, text: string][] = [
   ['gancho', 'Pesque destroços', 'Lance o gancho e puxe sucata, cabos e suprimentos.'],
@@ -43,7 +33,7 @@ function playTime(sec: number) {
 
 /**
  * Tela inicial: a câmera gira em volta da plataforma (cena de verdade do jogo),
- * menu à esquerda, transmissões da ECO e som ambiente. Ao começar, escurece,
+ * menu à esquerda e som ambiente. Ao começar, escurece,
  * troca para a primeira pessoa e clareia.
  */
 export function showTitle(game: Game) {
@@ -93,9 +83,6 @@ export function showTitle(game: Game) {
     <div class="ts-feats">
       ${FEATURES.map(([icon, t, d]) => `<div class="ts-feat"><img src="${itemIcon(icon)}" alt=""><div><b>${t}</b><span>${d}</span></div></div>`).join('')}
     </div>
-    <aside class="ts-side">
-      <div class="ts-radio"><div class="ts-radio-head"><i></i>Transmissão · ECO</div><div class="ts-radio-text"></div></div>
-    </aside>
     <div class="ts-credits">Modelos 3D: Iceberg e Space engine — Poly by Google · Gold ore — Quaternius</div>`;
   document.body.appendChild(el);
   const $ = <T extends HTMLElement = HTMLElement>(s: string) => el.querySelector(s) as T;
@@ -114,25 +101,6 @@ export function showTitle(game: Game) {
     if (config.ambience && !ambience.playing) ambience.start();
     if (!config.ambience && ambience.playing) ambience.stop(600);
   });
-
-  // ── transmissões da ECO, digitadas ──
-  const radio = $('.ts-radio-text');
-  let line = Math.floor(Math.random() * TRANSMISSIONS.length);
-  const type = () => {
-    if (!el.isConnected) return;
-    const text = TRANSMISSIONS[line % TRANSMISSIONS.length];
-    line++;
-    let i = 0;
-    radio.classList.remove('out');
-    const tick = () => {
-      if (!el.isConnected) return;
-      radio.textContent = text.slice(0, ++i);
-      if (i < text.length) setTimeout(tick, 26);
-      else setTimeout(() => { radio.classList.add('out'); setTimeout(type, 600); }, 4200);
-    };
-    tick();
-  };
-  setTimeout(type, 1400);
 
   // ── painéis (dupla, configurações, como jogar) ──
   const menu = $('.ts-menu');
@@ -195,6 +163,9 @@ export function showTitle(game: Game) {
     game.paused = false;
     game.input.lock();
     if (!game.net?.isGuest) game.enableAutosave((g) => Save.write(g));
+    // trilha do jogo: começa depois de alguns segundos de silêncio
+    music.danger = () => game.danger;
+    music.start(7);
     // um quadro em primeira pessoa antes de clarear
     requestAnimationFrame(() => { curtain.textContent = ''; void dark(false).then(() => curtain.remove()); });
   }

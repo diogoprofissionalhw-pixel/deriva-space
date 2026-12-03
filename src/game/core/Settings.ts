@@ -18,15 +18,18 @@ export interface Config {
   opening: boolean;
   /** Som ambiente na tela inicial. */
   ambience: boolean;
+  /** Volume da trilha durante o jogo (0 = desligada). */
+  music: number;
 }
 
-export const DEFAULT_CONFIG: Readonly<Config> = { sensitivity: 1, invertY: false, fov: 75, brightness: 1, quality: 'alta', shake: true, opening: true, ambience: true };
+export const DEFAULT_CONFIG: Readonly<Config> = { sensitivity: 1, invertY: false, fov: 75, brightness: 1, quality: 'alta', shake: true, opening: true, ambience: true, music: 0.6 };
 
 /** Limites dos controles deslizantes. */
 export const RANGES = {
   sensitivity: { min: 0.3, max: 2.5, step: 0.05 },
   fov: { min: 60, max: 100, step: 1 },
   brightness: { min: 0.7, max: 1.4, step: 0.05 },
+  music: { min: 0, max: 1, step: 0.05 },
 } as const;
 
 const clamp = (v: unknown, min: number, max: number, def: number) => (typeof v === 'number' && Number.isFinite(v) ? Math.min(max, Math.max(min, v)) : def);
@@ -44,6 +47,7 @@ function load(): Config {
     shake: typeof raw.shake === 'boolean' ? raw.shake : d.shake,
     opening: typeof raw.opening === 'boolean' ? raw.opening : d.opening,
     ambience: typeof raw.ambience === 'boolean' ? raw.ambience : d.ambience,
+    music: clamp(raw.music, RANGES.music.min, RANGES.music.max, d.music),
   };
 }
 

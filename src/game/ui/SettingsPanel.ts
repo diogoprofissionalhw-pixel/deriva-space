@@ -10,6 +10,7 @@ const fmt = {
   sensitivity: (v: number) => `${v.toFixed(2).replace('.', ',')}×`,
   fov: (v: number) => `${Math.round(v)}°`,
   brightness: (v: number) => `${Math.round(v * 100)}%`,
+  music: (v: number) => (v > 0 ? `${Math.round(v * 100)}%` : 'desligada'),
 };
 
 type Slider = keyof typeof RANGES;
@@ -45,6 +46,8 @@ export function settingsForm(onBack: () => void): HTMLElement {
     ${toggle('shake', 'Tremor da tela', 'em impactos de meteoro e explosões')}
     <div class="set-group">Jogo</div>
     ${toggle('opening', 'Vídeo de abertura', 'tocar ao abrir o jogo')}
+    <div class="set-group">Som</div>
+    ${slider('music', 'Música do jogo')}
     ${toggle('ambience', 'Som ambiente', 'na tela inicial')}
     <div class="set-foot"><button class="link reset">Restaurar padrão</button><button class="back">Voltar</button></div>`;
 
