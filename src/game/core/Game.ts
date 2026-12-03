@@ -22,7 +22,7 @@ import { PauseMenu } from '../ui/PauseMenu';
 import { config, onConfig } from './Settings';
 import { MODULES } from '../platform/modules';
 import type { StationId } from '../crafting/recipes';
-import { Survival } from '../survival/Survival';
+import { O2_BELT, Survival } from '../survival/Survival';
 import { ITEMS } from '../resources/items';
 import { BuildMode } from '../platform/BuildMode';
 import { Nets, NET_CAP } from '../platform/Nets';
@@ -193,8 +193,11 @@ export class Game {
     this.tools.handlers.rede = (t) => this.fireNet(t);
     this.survival = new Survival(this.platform, this.player, this.inventory, this.film);
     // o ar do traje acabou fora da película: usa um tanque de O₂ se tiver
+    // (primeiro os do cinto, depois os da mochila)
     this.survival.onAirOut = () => {
-      if (this.time - this.autoTankAt < 2 || !this.inventory.has('tanque_o2')) return;
+      if (this.time - this.autoTankAt < 2) return;
+      if (this.survival.o2Tanks > 0) { this.autoTankAt = this.time; this.useBeltTank(true); return; }
+      if (!this.inventory.has('tanque_o2')) return;
       this.autoTankAt = this.time;
       this.useItem('tanque_o2');
     };
@@ -289,6 +292,7 @@ export class Game {
     const def = this.aimedCell ? MODULES[this.aimedCell.type] : null;
     if (this.input.uiCapture) { this.hud.setHint(''); return; }
     if (this.input.wasPressed('KeyF')) this.survival.eat();
+    if (this.input.wasPressed('KeyT')) this.useBeltTank();
     if (this.input.wasPressed('Tab')) { this.inventoryUI.show(); return; }
     if (this.nav.piloting) { this.hud.setHint(''); return; }
     if (this.build.active) return;
@@ -387,6 +391,38 @@ export class Game {
     if (this.net?.isGuest) { this.net.act({ k: 'use', id }); return; }
     this.inventory.remove(id);
     this.applyItem(id);
+  }
+
+  /** Põe tanques de O₂ da mochila no cinto do traje (até 10). O convidado pede a quem hospeda. */
+  equipTanks(n: number) {
+    const s = this.survival;
+    const k = Math.min(n, O2_BELT - s.o2Tanks, Math.floor(this.inventory.count('tanque_o2')));
+    if (k <= 0) { if (s.o2Tanks >= O2_BELT) this.hud.toast(`O cinto já tem ${O2_BELT} tanques`, 'info'); return; }
+    if (this.net?.isGuest) { this.net.act({ k: 'belt', n: k }); return; }
+    if (this.inventory.remove('tanque_o2', k)) s.o2Tanks += k;
+  }
+
+  /** Tira tanques do cinto e devolve à mochila. */
+  unequipTanks(n: number) {
+    const s = this.survival;
+    const k = Math.min(n, s.o2Tanks);
+    if (k <= 0) return;
+    s.o2Tanks -= k;
+    if (this.net?.isGuest) this.net.act({ k: 'belt', n: -k });
+    else this.inventory.add('tanque_o2', k, true);
+  }
+
+  /** [T]: puxa o ar de um tanque do cinto para o traje. */
+  useBeltTank(auto = false) {
+    const s = this.survival;
+    if (s.o2Tanks <= 0) {
+      if (!auto) this.hud.toast(this.inventory.has('tanque_o2') ? 'Nenhum tanque no cinto: equipe no personagem [Tab]' : 'Nenhum tanque de O₂ no cinto', 'warn');
+      return;
+    }
+    const why = auto ? '' : s.pressurized ? 'Dentro da película o traje já se recarrega' : s.suitO2 > s.suitO2Max - 2 ? 'O traje está cheio de ar' : '';
+    if (why) { this.hud.toast(why, 'info'); return; }
+    s.o2Tanks--;
+    this.applyItem('tanque_o2');
   }
 
   /** Efeito de um item de sobrevivência em quem usou. */

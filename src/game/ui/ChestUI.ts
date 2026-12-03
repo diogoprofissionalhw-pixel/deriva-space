@@ -58,7 +58,9 @@ export class ChestUI extends Menu {
     const chestCells = chest.map((s, i) => (s
       ? slot(`<img src="${itemIcon(s.id)}"><span>${s.n}</span>`, `data-slot="${i}"`, `${itemName(s.id)} — ${s.n}/${CHEST_STACK}`)
       : slot('', ''))).join('');
-    const bag = Object.entries(this.game.inventory.items).filter(([id, n]) => n >= 1 && storable(id));
+    // na mesma ordem dos espaços do inventário [Tab]
+    const inv = this.game.inventory;
+    const bag = inv.layout().filter((id): id is string => !!id && inv.count(id) >= 1 && storable(id)).map((id) => [id, inv.count(id)] as const);
     const bagCells = bag.map(([id, n]) => slot(`<img src="${itemIcon(id)}"><span>${Math.floor(n)}</span>`, `data-item="${id}"`, `${itemName(id)} — ${ITEMS[id]?.descricao ?? ''}`)).join('')
       || '<div class="muted cempty">Nada para guardar: as ferramentas ficam sempre com você.</div>';
     const used = usedSlots(chest);

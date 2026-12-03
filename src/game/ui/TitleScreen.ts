@@ -22,7 +22,8 @@ const CONTROLS = `
   <div><kbd>1–0</kbd> / <kbd>Roda</kbd> barra de itens</div><div><kbd>H</kbd> mão vazia</div><div><kbd>B</kbd> martelo · <kbd>Q</kbd> peças</div>
   <div><kbd>E</kbd> usar / assumir o leme</div><div><kbd>Tab</kbd> inventário · <kbd>F</kbd> comer</div>
   <div><kbd>R</kbd> no leme: navegação automática</div><div><kbd>M</kbd> no leme: mapa estelar</div>
-  <div><kbd>Esc</kbd> menu e configurações</div><div><kbd>Shift</kbd> correr</div>`;
+  <div><kbd>Esc</kbd> menu e configurações</div><div><kbd>Shift</kbd> correr</div>
+  <div><kbd>T</kbd> ar de um tanque do cinto</div><div><kbd>Tab</kbd> arraste itens e equipe tanques</div>`;
 
 function playTime(sec: number) {
   const m = Math.floor(sec / 60);

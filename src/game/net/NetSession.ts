@@ -25,6 +25,8 @@ export type Action =
   | { k: 'cancel'; s: StationId; i: number }
   | { k: 'eat' }
   | { k: 'use'; id: string }
+  /** Cinto de O₂ do convidado: n > 0 tira tanques do inventário, n < 0 devolve. */
+  | { k: 'belt'; n: number }
   | { k: 'nav'; th: number; st: number }
   | { k: 'land' } | { k: 'takeoff' }
   | { k: 'route'; id: string | null }
@@ -124,6 +126,7 @@ export class NetSession {
       case 'ate': g.survival.satiety = Math.min(100, g.survival.satiety + (m.amt as number)); if ((m.amt as number) > 0) bus.emit('toast', { text: 'Você comeu', tone: 'good' }); else bus.emit('toast', { text: 'Nada para comer', tone: 'warn' }); break;
       case 'hurt': g.hurtPlayer(m.dmg as number, m.cause as string); break;
       case 'used': g.applyItem(m.id as string); break;
+      case 'belt': g.survival.o2Tanks = Math.min(10, g.survival.o2Tanks + (m.n as number)); g.inventoryUI.refresh(); break;
       case 'eco': g.eco.push('ECO', m.text as string, 0, m.color as string, true); break;
       case 'bye': this.removePeer(m.from); break;
     }
@@ -237,6 +240,12 @@ export class NetSession {
         break;
       }
       case 'use': if (g.inventory.remove(a.id)) this.send({ t: 'used', to: from, id: a.id }); break;
+      case 'belt': {
+        const n = Math.max(-10, Math.min(10, Math.trunc(a.n)));
+        if (n < 0) g.inventory.add('tanque_o2', -n, true);
+        else { const k = Math.min(n, Math.floor(g.inventory.count('tanque_o2'))); if (k > 0 && g.inventory.remove('tanque_o2', k)) this.send({ t: 'belt', to: from, n: k }); }
+        break;
+      }
       case 'nav': g.nav.remoteInput = { throttle: a.th, steer: a.st, t: performance.now() }; break;
       case 'land': break; // pouso agora é automático (descida pela atmosfera)
       case 'takeoff': g.takeoff(); break;

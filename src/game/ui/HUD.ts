@@ -18,6 +18,7 @@ export class HUD {
   private pickups = new Map<string, { el: HTMLElement; n: number; t: number }>();
   private lastSlotKey = '';
   private slotNameT = 0;
+  private lastBelt = -1;
 
   constructor(private game: Game) {
     this.root.className = 'hud';
@@ -26,7 +27,7 @@ export class HUD {
       <div class="target-label"></div>
       <div class="vitals">
         <div class="vital hp"><i>♥</i><div class="vt"><div></div></div></div>
-        <div class="vital o2"><i>O₂</i><div class="vt"><div></div></div></div>
+        <div class="vital o2"><i>O₂</i><div class="vt"><div></div></div><b class="belt"></b></div>
         <div class="vital food"><i>🍴</i><div class="vt"><div></div></div></div>
       </div>
       <div class="station"></div>
@@ -109,6 +110,11 @@ export class HUD {
     set('.vital.hp', s.health / 100, s.health < 30);
     set('.vital.o2', s.suitO2 / s.suitO2Max, s.suitO2 < s.suitO2Max * 0.35);
     set('.vital.food', s.satiety / 100, s.satiety < 20);
+    // tanques no cinto do traje: [T] usa um
+    if (s.o2Tanks !== this.lastBelt) {
+      this.lastBelt = s.o2Tanks;
+      this.q('.vital.o2 .belt').innerHTML = s.o2Tanks > 0 ? `<img src="${itemIcon('tanque_o2')}">×${s.o2Tanks} <kbd>T</kbd>` : '';
+    }
 
     // plataforma (bem discreto, abaixo do radar)
     const ePct = s.energyCap > 0 ? s.energy / s.energyCap : 0;

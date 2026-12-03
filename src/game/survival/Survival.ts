@@ -14,6 +14,9 @@ import type { OxygenFilm } from '../world/OxygenFilm';
  *    produzidos/consumidos pelos módulos.
  *  - Kael: saúde, O₂ do traje, saciedade e temperatura corporal.
  */
+/** Quantos tanques de O₂ cabem no cinto do traje. */
+export const O2_BELT = 10;
+
 export class Survival {
   // plataforma
   energy = 50;
@@ -37,6 +40,8 @@ export class Survival {
   /** Reserva de O₂ do traje (segundos fora da película). */
   suitO2 = 30;
   suitO2Max = 30;
+  /** Tanques de O₂ no cinto do traje (equipados no inventário [Tab]; [T] usa um). */
+  o2Tanks = 0;
   satiety = 80;
   temperature = 21;
   pressurized = true;

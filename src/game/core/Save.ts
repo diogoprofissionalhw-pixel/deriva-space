@@ -37,6 +37,8 @@ interface SaveData {
   time: number;
   player: { pos: number[]; yaw: number; pitch: number };
   inventory: Record<string, number>;
+  /** Onde cada item fica (barra 0–9 e mochila). Saves antigos não têm. */
+  slots?: (string | null)[];
   cells: { x: number; y: number; z: number; type: ModuleId; hp: number; store?: { kind: string; loot: Record<string, number> }[]; chest?: ChestSlot[] }[];
   survival: Record<string, number>;
   crafting: { queues: Record<StationId, Job[]>; recipes: string[]; modules: ModuleId[]; scans: Record<string, number> };
@@ -50,7 +52,7 @@ interface SaveData {
   cruise?: number;
 }
 
-const SURVIVAL_KEYS = ['energy', 'oxygen', 'food', 'capsuleHealth', 'health', 'suitO2', 'satiety', 'temperature'] as const;
+const SURVIVAL_KEYS = ['energy', 'oxygen', 'food', 'capsuleHealth', 'health', 'suitO2', 'satiety', 'temperature', 'o2Tanks'] as const;
 
 function readIndex(): SaveIndex {
   let idx: SaveIndex | null = null;
@@ -134,6 +136,7 @@ export const Save = {
       time: g.time,
       player: { pos: playerPos.toArray(), yaw: g.player.yaw, pitch: g.player.pitch },
       inventory: { ...g.inventory.items },
+      slots: [...g.inventory.slots],
       cells: [...g.platform.cells.values()].map((c) => ({ x: c.x, y: c.y, z: c.z, type: c.type, hp: c.hp, ...(c.store?.length ? { store: c.store } : {}), ...(usedSlots(c.chest) ? { chest: c.chest } : {}) })),
       survival: Object.fromEntries(SURVIVAL_KEYS.map((k) => [k, s[k]])),
       crafting: { queues: g.crafting.queues, recipes: [...g.crafting.unlockedRecipes], modules: [...g.crafting.unlockedModules], scans: g.crafting.scanProgress },
@@ -209,7 +212,9 @@ export const Save = {
     g.inventory.items = { ...data.inventory };
     // a espada antiga (de graça no começo) virou a adaga, feita na Bancada de Expedição
     delete g.inventory.items.espada;
+    g.inventory.setSlots(data.slots);
     const s = g.survival as unknown as Record<string, number>;
+    s.o2Tanks = 0;
     for (const k of SURVIVAL_KEYS) if (typeof data.survival[k] === 'number') s[k] = data.survival[k];
     g.crafting.queues = { basico: [], avancado: [], fusao: [], expedicao: [], ...(data.crafting.queues as Partial<typeof g.crafting.queues>) };
     g.crafting.unlockedRecipes = new Set(data.crafting.recipes);

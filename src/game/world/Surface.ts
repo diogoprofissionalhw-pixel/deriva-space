@@ -578,7 +578,7 @@ export class Surface implements TargetSource {
       x0: gx + Math.floor((c.x0 - gx) / step) * step, x1: gx + Math.ceil((c.x1 - gx) / step) * step,
       z0: gz + Math.floor((c.z0 - gz) / step) * step, z1: gz + Math.ceil((c.z1 - gz) / step) * step, coarse: step,
     }));
-    const ground = withDetail(new THREE.MeshStandardMaterial({ vertexColors: true, roughness: p.id === 'hydra' ? 0.35 : 0.9, metalness: 0 }), p.id);
+    const ground = withDetail(new THREE.MeshStandardMaterial({ vertexColors: true, roughness: p.id === 'hydra' ? 0.55 : 0.9, metalness: 0 }), p.id);
     const near = this.terrainMesh(SIZE, segs, 0, 0, ground);
     near.castShadow = true;
     this.group.add(near);
@@ -664,7 +664,7 @@ export class Surface implements TargetSource {
       this.groundColor(cx + pos[k * 3], cz + pos[k * 3 + 2], H[k] + drop, slope, col);
       const avg = (at(i - reach, j) + at(i + reach, j) + at(i, j - reach) + at(i, j + reach)) / 4;
       const cav = (H[k] - avg) / (reach * step);
-      col.multiplyScalar(THREE.MathUtils.clamp(1 + cav * 1.6, 0.6, 1.15));
+      col.multiplyScalar(THREE.MathUtils.clamp(1 + cav * 0.9, 0.78, 1.1));
       cols[k * 3] = col.r; cols[k * 3 + 1] = col.g; cols[k * 3 + 2] = col.b;
     }
     geo.setAttribute('color', new THREE.BufferAttribute(cols, 3));

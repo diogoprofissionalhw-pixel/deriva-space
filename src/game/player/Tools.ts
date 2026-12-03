@@ -5,8 +5,7 @@ import { LineGeometry } from 'three/examples/jsm/lines/LineGeometry.js';
 import type { Input } from '../core/Input';
 import type { Player } from './Player';
 import type { Target, TargetSource } from '../world/targets';
-import type { Inventory } from '../resources/Inventory';
-import { ITEMS } from '../resources/items';
+import { HOTBAR_SIZE, type Inventory } from '../resources/Inventory';
 import { bus } from '../core/EventBus';
 import { ViewModel } from './ViewModel';
 import { makeHookHead } from '../resources/toolModels';
@@ -21,10 +20,10 @@ export const TOOL_INFO: Record<ToolId, { nome: string; alcance: number }> = {
   scanner: { nome: 'Scanner', alcance: 25 },
   rede: { nome: 'Rede de captura', alcance: 45 },
 };
-const TOOL_ORDER: ToolId[] = ['gancho', 'martelo', 'adaga', 'laser', 'scanner', 'rede'];
+export const TOOL_ORDER: ToolId[] = ['gancho', 'martelo', 'adaga', 'laser', 'scanner', 'rede'];
 /** Ferramentas que todo mundo tem desde o começo (não somem do inventário). */
 const ALWAYS: ToolId[] = ['martelo'];
-export const HOTBAR_SIZE = 10;
+export { HOTBAR_SIZE };
 /** Itens que se usam com um clique quando estão na mão. */
 const USABLE = new Set(['tanque_o2', 'kit_medico', 'sinalizador', 'bolsa_termica']);
 
@@ -92,6 +91,8 @@ export class Tools {
     this.beam.frustumCulled = false;
     this.beam.visible = false;
     scene.add(this.beam);
+    for (const t of ALWAYS) inventory.pinned.add(t);
+    inventory.rank = (id) => { const k = TOOL_ORDER.indexOf(id as ToolId); return k < 0 ? TOOL_ORDER.length : k; };
   }
 
   setResolution(w: number, h: number) {
@@ -102,16 +103,14 @@ export class Tools {
 
   addSource(s: TargetSource) { this.sources.push(s); }
 
-  /** Ferramentas possuídas + recursos (na ordem em que foram obtidos). */
+  /** Barra de itens: os 10 primeiros espaços do inventário, arrumados pelo jogador [Tab]. */
   get slots(): (Slot | null)[] {
+    const lay = this.inventory.layout();
     const out: (Slot | null)[] = [];
-    for (const t of TOOL_ORDER) if (ALWAYS.includes(t) || this.inventory.has(t)) out.push({ kind: 'tool', id: t });
-    for (const [id, n] of Object.entries(this.inventory.items)) {
-      if (out.length >= HOTBAR_SIZE) break;
-      if (ITEMS[id]?.categoria === 'ferramenta' || n < 1) continue;
-      out.push({ kind: 'item', id });
+    for (let i = 0; i < HOTBAR_SIZE; i++) {
+      const id = lay[i];
+      out.push(id ? { kind: (TOOL_ORDER as string[]).includes(id) ? 'tool' : 'item', id } : null);
     }
-    while (out.length < HOTBAR_SIZE) out.push(null);
     return out;
   }
 
@@ -163,7 +162,7 @@ export class Tools {
   update(dt: number) {
     const inp = this.input;
     // seleção: 1-9, 0 e roda do mouse; o mesmo número de novo (ou H) deixa a mão vazia
-    for (let i = 0; i < HOTBAR_SIZE; i++) {
+    for (let i = 0; i < HOTBAR_SIZE && !inp.uiCapture; i++) {
       if (!inp.wasPressed(`Digit${(i + 1) % 10}`)) continue;
       if (this.selected === i) this.toggleEmptyHand();
       else this.selected = i;

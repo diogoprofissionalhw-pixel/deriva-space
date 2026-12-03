@@ -73,6 +73,8 @@ export class Avatar {
   private phase = 0;
   private heldId = '';
   private tag: THREE.Sprite | null = null;
+  /** Tanques de O₂ pendurados no cinto (até 10; aparecem conforme `setBelt`). */
+  private belt: THREE.Object3D[] = [];
 
   constructor(public look: Appearance, showName = false) {
     this.build(showName);
@@ -138,6 +140,21 @@ export class Avatar {
       tank.position.set(x, 1.32, -0.29);
       g.add(tank);
     }
+    // cinto de tanques de O₂: dos lados e atrás, abaixo da mochila
+    const tankMat = std(0x7fdcff, 0.35, 0.3, { emissive: 0x0c4a66 }), capMat = std(0xff8a2a, 0.2, 0.5);
+    const tankGeo = new THREE.CapsuleGeometry(0.046, 0.13, 4, 12), capGeo = new THREE.CylinderGeometry(0.03, 0.03, 0.035, 10);
+    for (let i = 0; i < 10; i++) {
+      const ang = THREE.MathUtils.degToRad(62 + (i * 236) / 9);
+      const t = new THREE.Group();
+      t.position.set(Math.sin(ang) * (f ? 0.235 : 0.245), 0.98, Math.cos(ang) * 0.185);
+      t.add(new THREE.Mesh(tankGeo, tankMat));
+      const cap = new THREE.Mesh(capGeo, capMat);
+      cap.position.y = 0.13;
+      t.add(cap);
+      t.visible = false;
+      g.add(t);
+      this.belt.push(t);
+    }
     // braços (pivô no ombro)
     for (const side of [-1, 1]) {
       const arm = new THREE.Group();
@@ -202,6 +219,9 @@ export class Avatar {
       g.add(this.tag);
     }
   }
+
+  /** Mostra `n` tanques no cinto. */
+  setBelt(n: number) { this.belt.forEach((t, i) => (t.visible = i < n)); }
 
   setHeld(id: string) {
     if (id === this.heldId) return;
