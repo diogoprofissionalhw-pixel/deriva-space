@@ -12,7 +12,7 @@ const KIND_LABEL: Record<DebrisKind, string> = {
 };
 
 /** Fragmentos escaneáveis disponíveis no Campo de Sucata. */
-export const FRAGMENTS_POOL = ['frag_fabav', 'frag_estufa', 'frag_oficina', 'frag_rede', 'frag_traje', 'frag_motor', 'frag_propulsor'];
+export const FRAGMENTS_POOL = ['frag_fusao', 'frag_fabav', 'frag_estufa', 'frag_oficina', 'frag_rede', 'frag_traje', 'frag_motor', 'frag_propulsor'];
 
 export interface DebrisPiece extends Target { kind: DebrisKind; spin: THREE.Vector3 }
 
@@ -72,7 +72,8 @@ export class Debris implements TargetSource {
     const piece: DebrisPiece = {
       id: this.nextId++, object: obj, velocity, radius: kind === 'destroco' ? 1.4 : 0.7, label: KIND_LABEL[kind], hookable: true, hooked: false,
       loot, dead: false, kind, spin: new THREE.Vector3(rand(-0.35, 0.35), rand(-0.35, 0.35), rand(-0.35, 0.35)),
-      fragment: kind === 'destroco' ? pick(wanted.length ? wanted : FRAGMENTS_POOL) : undefined,
+      // a Fornalha de fusão (próximo passo da história) aparece em metade dos destroços até ser concluída
+      fragment: kind === 'destroco' ? (wanted.includes('frag_fusao') && Math.random() < 0.5 ? 'frag_fusao' : pick(wanted.length ? wanted : FRAGMENTS_POOL)) : undefined,
     };
     // destroços grandes não podem ser puxados — precisam ser escaneados no lugar
     if (kind === 'destroco') piece.hookable = false;

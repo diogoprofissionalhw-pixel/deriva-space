@@ -214,6 +214,8 @@ export const Save = {
     g.crafting.queues = { basico: [], avancado: [], fusao: [], expedicao: [], ...(data.crafting.queues as Partial<typeof g.crafting.queues>) };
     g.crafting.unlockedRecipes = new Set(data.crafting.recipes);
     g.crafting.unlockedModules = new Set(data.crafting.modules);
+    // quem já construiu a Estação de Fusão quando ela era livre continua podendo construí-la
+    if (g.platform.count('fusao') > 0) g.crafting.unlockedModules.add('fusao');
     g.crafting.scanProgress = data.crafting.scans;
     g.eco.memory = data.eco.memory;
     g.eco.flags = new Set(data.eco.flags);
