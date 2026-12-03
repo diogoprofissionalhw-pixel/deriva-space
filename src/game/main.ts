@@ -4,12 +4,14 @@ import { loadModels } from './resources/models';
 import { playOpening } from './ui/Opening';
 import { config } from './core/Settings';
 import { showTitle } from './ui/TitleScreen';
+import { PLANETS } from './world/planets';
 
 function boot(app: HTMLElement) {
   const game = new Game(app);
   game.paused = true;
   game.start();
-  (window as unknown as { __game: Game }).__game = game;
+  // atalhos de depuração (testes automáticos)
+  Object.assign(window, { __game: game, __planets: PLANETS });
   showTitle(game);
 }
 

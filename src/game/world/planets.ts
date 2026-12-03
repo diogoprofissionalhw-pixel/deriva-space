@@ -35,6 +35,8 @@ export interface PlanetDef {
   relevo: number;
   /** Recursos que podem ser puxados do chão [item, peso]. */
   recursos: [string, number][];
+  /** Minérios dentro das cavernas [item, peso]. */
+  cavernas: [string, number][];
 }
 
 export const PLANETS: PlanetDef[] = [
@@ -43,21 +45,24 @@ export const PLANETS: PlanetDef[] = [
     pos: new THREE.Vector3(-3400, -940, 4800), raio: 900, cores: ['#8a8d93', '#5d6067', '#b5b8bd'], atmosfera: null, halo: 0xa9b8d4, haloAltura: 55,
     gravidade: 3.2, consumoO2: 1, temperatura: -40, ceu: 0x05060a, neblina: 0x05060a, neblinaDensidade: 0.0006, verEstrelas: true,
     chao: [0x6c6f75, 0x8e9198, 0x4f5258], relevo: 9,
-    recursos: [['ferro', 5], ['niquel', 3], ['sucata', 3], ['cristal', 1]],
+    recursos: [['sucata', 6], ['ferro', 1]],
+    cavernas: [['ferro', 5], ['niquel', 3], ['cristal', 2]],
   },
   {
     id: 'hydra', nome: 'Hydra', tipo: 'Mundo gelado', descricao: 'Planícies de gelo azul sob névoa fria. Água e hidrogênio em abundância.',
     pos: new THREE.Vector3(8400, -1540, 5400), raio: 1500, cores: ['#dff4ff', '#8fc8e8', '#ffffff'], atmosfera: 0x9fd8ff, halo: 0x9fd8ff, haloAltura: 130,
     gravidade: 7.5, consumoO2: 0.6, temperatura: -55, ceu: 0x9cc7e0, neblina: 0xb8d9ec, neblinaDensidade: 0.006, verEstrelas: false,
     chao: [0xdcecf5, 0xa9cfe6, 0xf6fbff], relevo: 14,
-    recursos: [['gelo', 6], ['hidrogenio', 3], ['cristal', 1]],
+    recursos: [['gelo', 6], ['hidrogenio', 3]],
+    cavernas: [['cristal', 3], ['gelo', 2], ['niquel', 2]],
   },
   {
     id: 'vesper', nome: 'Vesper', tipo: 'Selva alienígena', descricao: 'Flora bioluminescente e ar respirável. Frutos, cristais e minério do núcleo.',
     pos: new THREE.Vector3(-9000, -2040, -12800), raio: 2000, cores: ['#5a2a8a', '#1fb8a8', '#ff6ae6'], atmosfera: 0xb07cff, halo: 0xb07cff, haloAltura: 160,
     gravidade: 9.5, consumoO2: 0, temperatura: 24, ceu: 0x2a1240, neblina: 0x3a1a5a, neblinaDensidade: 0.009, verEstrelas: false,
     chao: [0x2a1f3d, 0x3d2a5a, 0x1f4a48], relevo: 11,
-    recursos: [['fruta', 5], ['cristal', 3], ['nucleo', 2], ['agua', 2]],
+    recursos: [['fruta', 5], ['agua', 2], ['cristal', 1]],
+    cavernas: [['cristal', 3], ['nucleo', 3], ['ferro', 1]],
   },
 ];
 

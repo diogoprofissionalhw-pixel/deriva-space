@@ -12,7 +12,7 @@ const KIND_LABEL: Record<DebrisKind, string> = {
 };
 
 /** Fragmentos escaneáveis disponíveis no Campo de Sucata. */
-export const FRAGMENTS_POOL = ['frag_fusao', 'frag_fabav', 'frag_estufa', 'frag_oficina', 'frag_rede', 'frag_traje', 'frag_motor', 'frag_propulsor'];
+export const FRAGMENTS_POOL = ['frag_fabav', 'frag_estufa', 'frag_oficina', 'frag_rede', 'frag_traje', 'frag_motor', 'frag_propulsor'];
 
 export interface DebrisPiece extends Target { kind: DebrisKind; spin: THREE.Vector3 }
 

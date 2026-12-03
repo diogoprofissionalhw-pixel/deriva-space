@@ -117,8 +117,10 @@ export class HUD {
     // alerta central só em perigo real
     const alert = this.q('.alert');
     const outside = !s.pressurized;
-    alert.textContent = outside ? `FORA DA PELÍCULA DE OXIGÊNIO · ${Math.ceil(s.suitO2)} s` : g.events.phase === 'warning' ? `Chuva de meteoros em ${Math.ceil(g.events.timer)} s` : '';
-    alert.className = `alert ${outside ? 'bad' : 'warn'}`;
+    const storm = g.weather.alertText();
+    const o2 = outside ? `FORA DA PELÍCULA DE OXIGÊNIO · ${Math.ceil(s.suitO2)} s` : '';
+    alert.textContent = storm && o2 ? `${storm} · O₂ ${Math.ceil(s.suitO2)} s` : o2 || storm || (g.events.phase === 'warning' ? `Chuva de meteoros em ${Math.ceil(g.events.timer)} s` : '');
+    alert.className = `alert ${outside || (storm && g.weather.phase === 'storm') ? 'bad' : 'warn'}`;
     alert.style.display = alert.textContent ? 'block' : 'none';
 
     // barra de itens

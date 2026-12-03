@@ -10,7 +10,6 @@ export interface FragmentDef {
 }
 
 export const FRAGMENTS: Record<string, FragmentDef> = {
-  frag_fusao: { id: 'frag_fusao', nome: 'Fornalha de fusão', scans: 2, modulos: ['fusao'] },
   frag_fabav: { id: 'frag_fabav', nome: 'Bancada de montagem', scans: 3, modulos: ['fabricador_av'] },
   frag_estufa: { id: 'frag_estufa', nome: 'Módulo hidropônico', scans: 2, modulos: ['estufa'] },
   frag_oficina: { id: 'frag_oficina', nome: 'Braço robótico', scans: 2, modulos: ['oficina'] },

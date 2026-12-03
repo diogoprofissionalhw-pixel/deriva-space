@@ -268,7 +268,7 @@ export function buildItemModel(id: string): THREE.Group {
       for (const r of [0, 1.1]) g.add(M(new THREE.TorusGeometry(0.3, 0.025, 8, 36), steel).rotateX(Math.PI / 2 + r).rotateY(r * 0.5) as THREE.Mesh);
       break;
     }
-    case 'gancho': case 'martelo': case 'laser': case 'scanner': case 'rede':
+    case 'gancho': case 'martelo': case 'espada': case 'laser': case 'scanner': case 'rede':
       return toolDisplayModel(id as ToolKind);
     case 'traje': {
       g.add(M(new THREE.SphereGeometry(0.32, 24, 18), std('helmet', 0xf0f3f6, 0.2, 0.4)));

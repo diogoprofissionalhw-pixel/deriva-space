@@ -5,6 +5,7 @@ import { createTransport, type NetMessage, type Transport } from './Transport';
 import { Avatar, type Appearance } from '../player/Avatar';
 import { bus } from '../core/EventBus';
 import { planetById } from '../world/planets';
+import type { SurfaceGround } from '../world/Surface';
 import type { ModuleId } from '../platform/modules';
 import { destinations } from '../platform/Navigation';
 import type { Target } from '../world/targets';
@@ -16,7 +17,8 @@ import { applyChestOp, decodeChest, emptyChest, encodeChest, type ChestOp } from
 export type Action =
   | { k: 'build'; x: number; y: number; z: number; type: ModuleId }
   | { k: 'decon' | 'repair' | 'collect'; x: number; y: number; z: number }
-  | { k: 'hook' | 'unhook' | 'net'; id: number; src: 'd' | 'm' | 'n' }
+  | { k: 'hook' | 'unhook' | 'net'; id: number; src: 'd' | 'm' | 'n' | 'c' }
+  | { k: 'hit'; id: number; dmg: number }
   | { k: 'mine'; id: number; dt: number }
   | { k: 'scan'; id: number }
   | { k: 'craft'; r: string; n: number }
@@ -119,6 +121,7 @@ export class NetSession {
         break;
       case 'act': if (this.isHost) this.handleAct(m.a as Action, m.from); break;
       case 'ate': g.survival.satiety = Math.min(100, g.survival.satiety + (m.amt as number)); if ((m.amt as number) > 0) bus.emit('toast', { text: 'Você comeu', tone: 'good' }); else bus.emit('toast', { text: 'Nada para comer', tone: 'warn' }); break;
+      case 'hurt': g.hurtPlayer(m.dmg as number, m.cause as string); break;
       case 'eco': g.eco.push('ECO', m.text as string, 0, m.color as string, true); break;
       case 'bye': this.removePeer(m.from); break;
     }
@@ -164,9 +167,17 @@ export class NetSession {
     return g.platform.group.localToWorld((which === 'hand' ? p.hand : p.local).clone());
   }
 
-  private findTarget(src: 'd' | 'm' | 'n', id: number): Target | undefined {
+  /** Posição (olhos, no mundo) de cada convidado. */
+  peerPositions(): [string, THREE.Vector3][] {
+    return [...this.peers.keys()].map((id) => [id, this.peerWorld(id, 'pos')]);
+  }
+
+  /** Um bicho acertou o convidado `id`. */
+  hurtPeer(id: string, dmg: number, cause: string) { this.send({ t: 'hurt', to: id, dmg, cause }); }
+
+  private findTarget(src: 'd' | 'm' | 'n' | 'c', id: number): Target | undefined {
     const g = this.game;
-    const list: Target[] = src === 'd' ? g.debris.pieces : src === 'm' ? g.meteors.list : g.surface.targets();
+    const list: Target[] = src === 'd' ? g.debris.pieces : src === 'm' ? g.meteors.list : src === 'c' ? g.creatures.targets() : g.surface.targets();
     return list.find((t) => t.id === id && !t.dead);
   }
 
@@ -210,6 +221,7 @@ export class NetSession {
         g.meteors.mine(m, Math.min(0.3, a.dt), powered ? 1 : 0.25, this.peerWorld(from, 'pos'), () => {}, (id, n) => g.inventory.add(id, n));
         break;
       }
+      case 'hit': g.creatures.hitById(a.id, Math.min(60, a.dmg), this.peerWorld(from, 'pos'), from); break;
       case 'scan': { const t = this.findTarget('d', a.id); if (t) g.scanner.complete(t); break; }
       case 'craft': g.crafting.enqueue(a.r, a.n); break;
       case 'cancel': g.crafting.cancel(a.s, a.i); break;
@@ -249,11 +261,11 @@ export class NetSession {
     return {
       plat: [...arr(gp.position), +gp.rotation.y.toFixed(4)], vel: arr(g.nav.velocity), yr: g.nav.yawRate,
       nv: [+g.nav.throttle.toFixed(2), +g.nav.steer.toFixed(2)], ap: g.nav.autopilot?.id ?? null, cr: g.nav.cruise,
-      landed: g.surface.planet?.id ?? null, seed: g.surface.seed, ds: g.descent.netState(),
+      landed: g.surface.planet?.id ?? null, seed: g.surface.seed, gr: g.surface.groundState(), ds: g.descent.netState(),
       surv: [s.energy, s.energyCap, s.oxygen, s.oxygenCap, s.food, s.foodCap, s.powerRatio, s.energyIn, s.energyOut, s.capsuleHealth].map((v) => +v.toFixed(2)),
       inv: g.inventory.items, q: g.crafting.queues,
       unl: { r: [...g.crafting.unlockedRecipes], m: [...g.crafting.unlockedModules], s: g.crafting.scanProgress },
-      deb: g.descent.inAtmosphere ? [] : g.debris.snapshot(), met: g.descent.inAtmosphere ? [] : g.meteors.snapshot(), nodes: g.surface.active ? g.surface.snapshot() : [],
+      deb: g.descent.inAtmosphere ? [] : g.debris.snapshot(), met: g.descent.inAtmosphere ? [] : g.meteors.snapshot(), nodes: g.surface.active ? g.surface.snapshot() : [], mob: g.surface.active ? g.creatures.snapshot() : [], we: g.weather.netState(),
       ev: [g.events.phase, +g.events.timer.toFixed(1)], eco: [g.eco.memory, g.eco.objectiveIndex],
     };
   }
@@ -289,7 +301,7 @@ export class NetSession {
     // pouso/decolagem
     const landed = w.landed as string | null;
     g.descent.mirror((w.ds as DescentNet | undefined) ?? null, first);
-    if (landed && !g.surface.active) { const p = planetById(landed); if (p && !g.descent.guestTouchdown()) g.land(p, first, w.seed as number); }
+    if (landed && !g.surface.active) { const p = planetById(landed); if (p && !g.descent.guestTouchdown()) g.land(p, first, w.seed as number, w.gr as SurfaceGround | null); }
     if (!landed && g.surface.active) g.takeoff();
     // plataforma
     const s = g.survival;
@@ -312,7 +324,7 @@ export class NetSession {
     if (!g.descent.inAtmosphere) {
       g.debris.mirror(w.deb as Parameters<typeof g.debris.mirror>[0]);
       g.meteors.mirror(w.met as Parameters<typeof g.meteors.mirror>[0]);
-    } else g.surface.mirror(w.nodes as number[][]);
+    } else { g.surface.mirror(w.nodes as number[][]); g.creatures.mirror((w.mob as number[][]) ?? []); g.weather.mirror(w.we as number[] | undefined); }
     const ev = w.ev as [typeof g.events.phase, number];
     g.events.phase = ev[0];
     g.events.timer = ev[1];

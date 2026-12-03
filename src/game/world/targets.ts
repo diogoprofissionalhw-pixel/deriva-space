@@ -23,6 +23,8 @@ export interface Target {
   dead: boolean;
   /** Identificador estável (sincronização em rede). */
   id?: number;
+  /** Bicho de planeta (a espada acerta; o scanner mostra a vida). */
+  creature?: boolean;
   /** Ponto para onde puxar (ex.: mão de outro jogador). */
   pullTo?: THREE.Vector3;
 }

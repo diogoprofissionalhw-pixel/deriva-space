@@ -3,7 +3,7 @@ import { RoundedBoxGeometry } from 'three/examples/jsm/geometries/RoundedBoxGeom
 import { buildItemModel } from '../resources/itemModels';
 import { buildTool, TOOL_KINDS, type ToolModel } from '../resources/toolModels';
 
-export type HeldId = 'gancho' | 'martelo' | 'laser' | 'scanner' | 'rede' | string;
+export type HeldId = 'gancho' | 'martelo' | 'espada' | 'laser' | 'scanner' | 'rede' | string;
 
 const std = (color: number, metal = 0.4, rough = 0.5, extra: Partial<THREE.MeshStandardMaterialParameters> = {}) =>
   new THREE.MeshStandardMaterial({ color, metalness: metal, roughness: rough, ...extra });
@@ -27,7 +27,7 @@ export class ViewModel {
   private switchT = 1;
   private pending: HeldId | null = null;
   private action = 0;
-  private actionKind: 'throw' | 'swing' | 'fire' | 'none' = 'none';
+  private actionKind: 'throw' | 'swing' | 'slash' | 'fire' | 'none' = 'none';
   private sway = new THREE.Vector2();
   private bob = 0;
   /** Cabeça do gancho visível na mão? (some enquanto voa) */
@@ -73,7 +73,7 @@ export class ViewModel {
     // ferramentas (modelos em resources/toolModels): cabo no punho, frente para -z.
     // Pose de cada uma na mão: as de pistola giram para mirar no centro da tela.
     const poses: Record<string, [number, number, number, number]> = {
-      gancho: [0.1, 0.42, -0.08, 0.95], martelo: [0, 0, 0, 1], laser: [0.1, 0.42, -0.08, 0.95],
+      gancho: [0.1, 0.42, -0.08, 0.95], martelo: [0, 0, 0, 1], espada: [0.08, 0.1, 0, 0.88], laser: [0.1, 0.42, -0.08, 0.95],
       scanner: [0, 0.25, 0, 1], rede: [0.1, 0.42, -0.08, 0.95],
     };
     for (const id of TOOL_KINDS) {
@@ -121,7 +121,7 @@ export class ViewModel {
     this.switchT = 0;
   }
 
-  trigger(kind: 'throw' | 'swing' | 'fire') {
+  trigger(kind: 'throw' | 'swing' | 'slash' | 'fire') {
     this.actionKind = kind;
     this.action = 1;
   }
@@ -163,15 +163,27 @@ export class ViewModel {
     this.sway.y += (opts.lookDY * 0.0006 - this.sway.y) * Math.min(1, dt * 8);
 
     // animação de ação
-    this.action = Math.max(0, this.action - dt * (this.actionKind === 'fire' ? 8 : 3.2));
+    this.action = Math.max(0, this.action - dt * (this.actionKind === 'fire' ? 8 : this.actionKind === 'slash' ? 2.4 : 3.2));
     const a = this.action;
-    let ax = 0, az = 0, rx = 0;
+    let ax = 0, ay = 0, az = 0, rx = 0, rz = 0;
     if (this.actionKind === 'throw') { const k = a > 0.6 ? (1 - a) / 0.4 : a / 0.6; az = -0.18 * k; rx = -0.5 * k; }
     if (this.actionKind === 'swing') { const k = Math.sin(a * Math.PI); rx = -0.9 * k; az = -0.06 * k; }
+    if (this.actionKind === 'slash' && a > 0) {
+      // golpe na diagonal: puxa para trás e para a direita, corta para baixo e para a esquerda, volta
+      const p = 1 - a;
+      const sm = (t: number) => { t = Math.min(1, Math.max(0, t)); return t * t * (3 - 2 * t); };
+      const w = sm(p / 0.18), st = sm((p - 0.18) / 0.32), back = sm((p - 0.55) / 0.45);
+      const k = 1 - back;
+      rx = (0.4 * w - 1.7 * st) * k;
+      rz = (-0.45 * w + 1.35 * st) * k;
+      ax = (0.05 * w - 0.26 * st) * k;
+      ay = (0.04 * w - 0.08 * st) * k;
+      az = -0.08 * st * k;
+    }
     if (this.firing) { ax = (Math.random() - 0.5) * 0.004; az = 0.01 + (Math.random() - 0.5) * 0.004; }
 
-    this.root.position.set(bx + this.sway.x + ax, by - lower + this.sway.y, az);
-    this.arm.rotation.set(this.armRest.x + rx, this.armRest.y, this.armRest.z - rx * 0.15);
+    this.root.position.set(bx + this.sway.x + ax, by - lower + this.sway.y + ay, az);
+    this.arm.rotation.set(this.armRest.x + rx, this.armRest.y, this.armRest.z - rx * 0.15 + rz);
     this.tools[this.current]?.update({ time: opts.time, dt, firing: this.firing, hookOut: !this.hookInHand });
   }
 

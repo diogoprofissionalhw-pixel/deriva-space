@@ -127,6 +127,13 @@ function flatIcon(id: string): string {
       g.fillStyle = '#ff8c1a'; g.fillRect(-5, -6, 10, 40);
       g.fillStyle = '#c9d2dc'; g.beginPath(); g.roundRect(-22, -26, 44, 18, 4); g.fill();
       break;
+    case 'espada':
+      g.rotate(0.75);
+      g.fillStyle = '#20252c'; g.fillRect(-4, 14, 8, 20);
+      g.fillStyle = '#ff8c1a'; g.fillRect(-14, 10, 28, 6);
+      g.fillStyle = '#dbe5ef'; g.beginPath(); g.moveTo(-6, 10); g.lineTo(-6, -24); g.lineTo(0, -34); g.lineTo(6, -24); g.lineTo(6, 10); g.fill();
+      glow('#5eead4', 10); g.fillStyle = '#5eead4'; g.fillRect(-1.5, -22, 3, 28); noGlow();
+      break;
     case 'laser':
       g.fillStyle = '#3a414a'; g.beginPath(); g.roundRect(-30, -12, 46, 20, 6); g.fill();
       g.fillRect(-24, 4, 12, 22);

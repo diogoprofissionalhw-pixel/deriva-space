@@ -4,6 +4,7 @@ import type { ModuleId } from '../platform/modules';
 import type { StationId } from '../crafting/recipes';
 import type { Job } from '../crafting/Crafting';
 import { planetById } from '../world/planets';
+import type { SurfaceGround } from '../world/Surface';
 import { cleanChest, usedSlots, type ChestSlot } from '../platform/Chest';
 
 /** Dados de cada jogo: `deriva.save.v2:<id>`. Antes havia um único jogo em `deriva.save.v2`. */
@@ -43,7 +44,7 @@ interface SaveData {
   events: { phase: string; timer: number; showers: number };
   attraction: number;
   /** `space`: onde a plataforma volta ao decolar (pousada depois de descer). */
-  platform?: { pos: number[]; rotY: number; visited: string[]; landed?: string | null; space?: number[] | null };
+  platform?: { pos: number[]; rotY: number; visited: string[]; landed?: string | null; space?: number[] | null; ground?: SurfaceGround | null };
   /** Fios de energia [ax, ay, az, bx, by, bz]. Saves antigos não têm. */
   wires?: number[][];
   cruise?: number;
@@ -142,6 +143,7 @@ export const Save = {
       platform: {
         pos: platPos.toArray(), rotY: g.platform.group.rotation.y, visited: [...g.nav.visited],
         landed: rewind ? null : g.surface.planet?.id ?? null, space: g.surface.active ? g.descent.spacePos?.toArray() ?? null : null,
+        ground: rewind ? null : g.surface.groundState(),
       },
       wires: g.platform.wires.serialize(),
       cruise: g.nav.cruise,
@@ -176,12 +178,14 @@ export const Save = {
     if (data?.version !== 2) return false;
     g.time = data.time;
     let landed: ReturnType<typeof planetById> | null = null;
+    let ground: SurfaceGround | null = null;
     if (data.platform) {
       g.platform.group.position.fromArray(data.platform.pos);
       g.platform.group.rotation.y = data.platform.rotY;
       g.platform.group.updateMatrixWorld(true);
       g.nav.visited = new Set(data.platform.visited);
       landed = data.platform.landed ? planetById(data.platform.landed) ?? null : null;
+      ground = data.platform.ground ?? null;
       if (data.platform.space) g.descent.spacePos = new THREE.Vector3().fromArray(data.platform.space);
     }
     for (const c of [...g.platform.cells.values()]) g.platform.remove(c);
@@ -196,7 +200,7 @@ export const Save = {
     if (data.wires) g.platform.wires.apply(data.wires);
     else g.platform.wires.autoWire();
     // pousado: o chão é montado depois das peças (a área plana cobre a plataforma inteira)
-    if (landed) g.land(landed, true);
+    if (landed) g.land(landed, true, undefined, ground);
     g.nav.cruise = data.cruise ?? 0;
     g.player.position.fromArray(data.player.pos);
     g.player.velocity.set(0, 0, 0);

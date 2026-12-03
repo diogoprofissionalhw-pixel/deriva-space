@@ -36,7 +36,9 @@ import { EventSystem } from '../events/EventSystem';
 import { Navigation } from '../platform/Navigation';
 import { buildLandmarks } from '../world/regions';
 import type { Target } from '../world/targets';
-import { Surface } from '../world/Surface';
+import { Surface, type SurfaceGround } from '../world/Surface';
+import { Creatures } from '../world/Creatures';
+import { Weather } from '../world/Weather';
 import type { PlanetDef } from '../world/planets';
 import { buildPlanetGlobes, buildSkyPlanets } from '../world/Globe';
 import { Descent, aboveAtmosphere, spaceAltitude, ENTRY_ALT } from '../world/Descent';
@@ -82,6 +84,10 @@ export class Game {
   readonly events: EventSystem;
   readonly nav: Navigation;
   readonly surface: Surface;
+  /** Bichos das cavernas do planeta onde a plataforma pousou. */
+  readonly creatures: Creatures;
+  /** Tempestades na superfície. */
+  readonly weather: Weather;
   readonly descent: Descent;
   readonly scanner: ScannerTool;
   /** Sessão do modo dupla (null = jogo solo). */
@@ -115,6 +121,9 @@ export class Game {
   private pauseHint = document.createElement('div');
   private raycaster = new THREE.Raycaster();
   private clock = new THREE.Clock();
+  /** Lanterna do capacete: acende sozinha no escuro das cavernas. */
+  private lamp = new THREE.PointLight(0xfff4e8, 0, 34, 1);
+  private lampK = 0;
 
   constructor(container: HTMLElement) {
     this.renderer = new THREE.WebGLRenderer({ antialias: true });
@@ -125,6 +134,8 @@ export class Game {
     this.input = new Input(this.renderer.domElement);
     this.space = new Space(this.scene);
     this.scene.add(this.camera);
+    this.lamp.position.set(0.3, 0.2, -0.1);
+    this.camera.add(this.lamp);
     this.landmarks = buildLandmarks(this.scene);
     this.globes = buildPlanetGlobes(this.scene);
     this.skyPlanets = buildSkyPlanets(this.scene);
@@ -151,6 +162,7 @@ export class Game {
     // equipamento inicial (como no Raft): corda com gancho e martelo
     this.inventory.add('gancho', 1, true);
     this.inventory.add('martelo', 1, true);
+    this.inventory.add('espada', 1, true);
 
     this.debris = new Debris(this.scene, () => this.platform.group.position);
     this.effects = new Effects(this.scene);
@@ -171,6 +183,10 @@ export class Game {
     this.surface = new Surface(this);
     this.descent = new Descent(this);
     this.tools.addSource(this.surface);
+    this.creatures = new Creatures(this);
+    this.weather = new Weather(this);
+    this.tools.addSource(this.creatures);
+    this.tools.handlers.espada = (t) => this.swingSword(t);
     this.starMap = new StarMap(this);
     this.survival.planet = () => this.surface.planet;
     this.fade.className = 'fade';
@@ -285,11 +301,11 @@ export class Game {
   }
 
   /** Pouso imediato, sem descida (carregar um jogo pousado ou entrar numa sala já pousada). */
-  land(planet: PlanetDef, _instant = true, seed?: number) {
+  land(planet: PlanetDef, _instant = true, seed?: number, ground?: SurfaceGround | null) {
     if (!planet || this.surface.active) return;
     this.enterAtmosphere();
     this.nav.velocity.set(0, 0, 0);
-    this.surface.land(planet, seed);
+    this.surface.land(planet, ground?.seed ?? seed, ground);
     this.descent.landedNow(planet);
   }
 
@@ -326,10 +342,24 @@ export class Game {
     }, 1300);
   }
 
-  hurtPlayer(dmg: number) {
+  hurtPlayer(dmg: number, cause = 'Explosão', shake = true) {
+    if (this.survival.health <= 0) return;
     this.survival.health -= dmg;
-    this.effects.shake = Math.max(this.effects.shake, 0.8);
-    if (this.survival.health <= 0) bus.emit('playerDied', { cause: 'Explosão' });
+    if (shake) this.effects.shake = Math.max(this.effects.shake, 0.8);
+    if (this.survival.health <= 0) bus.emit('playerDied', { cause });
+  }
+
+  /** Golpe de espada: acerta o bicho na mira, se estiver ao alcance. */
+  private swingSword(target: Target | null) {
+    const t = this.creatures.has(target) ? target : null;
+    if (!t || t.object.position.distanceTo(this.player.position) - t.radius > 4.2) return;
+    const dmg = 34;
+    if (this.net?.isGuest) {
+      this.net.act({ k: 'hit', id: t.id!, dmg });
+      this.effects.burst(t.object.position.clone().add(new THREE.Vector3(0, 0.8, 0)), t.spec.blood, 16, 4, 0.5, 0.28);
+      t.flash = 1;
+    } else this.creatures.damage(t, dmg, this.player.position);
+    this.effects.shake = Math.max(this.effects.shake, 0.25);
   }
 
   private useLaser(target: Target | null, holding: boolean, dt: number) {
@@ -338,12 +368,14 @@ export class Game {
       this.tools.drawBeam(target ? target.object.position : this.player.position.clone().addScaledVector(this.player.forward, 30), 0xff5078, 0.1);
       this.mineAcc += dt;
       if (target?.mineable && target.id !== undefined && this.mineAcc > 0.1) { this.net.act({ k: 'mine', id: target.id, dt: this.mineAcc }); this.mineAcc = 0; }
+      if (this.creatures.has(target) && this.mineAcc > 0.1) { this.net.act({ k: 'hit', id: target.id!, dmg: 30 * this.mineAcc }); this.mineAcc = 0; }
       return;
     }
     const powered = this.survival.energy > 1 || this.survival.powerRatio > 0.5;
     this.survival.extraDemand += 2.5;
     const end = target ? target.object.position : this.player.position.clone().addScaledVector(this.player.forward, 30);
     this.tools.drawBeam(end, 0xff5078, powered ? 0.1 : 0.6);
+    if (this.creatures.has(target)) { this.creatures.damage(target, (powered ? 30 : 12) * dt, this.player.position); return; }
     if (!target?.mineable) return;
     this.meteors.mine(target as Meteor, dt, powered ? 1 : 0.25, this.player.position, (d) => this.hurtPlayer(d), (id, n) => this.inventory.add(id, n));
   }
@@ -351,6 +383,7 @@ export class Game {
   /** Rede de captura: prende qualquer meteoro ou sucata e o traz com segurança. */
   private fireNet(target: Target | null) {
     if (!target) return;
+    if (target.creature) { this.hud.toast(`${target.label.split(' · ')[0]}: a rede não segura bichos`, 'warn'); return; }
     if (this.net?.isGuest && target.id !== undefined) {
       if (!target.fragment) this.net.act({ k: 'net', id: target.id, src: this.srcOf(target) });
       this.effects.burst(target.object.position, 0xa78bfa, 40, 3, 0.8, 0.5);
@@ -363,8 +396,8 @@ export class Game {
     this.tools.drawBeam(target.object.position, 0xa78bfa);
   }
 
-  private srcOf(t: Target): 'd' | 'm' | 'n' {
-    return this.debris.pieces.includes(t as never) ? 'd' : this.meteors.list.includes(t as never) ? 'm' : 'n';
+  private srcOf(t: Target): 'd' | 'm' | 'n' | 'c' {
+    return this.debris.pieces.includes(t as never) ? 'd' : this.meteors.list.includes(t as never) ? 'm' : this.creatures.has(t) ? 'c' : 'n';
   }
 
   /** Aplica o personagem escolhido (cor da manga, nome nas falas e telas). */
@@ -412,6 +445,7 @@ export class Game {
     let k = this.events.phase === 'shower' ? 0.75 : this.events.phase === 'warning' ? 0.3 : 0;
     if (!s.pressurized) k = Math.max(k, s.suitO2 < 15 ? 1 : 0.35);
     if (s.health < 35) k = Math.max(k, 0.9);
+    if (this.surface.active) k = Math.max(k, this.creatures.threat, this.weather.k * this.weather.exposure * 0.6);
     return k;
   }
 
@@ -515,6 +549,7 @@ export class Game {
     this.film.update(this.time, this.survival.oxygen);
     if (this.descent.inAtmosphere) {
       this.surface.update(dt, this.tools.hand, (loot) => { for (const [id, n] of Object.entries(loot)) this.inventory.add(id, n); });
+      if (this.surface.active) this.creatures.update(dt);
     } else {
       this.nets.update();
       this.debris.update(dt, this.tools.hand, (p) => {
@@ -527,11 +562,21 @@ export class Game {
       this.meteors.update(dt, this.tools.hand, this.player.position, (d) => this.hurtPlayer(d), (m) => this.onMeteorCollected(m));
       this.events.update(dt);
     }
+    this.weather.update(dt);
     this.effects.update(dt);
+    this.updateLamp(dt);
     this.eco.update(dt);
     this.platform.animate(this.time);
     this.landmarks.update(this.time);
     this.net?.update(dt);
+  }
+
+  /** Lanterna do capacete: acende conforme o escuro onde a câmera está. */
+  private updateLamp(dt: number) {
+    const c = this.camera.position;
+    const dark = this.surface.active ? 1 - this.surface.lightAt(c.x, c.y, c.z) : 0;
+    this.lampK += (dark - this.lampK) * Math.min(1, dt * 2.5);
+    this.lamp.intensity = this.lampK * 10;
   }
 
   /** Passo do convidado: só o próprio jogador é simulado; o mundo vem da rede. */
@@ -545,8 +590,10 @@ export class Game {
     this.build.update();
     this.survival.update(dt);
     this.film.update(this.time, this.survival.oxygen);
-    if (this.surface.active) this.surface.update(dt, this.tools.hand, () => {});
+    if (this.surface.active) { this.surface.update(dt, this.tools.hand, () => {}); this.creatures.guestUpdate(dt); }
+    this.weather.guestUpdate(dt);
     this.effects.update(dt);
+    this.updateLamp(dt);
     this.eco.update(dt);
     this.platform.animate(this.time);
     this.landmarks.update(this.time);

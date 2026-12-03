@@ -11,16 +11,19 @@ import { bus } from '../core/EventBus';
 import { ViewModel } from './ViewModel';
 import { makeHookHead } from '../resources/toolModels';
 
-export type ToolId = 'gancho' | 'martelo' | 'laser' | 'scanner' | 'rede';
+export type ToolId = 'gancho' | 'martelo' | 'espada' | 'laser' | 'scanner' | 'rede';
 
 export const TOOL_INFO: Record<ToolId, { nome: string; alcance: number }> = {
   gancho: { nome: 'Lançador de gancho', alcance: 42 },
   martelo: { nome: 'Martelo de construção', alcance: 9 },
+  espada: { nome: 'Espada de liga', alcance: 3.6 },
   laser: { nome: 'Laser de corte', alcance: 30 },
   scanner: { nome: 'Scanner', alcance: 25 },
   rede: { nome: 'Rede de captura', alcance: 45 },
 };
-const TOOL_ORDER: ToolId[] = ['gancho', 'martelo', 'laser', 'scanner', 'rede'];
+const TOOL_ORDER: ToolId[] = ['gancho', 'martelo', 'espada', 'laser', 'scanner', 'rede'];
+/** Ferramentas que todo mundo tem desde o começo (não somem do inventário). */
+const ALWAYS: ToolId[] = ['martelo', 'espada'];
 export const HOTBAR_SIZE = 10;
 
 export interface Slot { kind: 'tool' | 'item'; id: string }
@@ -29,6 +32,7 @@ export interface ToolHandlers {
   laser?: (target: Target | null, holding: boolean, dt: number) => void;
   scanner?: (target: Target | null, holding: boolean, dt: number) => void;
   rede?: (target: Target | null) => void;
+  espada?: (target: Target | null) => void;
 }
 
 type HookState = 'idle' | 'flying' | 'latched' | 'returning';
@@ -60,6 +64,8 @@ export class Tools {
   private beamGeo = new LineGeometry();
   private beamMat: LineMaterial;
   private lastHeld = '';
+  /** Tempo até o próximo golpe de espada. */
+  private swordCd = 0;
   private lastAimed: Target | null = null;
   private outlineMat = new THREE.MeshBasicMaterial({ color: 0xffffff, side: THREE.BackSide, transparent: true, opacity: 0.9, depthWrite: false });
 
@@ -91,7 +97,7 @@ export class Tools {
   /** Ferramentas possuídas + recursos (na ordem em que foram obtidos). */
   get slots(): (Slot | null)[] {
     const out: (Slot | null)[] = [];
-    for (const t of TOOL_ORDER) if (t === 'martelo' || this.inventory.has(t)) out.push({ kind: 'tool', id: t });
+    for (const t of TOOL_ORDER) if (ALWAYS.includes(t) || this.inventory.has(t)) out.push({ kind: 'tool', id: t });
     for (const [id, n] of Object.entries(this.inventory.items)) {
       if (out.length >= HOTBAR_SIZE) break;
       if (ITEMS[id]?.categoria === 'ferramenta' || n < 1) continue;
@@ -116,7 +122,7 @@ export class Tools {
     return s?.kind === 'tool' ? (s.id as ToolId) : null;
   }
 
-  owned(t: ToolId) { return t === 'martelo' || this.inventory.has(t); }
+  owned(t: ToolId) { return ALWAYS.includes(t) || this.inventory.has(t); }
 
   selectTool(t: ToolId) {
     const i = this.slots.findIndex((s) => s?.kind === 'tool' && s.id === t);
@@ -169,7 +175,7 @@ export class Tools {
     const cur = this.current;
     const info = cur ? TOOL_INFO[cur] : null;
     this.aimed = !info || inp.uiCapture || cur === 'martelo' ? null
-      : this.findTarget(info.alcance, (t) => (cur === 'gancho' ? t.hookable && !t.hooked : cur === 'rede' ? !t.hooked : true));
+      : this.findTarget(info.alcance + (cur === 'espada' ? 1.5 : 0), (t) => (cur === 'gancho' ? t.hookable && !t.hooked : cur === 'rede' ? !t.hooked : cur === 'espada' ? !!t.creature : true));
     if (this.aimed !== this.lastAimed) {
       if (this.lastAimed) this.setOutline(this.lastAimed, false);
       if (this.aimed) this.setOutline(this.aimed, true);
@@ -177,6 +183,7 @@ export class Tools {
     }
     this.beam.visible = false;
     this.viewModel.firing = false;
+    this.swordCd = Math.max(0, this.swordCd - dt);
 
     if (!inp.uiCapture) {
       switch (cur) {
@@ -192,6 +199,14 @@ export class Tools {
           break;
         case 'rede':
           if (inp.mouseClicked(0)) { this.viewModel.trigger('throw'); this.handlers.rede?.(this.aimed); }
+          break;
+        case 'espada':
+          // segurar o clique continua golpeando
+          if ((inp.mouseClicked(0) || inp.mouseHeld(0)) && this.swordCd <= 0) {
+            this.swordCd = 0.5;
+            this.viewModel.trigger('slash');
+            this.handlers.espada?.(this.aimed);
+          }
           break;
       }
     }
