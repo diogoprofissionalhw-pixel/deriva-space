@@ -37,8 +37,9 @@ import { Navigation } from '../platform/Navigation';
 import { buildLandmarks } from '../world/regions';
 import type { Target } from '../world/targets';
 import { Surface } from '../world/Surface';
-import { buildPlanetGlobes, buildSkyPlanets, type PlanetDef } from '../world/planets';
-import { Descent, aboveAtmosphere } from '../world/Descent';
+import type { PlanetDef } from '../world/planets';
+import { buildPlanetGlobes, buildSkyPlanets } from '../world/Globe';
+import { Descent, aboveAtmosphere, spaceAltitude, ENTRY_ALT } from '../world/Descent';
 import { StarMap } from '../ui/StarMap';
 import type { Collider } from '../player/Player';
 import type { NetSession } from '../net/NetSession';
@@ -300,7 +301,9 @@ export class Game {
       const pl = this.player;
       const aboard = this.platform.distanceTo(pl.feet) < 6;
       if (!this.net?.isGuest) {
-        this.nav.moveTo(this.descent.spacePos ?? aboveAtmosphere(planet, this.platform.group.position), 0);
+        // ponto de volta guardado na descida (se ainda estiver fora do planeta) ou um novo
+        const sp = this.descent.spacePos;
+        this.nav.moveTo(sp && spaceAltitude(sp, planet) > ENTRY_ALT + 80 ? sp : aboveAtmosphere(planet, this.platform.group.position), 0);
         this.nav.velocity.set(0, 0, 0);
       }
       this.surface.takeoff();
@@ -573,8 +576,8 @@ export class Game {
         this.camera.position.add(new THREE.Vector3((Math.random() - 0.5) * s, (Math.random() - 0.5) * s, (Math.random() - 0.5) * s));
       }
       followCamera(this.space, this.camera);
-      this.globes.update(this.camera.position, this.time);
-      this.skyPlanets.update(this.camera.position, this.time);
+      this.globes.update(this.camera.position);
+      this.skyPlanets.update(this.camera.position);
       const s = this.survival;
       const cls = s.health < 35 || (!s.pressurized && s.suitO2 < 10) ? 'hurt' : s.temperature < 8 ? 'cold' : '';
       this.vignette.className = `vignette ${cls}`;

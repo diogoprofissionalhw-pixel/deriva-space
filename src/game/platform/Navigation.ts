@@ -5,6 +5,9 @@ import { regionAt, DEEP_SPACE, REGIONS, type Region } from '../world/regions';
 import { PLANETS, type PlanetDef } from '../world/planets';
 import { ENTRY_ALT, spaceAltitude } from '../world/Descent';
 
+/** Abaixo desta altitude (m) a gravidade do planeta puxa a plataforma. */
+export const PULL_ALT = 350;
+
 export interface Destination { id: string; nome: string; kind: 'planeta' | 'regiao'; pos: THREE.Vector3; chegada: number }
 
 /** Todos os destinos do mapa estelar. */
@@ -209,18 +212,26 @@ export class Navigation {
       if (c.type === 'leme') c.mesh.userData.steer = this.steer;
     }
 
-    if (this.velocity.lengthSq() < 1e-6 && Math.abs(this.yawRate) < 1e-5) { if (!inAir) this.checkRegion(); return; }
+    // perto do chão de um planeta a gravidade puxa a plataforma, até a descida começar
+    const pull = this.gravityPull();
+    if (this.velocity.lengthSq() < 1e-6 && Math.abs(this.yawRate) < 1e-5 && !pull) { if (!inAir) this.checkRegion(); return; }
 
     const next = group.position.clone().addScaledVector(this.velocity, dt);
-    // não atravessar planetas (no espaço); a descida começa antes, a 100 m
+    if (pull && this.nearPlanet) next.addScaledVector(this.nearPlanet.pos.clone().sub(group.position).normalize(), pull * dt);
+    // não atravessar planetas (no espaço); a descida começa antes, a 100 m do chão
     if (!inAir) for (const p of PLANETS) {
-      const d = next.clone().sub(p.pos);
-      const min = p.raio + 40;
-      if (d.length() < min) { next.copy(p.pos).addScaledVector(d.normalize(), min); this.velocity.multiplyScalar(0.5); }
+      const alt = spaceAltitude(next, p);
+      if (alt < 40) { next.add(next.clone().sub(p.pos).normalize().multiplyScalar(40 - alt)); this.velocity.multiplyScalar(0.5); }
     }
     this.moveTo(next, this.yawRate * dt);
     g.meteors.platformVelocity.copy(this.velocity);
     if (!inAir) this.checkRegion();
+  }
+
+  /** Velocidade (m/s) com que o planeta puxa a plataforma: de 6 m/s a `PULL_ALT` m até 24 m/s aos 100 m. */
+  gravityPull() {
+    if (!this.nearPlanet || this.planetAlt > PULL_ALT || this.landed || this.game.descent.busy) return 0;
+    return 6 + 18 * THREE.MathUtils.clamp(1 - (this.planetAlt - ENTRY_ALT) / (PULL_ALT - ENTRY_ALT), 0, 1);
   }
 
   /** Planeta mais próximo a até 4 km da superfície (para o HUD e o início da descida). */

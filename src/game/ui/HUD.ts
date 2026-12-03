@@ -4,8 +4,8 @@ import { ITEMS, itemName } from '../resources/items';
 import { itemIcon } from './icons';
 import { TOOL_INFO, type ToolId } from '../player/Tools';
 import { REGIONS } from '../world/regions';
-import { PLANETS } from '../world/planets';
-import { ENTRY_ALT } from '../world/Descent';
+import { PLANETS, type PlanetDef } from '../world/planets';
+import { ENTRY_ALT, spaceAltitude } from '../world/Descent';
 
 /**
  * HUD enxuto (estilo Raft): mira, 3 barras vitais, barra de itens com
@@ -151,13 +151,13 @@ export class HUD {
     // bússola (pilotando ou em movimento)
     const nav = g.nav;
     const comp = this.q('.compass');
-    if (nav.piloting || nav.speed > 0.3 || nav.autopilot || nav.cruise > 0 || g.descent.busy) {
+    if (nav.piloting || nav.speed > 0.3 || nav.autopilot || nav.cruise > 0 || g.descent.busy || nav.gravityPull() > 0) {
       const pos = g.platform.group.position;
       const heading = g.player.yaw;
       const used: number[] = [];
       const targets = [
-        ...PLANETS.map((p) => ({ id: p.id, nome: `● ${p.nome}`, center: p.pos, planet: true })),
-        ...REGIONS.filter((r) => r.id !== nav.region.id || nav.region.radius === 0).map((r) => ({ id: r.id, nome: r.nome, center: r.center, planet: false })),
+        ...PLANETS.map((p) => ({ id: p.id, nome: `● ${p.nome}`, center: p.pos, planet: p as PlanetDef | null })),
+        ...REGIONS.filter((r) => r.id !== nav.region.id || nav.region.radius === 0).map((r) => ({ id: r.id, nome: r.nome, center: r.center, planet: null as PlanetDef | null })),
       ];
       const marks = g.descent.inAtmosphere ? '' : targets.map((r) => {
         const dx = r.center.x - pos.x, dz = r.center.z - pos.z;
@@ -169,12 +169,15 @@ export class HUD {
         // marcos muito próximos descem uma linha para não se sobrepor
         const row = used.filter((u) => Math.abs(u - left) < 14).length;
         used.push(left);
-        const km = Math.hypot(dx, dz);
+        // planeta: distância até o chão dele (a mesma do altímetro), não até o centro
+        const km = r.planet ? Math.max(0, spaceAltitude(pos, r.planet)) : Math.hypot(dx, dz);
         return `<div class="mark ${signal ? 'signal' : ''} ${r.planet ? 'planet' : ''} ${nav.autopilot?.id === r.id ? 'route' : ''}" style="left:${left}%;top:${2 + row * 26}px"><b>${signal ? '◆ Sinal: Arca Lumen' : r.nome}</b>${km > 2000 ? (km / 1000).toFixed(1) + ' km' : Math.round(km) + ' m'}</div>`;
       }).join('');
       const auto = nav.cruise > 0 ? `<b class="auto">Automático ${Math.round(nav.cruise * 100)}%</b> · ` : '';
       const d = g.descent;
-      const near = nav.nearPlanet ? `<b class="land">${nav.nearPlanet.nome}: descida automática em ${Math.max(0, Math.round(nav.planetAlt - ENTRY_ALT))} m · siga em frente</b> · ` : '';
+      const near = !nav.nearPlanet ? '' : nav.gravityPull() > 0
+        ? `<b class="land">${nav.nearPlanet.nome} está puxando a plataforma · descida automática em ${Math.max(0, Math.round(nav.planetAlt - ENTRY_ALT))} m</b> · `
+        : `<b class="land">${nav.nearPlanet.nome}: descida automática em ${Math.max(0, Math.round(nav.planetAlt - ENTRY_ALT))} m · siga em frente</b> · `;
       const action = d.phase === 'landing' ? `<b class="land">Pouso automático em ${d.planet?.nome ?? ''}</b> · `
         : d.busy ? `<b class="land">Descida automática em ${d.planet?.nome ?? ''}</b> · `
         : !nav.piloting ? (nav.autopilot ? `${near}Piloto automático → ${nav.autopilot.nome} · ` : near + auto)
@@ -198,13 +201,12 @@ export class HUD {
     if (alt === null) { el.style.display = 'none'; return; }
     el.style.display = 'block';
     const k = (v: number) => `${Math.min(100, (v / 600) * 100)}%`;
-    // dentro da nuvem o número não aparece (do globo para o chão a referência muda)
-    (el.querySelector('b') as HTMLElement).textContent = d.covered ? '···' : `${Math.max(0, Math.round(alt))} m`;
-    (el.querySelector('.alt-bar i') as HTMLElement).style.height = k(Math.max(0, d.covered ? 600 : alt));
+    (el.querySelector('b') as HTMLElement).textContent = `${Math.max(0, Math.round(alt))} m`;
+    (el.querySelector('.alt-bar i') as HTMLElement).style.height = k(Math.max(0, alt));
     (el.querySelector('.m100') as HTMLElement).style.bottom = k(100);
     (el.querySelector('span') as HTMLElement).innerHTML = d.phase === 'landing' ? 'pousando…'
       : d.covered ? 'entrando…'
-      : d.busy ? `↓ ${Math.round(d.sinkRate)} m/s<br>pouso aos 100 m`
+      : d.busy ? `↓ ${Math.round(d.sinkRate)} m/s`
       : 'descida automática<br>aos 100 m';
     el.classList.toggle('landing', d.phase === 'landing');
   }

@@ -78,6 +78,8 @@ export class Surface implements TargetSource {
   constructor(private game: Game) {}
 
   get active() { return this.planet !== null; }
+  /** Nível de referência do relevo (para o convidado montar o mesmo chão). */
+  get level() { return this.groundY; }
   /** Terreno montado (descendo ou pousado). */
   get ready() { return this.def !== null; }
   targets() { return this.nodes; }
@@ -134,7 +136,7 @@ export class Surface implements TargetSource {
    * O globo virou chão (ver `Descent`): monta o relevo com o nível de referência em `groundY`
    * (bem abaixo da plataforma) em volta de `origin`, e troca o céu.
    */
-  prepare(planet: PlanetDef, seed: number, groundY: number, origin: THREE.Vector3) {
+  prepare(planet: PlanetDef, seed: number, groundY: number, origin: THREE.Vector3, exact = false) {
     const g = this.game;
     if (this.def) this.clear();
     this.def = planet;
@@ -144,6 +146,8 @@ export class Surface implements TargetSource {
     this.origin.set(origin.x, 0, origin.z);
     this.center.copy(this.origin);
     this.groundY = groundY;
+    // `exact`: o chão bem embaixo da origem fica exatamente em `groundY`
+    if (exact) this.groundY -= this.baseHeight(origin.x, origin.z) - groundY;
     this.pad = null;
     this.rebuild();
     g.scene.add(this.group);
