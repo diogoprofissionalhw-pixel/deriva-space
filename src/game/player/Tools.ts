@@ -11,20 +11,22 @@ import { bus } from '../core/EventBus';
 import { ViewModel } from './ViewModel';
 import { makeHookHead } from '../resources/toolModels';
 
-export type ToolId = 'gancho' | 'martelo' | 'espada' | 'laser' | 'scanner' | 'rede';
+export type ToolId = 'gancho' | 'martelo' | 'adaga' | 'laser' | 'scanner' | 'rede';
 
 export const TOOL_INFO: Record<ToolId, { nome: string; alcance: number }> = {
   gancho: { nome: 'Lançador de gancho', alcance: 42 },
   martelo: { nome: 'Martelo de construção', alcance: 9 },
-  espada: { nome: 'Espada de liga', alcance: 3.6 },
+  adaga: { nome: 'Adaga de expedição', alcance: 2.6 },
   laser: { nome: 'Laser de corte', alcance: 30 },
   scanner: { nome: 'Scanner', alcance: 25 },
   rede: { nome: 'Rede de captura', alcance: 45 },
 };
-const TOOL_ORDER: ToolId[] = ['gancho', 'martelo', 'espada', 'laser', 'scanner', 'rede'];
+const TOOL_ORDER: ToolId[] = ['gancho', 'martelo', 'adaga', 'laser', 'scanner', 'rede'];
 /** Ferramentas que todo mundo tem desde o começo (não somem do inventário). */
-const ALWAYS: ToolId[] = ['martelo', 'espada'];
+const ALWAYS: ToolId[] = ['martelo'];
 export const HOTBAR_SIZE = 10;
+/** Itens que se usam com um clique quando estão na mão. */
+const USABLE = new Set(['tanque_o2', 'kit_medico', 'sinalizador', 'bolsa_termica']);
 
 export interface Slot { kind: 'tool' | 'item'; id: string }
 
@@ -32,7 +34,7 @@ export interface ToolHandlers {
   laser?: (target: Target | null, holding: boolean, dt: number) => void;
   scanner?: (target: Target | null, holding: boolean, dt: number) => void;
   rede?: (target: Target | null) => void;
-  espada?: (target: Target | null) => void;
+  adaga?: (target: Target | null) => void;
 }
 
 type HookState = 'idle' | 'flying' | 'latched' | 'returning';
@@ -50,6 +52,8 @@ export class Tools {
   /** Alvo sob a mira (para o HUD). */
   aimed: Target | null = null;
   handlers: ToolHandlers = {};
+  /** Clique com um item de sobrevivência na mão (tanque de O₂, kit médico...). */
+  onUseItem: ((id: string) => void) | null = null;
   /** Rede: gancho prendeu/soltou um alvo. */
   onLatch: ((t: Target) => void) | null = null;
   onRelease: ((t: Target) => void) | null = null;
@@ -64,7 +68,7 @@ export class Tools {
   private beamGeo = new LineGeometry();
   private beamMat: LineMaterial;
   private lastHeld = '';
-  /** Tempo até o próximo golpe de espada. */
+  /** Tempo até o próximo golpe de adaga. */
   private swordCd = 0;
   private lastAimed: Target | null = null;
   private outlineMat = new THREE.MeshBasicMaterial({ color: 0xffffff, side: THREE.BackSide, transparent: true, opacity: 0.9, depthWrite: false });
@@ -175,7 +179,7 @@ export class Tools {
     const cur = this.current;
     const info = cur ? TOOL_INFO[cur] : null;
     this.aimed = !info || inp.uiCapture || cur === 'martelo' ? null
-      : this.findTarget(info.alcance + (cur === 'espada' ? 1.5 : 0), (t) => (cur === 'gancho' ? t.hookable && !t.hooked : cur === 'rede' ? !t.hooked : cur === 'espada' ? !!t.creature : true));
+      : this.findTarget(info.alcance + (cur === 'adaga' ? 1.2 : 0), (t) => (cur === 'gancho' ? t.hookable && !t.hooked : cur === 'rede' ? !t.hooked : cur === 'adaga' ? !!t.creature : true));
     if (this.aimed !== this.lastAimed) {
       if (this.lastAimed) this.setOutline(this.lastAimed, false);
       if (this.aimed) this.setOutline(this.aimed, true);
@@ -200,14 +204,18 @@ export class Tools {
         case 'rede':
           if (inp.mouseClicked(0)) { this.viewModel.trigger('throw'); this.handlers.rede?.(this.aimed); }
           break;
-        case 'espada':
+        case 'adaga':
           // segurar o clique continua golpeando
           if ((inp.mouseClicked(0) || inp.mouseHeld(0)) && this.swordCd <= 0) {
-            this.swordCd = 0.5;
+            this.swordCd = 0.38;
             this.viewModel.trigger('slash');
-            this.handlers.espada?.(this.aimed);
+            this.handlers.adaga?.(this.aimed);
           }
           break;
+        default: {
+          const slot = this.slots[this.selected];
+          if (slot?.kind === 'item' && USABLE.has(slot.id) && inp.mouseClicked(0)) this.onUseItem?.(slot.id);
+        }
       }
     }
     this.updateHook(dt);

@@ -40,6 +40,10 @@ export class Survival {
   satiety = 80;
   temperature = 21;
   pressurized = true;
+  /** Segundos de calor da bolsa térmica. */
+  warmth = 0;
+  /** O ar do traje acabou fora da película (o jogo tenta um tanque de O₂). */
+  onAirOut: (() => void) | null = null;
   cause = '';
   private warned: Record<string, number> = {};
   /** Planeta onde a plataforma está pousada (ar, frio). */
@@ -145,6 +149,7 @@ export class Survival {
       const planet = this.planet();
       const drain = planet ? planet.consumoO2 : 1;
       this.suitO2 = drain === 0 ? Math.min(this.suitO2Max, this.suitO2 + 5 * dt) : Math.max(0, this.suitO2 - dt * drain);
+      if (this.suitO2 <= 0.5 && drain > 0) this.onAirOut?.();
     }
 
     this.satiety = Math.max(0, this.satiety - 0.11 * dt);
@@ -152,7 +157,9 @@ export class Survival {
     // temperatura: aquecida dentro da bolha com energia; o vácuo resfria
     const heated = this.pressurized && (this.energy > 0 || this.powerRatio > 0.3);
     const planet = this.planet();
-    const target = heated ? 21 : this.pressurized ? 0 : planet ? Math.max(planet.temperatura, suit ? -5 : -40) : suit ? 2 : -30;
+    this.warmth = Math.max(0, this.warmth - dt);
+    let target = heated ? 21 : this.pressurized ? 0 : planet ? Math.max(planet.temperatura, suit ? -5 : -40) : suit ? 2 : -30;
+    if (this.warmth > 0) target = Math.max(target, 22);
     const rate = suit ? 0.15 : 0.4;
     this.temperature += clamp(target - this.temperature, -rate * dt, rate * 2 * dt);
 

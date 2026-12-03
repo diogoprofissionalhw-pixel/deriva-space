@@ -39,6 +39,7 @@ import type { Target } from '../world/targets';
 import { Surface, type SurfaceGround } from '../world/Surface';
 import { Creatures } from '../world/Creatures';
 import { Weather } from '../world/Weather';
+import { Flares } from '../world/Flares';
 import type { PlanetDef } from '../world/planets';
 import { buildPlanetGlobes, buildSkyPlanets } from '../world/Globe';
 import { Descent, aboveAtmosphere, spaceAltitude, ENTRY_ALT } from '../world/Descent';
@@ -88,6 +89,10 @@ export class Game {
   readonly creatures: Creatures;
   /** Tempestades na superfície. */
   readonly weather: Weather;
+  /** Sinalizadores arremessados (Bancada de Expedição). */
+  readonly flares: Flares;
+  /** Último uso automático do tanque de O₂ (evita repetir no mesmo instante). */
+  private autoTankAt = -1e9;
   readonly descent: Descent;
   readonly scanner: ScannerTool;
   /** Sessão do modo dupla (null = jogo solo). */
@@ -158,11 +163,11 @@ export class Game {
       lowestY: () => (this.surface?.active ? -1e9 : platform.lowestY()),
     };
     this.player = new Player(this.camera, this.input, collider);
+    this.flares = new Flares(this.scene, (pos, r, vel) => collider.resolveSphere(pos, r, vel), () => this.player.gravity);
     this.player.placeAt(this.platform.floorTop(this.platform.get(0, 0, 1)!));
     // equipamento inicial (como no Raft): corda com gancho e martelo
     this.inventory.add('gancho', 1, true);
     this.inventory.add('martelo', 1, true);
-    this.inventory.add('espada', 1, true);
 
     this.debris = new Debris(this.scene, () => this.platform.group.position);
     this.effects = new Effects(this.scene);
@@ -173,6 +178,12 @@ export class Game {
     this.tools.handlers.laser = (t, holding, dt) => this.useLaser(t, holding, dt);
     this.tools.handlers.rede = (t) => this.fireNet(t);
     this.survival = new Survival(this.platform, this.player, this.inventory, this.film);
+    // o ar do traje acabou fora da película: usa um tanque de O₂ se tiver
+    this.survival.onAirOut = () => {
+      if (this.time - this.autoTankAt < 2 || !this.inventory.has('tanque_o2')) return;
+      this.autoTankAt = this.time;
+      this.useItem('tanque_o2');
+    };
     this.crafting = new Crafting(this.inventory);
     this.crafting.canWork = (s) => this.stationPowered(s);
     this.hud = new HUD(this);
@@ -183,10 +194,12 @@ export class Game {
     this.surface = new Surface(this);
     this.descent = new Descent(this);
     this.tools.addSource(this.surface);
+    this.tools.addSource(this.surface.relics);
     this.creatures = new Creatures(this);
     this.weather = new Weather(this);
     this.tools.addSource(this.creatures);
-    this.tools.handlers.espada = (t) => this.swingSword(t);
+    this.tools.handlers.adaga = (t) => this.swingSword(t);
+    this.tools.onUseItem = (id) => this.useItem(id);
     this.starMap = new StarMap(this);
     this.survival.planet = () => this.surface.planet;
     this.fade.className = 'fade';
@@ -239,7 +252,7 @@ export class Game {
   }
 
   stationPowered(s: StationId): boolean {
-    const type = s === 'basico' ? 'fabricador' : s === 'avancado' ? 'fabricador_av' : 'fusao';
+    const type = s === 'basico' ? 'fabricador' : s === 'avancado' ? 'fabricador_av' : s === 'expedicao' ? 'expedicao' : 'fusao';
     return this.survival.powerRatio > 0.2 && this.platform.poweredCount(type) > 0;
   }
 
@@ -280,7 +293,7 @@ export class Game {
       this.hud.setHint(`<kbd>E</kbd> ${c.type === 'leme' ? 'Assumir o leme' : `Usar ${def.nome}`}${c.issue ? ` · <span class="bad">${c.issue}</span>` : ''}`);
       if (this.input.wasPressed('KeyE')) {
         if (c.type === 'leme') this.nav.enter();
-        else this.craftUI.openStation(c.type === 'fabricador' ? 'basico' : c.type === 'fusao' ? 'fusao' : 'avancado');
+        else this.craftUI.openStation(c.type === 'fabricador' ? 'basico' : c.type === 'fusao' ? 'fusao' : c.type === 'expedicao' ? 'expedicao' : 'avancado');
       }
     } else if (c && def && c.type !== 'estrutura') {
       this.hud.setHint(`${def.nome}${c.issue ? ` · <span class="bad">${c.issue}</span>` : ''}${c.hp < def.hp * 0.6 ? ' · <span class="bad">danificado</span>' : ''}`);
@@ -349,11 +362,38 @@ export class Game {
     if (this.survival.health <= 0) bus.emit('playerDied', { cause });
   }
 
-  /** Golpe de espada: acerta o bicho na mira, se estiver ao alcance. */
+  /** Itens de sobrevivência usados com um clique (na mão). O convidado pede o item a quem hospeda. */
+  useItem(id: string) {
+    const s = this.survival;
+    const why = id === 'tanque_o2' ? (s.pressurized ? 'Dentro da película o traje já se recarrega' : s.suitO2 > s.suitO2Max - 2 ? 'O traje está cheio de ar' : '')
+      : id === 'kit_medico' ? (s.health >= 99 ? 'Saúde já está cheia' : '')
+      : id === 'bolsa_termica' ? (s.warmth > 100 ? 'A bolsa térmica ainda está quente' : '') : '';
+    if (why) { this.hud.toast(why, 'info'); return; }
+    if (!this.inventory.has(id)) return;
+    if (this.net?.isGuest) { this.net.act({ k: 'use', id }); return; }
+    this.inventory.remove(id);
+    this.applyItem(id);
+  }
+
+  /** Efeito de um item de sobrevivência em quem usou. */
+  applyItem(id: string) {
+    const s = this.survival;
+    switch (id) {
+      case 'tanque_o2': s.suitO2 = Math.min(s.suitO2Max, s.suitO2 + 45); this.hud.toast('Tanque de O₂ conectado: +45 s de ar', 'good'); break;
+      case 'kit_medico': s.health = Math.min(100, s.health + 40); this.hud.toast('Kit médico: +40 de saúde', 'good'); break;
+      case 'bolsa_termica': s.warmth = 120; this.hud.toast('Bolsa térmica ativada: 2 minutos de calor', 'good'); break;
+      case 'sinalizador':
+        this.tools.viewModel.trigger('throw');
+        this.flares.throw(this.player.position.clone().addScaledVector(this.player.forward, 0.6), this.player.forward);
+        break;
+    }
+  }
+
+  /** Golpe de adaga: curto e rápido; acerta o bicho na mira, se estiver ao alcance. */
   private swingSword(target: Target | null) {
     const t = this.creatures.has(target) ? target : null;
-    if (!t || t.object.position.distanceTo(this.player.position) - t.radius > 4.2) return;
-    const dmg = 34;
+    if (!t || t.object.position.distanceTo(this.player.position) - t.radius > 3.2) return;
+    const dmg = 26;
     if (this.net?.isGuest) {
       this.net.act({ k: 'hit', id: t.id!, dmg });
       this.effects.burst(t.object.position.clone().add(new THREE.Vector3(0, 0.8, 0)), t.spec.blood, 16, 4, 0.5, 0.28);
@@ -563,6 +603,7 @@ export class Game {
       this.events.update(dt);
     }
     this.weather.update(dt);
+    this.flares.update(dt, this.time);
     this.effects.update(dt);
     this.updateLamp(dt);
     this.eco.update(dt);
@@ -592,6 +633,7 @@ export class Game {
     this.film.update(this.time, this.survival.oxygen);
     if (this.surface.active) { this.surface.update(dt, this.tools.hand, () => {}); this.creatures.guestUpdate(dt); }
     this.weather.guestUpdate(dt);
+    this.flares.update(dt, this.time);
     this.effects.update(dt);
     this.updateLamp(dt);
     this.eco.update(dt);

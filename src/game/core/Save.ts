@@ -207,9 +207,11 @@ export const Save = {
     g.player.yaw = data.player.yaw;
     g.player.pitch = data.player.pitch;
     g.inventory.items = { ...data.inventory };
+    // a espada antiga (de graça no começo) virou a adaga, feita na Bancada de Expedição
+    delete g.inventory.items.espada;
     const s = g.survival as unknown as Record<string, number>;
     for (const k of SURVIVAL_KEYS) if (typeof data.survival[k] === 'number') s[k] = data.survival[k];
-    g.crafting.queues = data.crafting.queues;
+    g.crafting.queues = { basico: [], avancado: [], fusao: [], expedicao: [], ...(data.crafting.queues as Partial<typeof g.crafting.queues>) };
     g.crafting.unlockedRecipes = new Set(data.crafting.recipes);
     g.crafting.unlockedModules = new Set(data.crafting.modules);
     g.crafting.scanProgress = data.crafting.scans;

@@ -13,7 +13,7 @@ export const MODULE_BOX: Record<Exclude<ModuleId, 'estrutura'>, { w: number; h: 
   capsula: { w: 1.7, h: 2.3 }, fabricador: { w: 1.7, h: 1.25 }, painel_solar: { w: 0.5, h: 1.6 },
   gerador: { w: 1.5, h: 2.1 }, coletor_h: { w: 1.2, h: 2.2 }, tanque_algas: { w: 1.5, h: 2.1 },
   acumulador: { w: 1.6, h: 1.3 }, dormitorio: { w: 2.0, h: 2.0 }, estufa: { w: 2.0, h: 2.0 },
-  oficina: { w: 1.8, h: 1.8 }, fabricador_av: { w: 1.9, h: 1.4 }, fusao: { w: 1.6, h: 2.2 }, motor_ion: { w: 2.0, h: 2.2 },
+  oficina: { w: 1.8, h: 1.8 }, fabricador_av: { w: 1.9, h: 1.4 }, fusao: { w: 1.6, h: 2.2 }, expedicao: { w: 1.8, h: 1.6 }, motor_ion: { w: 2.0, h: 2.2 },
   leme: { w: 1.2, h: 1.35 }, propulsor: { w: 1.5, h: 1.7 },
 };
 
@@ -202,6 +202,33 @@ export function buildModuleVisual(type: ModuleId, glow: THREE.MeshStandardMateri
       const s2 = mesh(new THREE.BoxGeometry(0.08, 0.5, 0.08), std(0xffb020, 0.4, 0.4)); s2.position.y = 0.25; arm2.add(s2);
       const tool = mesh(new THREE.SphereGeometry(0.06, 8, 6), glow); tool.position.y = 0.5; arm2.add(tool);
       g.userData.animate = (t: number) => { arm1.rotation.z = 0.5 + Math.sin(t * 0.8) * 0.3; arm2.rotation.z = 1.2 + Math.sin(t * 1.3) * 0.4; base.rotation.y = Math.sin(t * 0.4); };
+      break;
+    }
+    case 'expedicao': {
+      // bancada de equipamento: tampo, dois cilindros de O₂ de pé, adaga num suporte e painel aceso
+      add(mesh(new RoundedBoxGeometry(1.7, 0.75, 0.8, 3, 0.06), body), 0, 0.5, -0.15);
+      add(mesh(new THREE.BoxGeometry(1.74, 0.05, 0.84), dark), 0, 0.9, -0.15);
+      add(mesh(new THREE.BoxGeometry(1.6, 0.03, 0.06), glow), 0, 0.93, 0.24);
+      const tankMat = std(0xe9eef3, 0.2, 0.35);
+      const band = std(0x0b2a3a, 0.2, 0.4, { emissive: 0x7fd4ff, emissiveIntensity: 1.4 });
+      for (const x of [-0.6, -0.3]) {
+        add(mesh(new THREE.CapsuleGeometry(0.12, 0.42, 6, 14), tankMat), x, 1.25, -0.3);
+        add(mesh(new THREE.CylinderGeometry(0.125, 0.125, 0.06, 14), band), x, 1.25, -0.3);
+        add(mesh(new THREE.CylinderGeometry(0.04, 0.05, 0.1, 10), dark), x, 1.58, -0.3);
+      }
+      // suporte com a adaga de pé
+      add(mesh(new THREE.BoxGeometry(0.5, 0.6, 0.05), dark), 0.45, 1.25, -0.52);
+      add(mesh(new THREE.BoxGeometry(0.03, 0.34, 0.012), std(0xdbe5ef, 0.8, 0.2)), 0.45, 1.33, -0.48);
+      add(mesh(new THREE.BoxGeometry(0.012, 0.26, 0.016), glow), 0.45, 1.34, -0.47);
+      add(mesh(new THREE.BoxGeometry(0.12, 0.025, 0.03), std(0xff8c1a, 0.15, 0.5)), 0.45, 1.15, -0.48);
+      add(mesh(new THREE.CylinderGeometry(0.018, 0.018, 0.12, 8), dark), 0.45, 1.08, -0.48);
+      // kit médico e sinalizadores em cima do tampo
+      add(mesh(new RoundedBoxGeometry(0.3, 0.14, 0.2, 2, 0.03), std(0xf2f4f6, 0.1, 0.5)), 0.05, 1.0, 0.05);
+      add(mesh(new THREE.BoxGeometry(0.12, 0.02, 0.04), std(0xff3b4e, 0, 0.5)), 0.05, 1.075, 0.05);
+      add(mesh(new THREE.BoxGeometry(0.04, 0.02, 0.12), std(0xff3b4e, 0, 0.5)), 0.05, 1.075, 0.05);
+      const flare = add(mesh(new THREE.CylinderGeometry(0.03, 0.03, 0.22, 8), std(0x331100, 0, 0.5, { emissive: 0xff6a20, emissiveIntensity: 1.5 })), 0.5, 0.97, 0.1);
+      flare.rotation.z = Math.PI / 2;
+      g.userData.animate = (t: number, e: number) => { band.emissiveIntensity = (0.8 + 0.6 * Math.sin(t * 2)) * (0.3 + 0.7 * e); };
       break;
     }
     case 'fusao': {

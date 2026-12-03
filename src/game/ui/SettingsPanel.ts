@@ -48,7 +48,7 @@ export function settingsForm(onBack: () => void): HTMLElement {
     ${toggle('opening', 'Vídeo de abertura', 'tocar ao abrir o jogo')}
     <div class="set-group">Som</div>
     ${slider('music', 'Música do jogo')}
-    ${toggle('ambience', 'Som ambiente', 'na tela inicial')}
+    ${toggle('ambience', 'Som ambiente', 'tela inicial e planetas')}
     <div class="set-foot"><button class="link reset">Restaurar padrão</button><button class="back">Voltar</button></div>`;
 
   const sync = () => {

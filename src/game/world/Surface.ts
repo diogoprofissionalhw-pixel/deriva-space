@@ -8,6 +8,9 @@ import { buildItemModel } from '../resources/itemModels';
 import { itemName } from '../resources/items';
 import { CaveSystem, ceilK, floorK, type Cave, type CaveSample } from './Caves';
 import { shadeObject } from './caveLight';
+import { HeightFog } from './heightFog';
+import { SurfaceMood } from './SurfaceMood';
+import { Relics } from './Relics';
 
 /** Ruído de valor 2D com várias oitavas (determinístico por semente). */
 function makeNoise(seed: number) {
@@ -37,7 +40,7 @@ interface Node extends Target { item: string; baseY: number; cave: boolean; occU
 /** Montanhas no horizonte (m), por planeta. */
 const MOUNT: Record<string, number> = { cinza: 70, hydra: 150, vesper: 110 };
 /** Rocha nas encostas íngremes e detalhes do chão, por planeta. */
-const ROCK: Record<string, number> = { cinza: 0x45484e, hydra: 0x86b6d4, vesper: 0x22192f };
+const ROCK: Record<string, number> = { cinza: 0x2b2d32, hydra: 0x5f8aa8, vesper: 0x22192f };
 const ss = THREE.MathUtils.smoothstep;
 
 /** Lado do terreno detalhado (m) e até onde dá para andar a partir do ponto de pouso. */
@@ -82,7 +85,11 @@ export class Surface implements TargetSource {
   private rand = () => { this.rs = (this.rs * 16807) % 2147483647; return this.rs / 2147483647; };
   private saved: { bg: THREE.Color | THREE.Texture | null; fog: THREE.Fog | THREE.FogExp2 | null } | null = null;
   private skyColor = new THREE.Color();
-  private fog = new THREE.FogExp2(0, 0);
+  private fog = new HeightFog();
+  /** Luz, céu e névoa de cada planeta. */
+  readonly mood: SurfaceMood;
+  /** Monólitos, fósseis, vigias e o colosso (ver `Relics`). */
+  readonly relics: Relics;
   /** Ar do lugar (0 = alto da atmosfera, 1 = chão), para a neblina. */
   private air = 1;
   /** Cavernas do lugar (vêm da semente e da origem, iguais para a dupla). */
@@ -94,7 +101,10 @@ export class Surface implements TargetSource {
   /** Tempestade (ver `Weather`): mistura a cor e a densidade da neblina. */
   weatherFog: { color: THREE.Color; density: number; k: number } | null = null;
 
-  constructor(private game: Game) {}
+  constructor(private game: Game) {
+    this.mood = new SurfaceMood(game);
+    this.relics = new Relics(game, this);
+  }
 
   get active() { return this.planet !== null; }
   /** Nível de referência do relevo (para o convidado montar o mesmo chão). */
@@ -209,6 +219,7 @@ export class Surface implements TargetSource {
       const dx = pos.x - this.center.x, dz = pos.z - this.center.z;
       const r = Math.hypot(dx, dz);
       if (r > LIMIT) { pos.x = this.center.x + (dx / r) * LIMIT; pos.z = this.center.z + (dz / r) * LIMIT; vel.x *= -0.2; vel.z *= -0.2; }
+      this.relics.collide(pos, radius, vel);
     }
     const s = this.caveAt(pos.x, pos.z);
     if (s && (s.m > 0.003 || s.hm > 0.001)) return this.resolveCave(s, pos, radius, vel);
@@ -297,7 +308,7 @@ export class Surface implements TargetSource {
     this.saved ??= { bg: g.scene.background as THREE.Color, fog: g.scene.fog };
     g.scene.background = this.skyColor;
     g.scene.fog = this.fog;
-    g.space.sky.visible = planet.verEstrelas;
+    this.mood.enter(planet);
     g.skyPlanets.show(planet);
     this.setAir(1);
   }
@@ -311,22 +322,31 @@ export class Surface implements TargetSource {
     this.applyFog();
   }
 
-  /** Céu e neblina do lugar, misturados com a tempestade (se houver). */
+  /**
+   * Céu e névoa do lugar, misturados com a tempestade (se houver): névoa de distância
+   * escura e uma névoa rasteira que enche os vales (os morros saem de dentro dela).
+   */
   private applyFog() {
-    const p = this.def;
-    if (!p) return;
+    const p = this.def, L = this.mood.look;
+    if (!p || !L) return;
     const k = this.air;
     const space = new THREE.Color(0x02030a);
-    this.skyColor.copy(space).lerp(new THREE.Color(p.ceu), p.atmosfera === null ? 1 : 0.3 + 0.7 * k);
-    this.fog.color.copy(space).lerp(new THREE.Color(p.neblina), p.atmosfera === null ? 1 : 0.45 + 0.55 * k);
-    // sem ar a neblina não muda com a altura (esconde a borda do chão lá longe)
-    this.fog.density = p.atmosfera === null ? p.neblinaDensidade : p.neblinaDensidade * (0.12 + 0.88 * k * k);
+    this.fog.color.copy(space).lerp(new THREE.Color(L.fog), p.atmosfera === null ? 1 : 0.45 + 0.55 * k);
+    // sem ar a névoa não muda com a altura (esconde a borda do chão lá longe)
+    this.fog.density = p.atmosfera === null ? L.density : L.density * (0.12 + 0.88 * k * k);
+    this.fog.mist = L.mist;
+    this.fog.falloff = L.mistFall;
+    this.fog.base = (this.pad?.level ?? this.groundY) + L.mistBase;
     const w = this.weatherFog;
     if (w && w.k > 0) {
       this.fog.color.lerp(w.color, w.k);
-      this.skyColor.lerp(w.color, w.k * 0.85);
       this.fog.density += (w.density - this.fog.density) * w.k;
+      this.fog.mist += (1 - this.fog.mist) * w.k * 0.5;
+      this.fog.falloff += w.k * 10;
     }
+    this.fog.sync();
+    this.skyColor.copy(this.fog.color);
+    this.mood.sky(k, w ? w.color : null, w?.k ?? 0);
   }
 
   /**
@@ -391,6 +411,7 @@ export class Surface implements TargetSource {
     this.clear();
     if (this.saved) { g.scene.background = this.saved.bg; g.scene.fog = this.saved.fog; }
     this.saved = null;
+    this.mood.leave();
     g.space.sky.visible = true;
     g.skyPlanets.show(null);
     g.player.gravity = 7.5;
@@ -400,6 +421,7 @@ export class Surface implements TargetSource {
 
   private clear() {
     this.game.creatures?.clear();
+    this.relics?.clear();
     this.game.scene.remove(this.group);
     this.group.traverse((o) => { const m = o as THREE.Mesh; if (m.isMesh) m.geometry.dispose(); });
     this.group = new THREE.Group();
@@ -428,6 +450,7 @@ export class Surface implements TargetSource {
     };
     this.caves.caves.forEach((c, i) => this.group.add(this.caves.build(c, host, this.caveRects[i])));
     this.buildDecor(p);
+    this.relics.build(p);
   }
 
   /** Cor do chão: altura, manchas, rocha nas encostas e detalhes de cada planeta. */
@@ -624,8 +647,10 @@ export class Surface implements TargetSource {
   }
 
   update(dt: number, pullTo: THREE.Vector3, onCollected: (loot: Record<string, number>) => void) {
+    if (this.def) this.mood.update(dt);
     if (!this.planet) return;
     this.applyFog();
+    this.relics.update(dt);
     const t = this.game.time;
     for (const n of this.nodes) {
       if (n.hooked) {

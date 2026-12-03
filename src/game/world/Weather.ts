@@ -187,7 +187,6 @@ export class Weather {
     const inside = 1 - Math.min(1, Math.max(0, (light - 0.2) / 0.6));
     const wf = g.surface.weatherFog;
     if (wf) wf.k = this.k * (1 - inside * 0.75);
-    if (g.surface.planet?.verEstrelas) g.space.sky.visible = this.k * (1 - inside) < 0.35;
 
     // partículas presas ao mundo, recicladas numa caixa em volta da câmera
     const pts = this.points!;

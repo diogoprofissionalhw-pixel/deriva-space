@@ -2,7 +2,7 @@ import type { Bag } from '../resources/Inventory';
 
 export type ModuleId =
   | 'estrutura' | 'rede' | 'bau' | 'capsula' | 'fabricador' | 'painel_solar' | 'gerador' | 'coletor_h' | 'tanque_algas'
-  | 'acumulador' | 'dormitorio' | 'estufa' | 'oficina' | 'fabricador_av' | 'fusao' | 'motor_ion' | 'leme' | 'propulsor';
+  | 'acumulador' | 'dormitorio' | 'estufa' | 'oficina' | 'fabricador_av' | 'fusao' | 'expedicao' | 'motor_ion' | 'leme' | 'propulsor';
 
 export interface ModuleDef {
   id: ModuleId;
@@ -43,10 +43,11 @@ export const MODULES: Record<ModuleId, ModuleDef> = {
   oficina: { id: 'oficina', nome: 'Oficina', descricao: 'Fabricação 40% mais rápida e reparo automático de módulos.', cor: 0x4a3b1f, brilho: 0xffd23f, custo: { placa: 6, fiacao: 4, liga: 2 }, energia: -0.8, hp: 80, bloqueado: true },
   fabricador_av: { id: 'fabricador_av', nome: 'Fabricador Avançado', descricao: 'Fabrica equipamentos e módulos complexos. [E] para usar.', cor: 0x2a1f4a, brilho: 0xa78bfa, custo: { placa: 6, fiacao: 4, bateria: 2, liga: 2 }, energia: -1.2, hp: 90, bloqueado: true, interativo: true },
   fusao: { id: 'fusao', nome: 'Estação de Fusão', descricao: 'Funde minérios de meteoro em ligas. [E] para usar.', cor: 0x5a1f1f, brilho: 0xff4040, custo: { placa: 5, fiacao: 3, ferro: 6, cristal: 1 }, energia: -1.5, hp: 90, interativo: true },
+  expedicao: { id: 'expedicao', nome: 'Bancada de Expedição', descricao: 'Equipamento para sobreviver fora da nave: tanques de O₂, adaga, kit médico, sinalizadores e bolsas térmicas. [E] para usar.', cor: 0x2e4a3a, brilho: 0x7fd4ff, custo: { placa: 5, fiacao: 3, bateria: 1, sucata: 6 }, energia: -0.4, hp: 80, interativo: true },
   leme: { id: 'leme', nome: 'Leme de navegação', descricao: 'Assuma o leme [E] para pilotar a plataforma. [R] liga a navegação automática: ela segue em frente sozinha. Precisa de propulsores.', cor: 0x2c3e50, brilho: 0x00e5ff, custo: { placa: 4, fiacao: 3, painel: 1 }, hp: 70, unico: true, interativo: true },
   propulsor: { id: 'propulsor', nome: 'Propulsor', descricao: 'Empurra a plataforma. Precisa de um fio de energia. Quanto mais propulsores ligados, mais rápida ela fica. Gasta energia ao acelerar.', cor: 0x4a4f57, brilho: 0xff8a1a, custo: { placa: 3, fiacao: 2, sucata: 4 }, hp: 60 },
   motor_ion: { id: 'motor_ion', nome: 'Motor de ionização', descricao: 'Permite navegar a plataforma entre regiões do Cinturão.', cor: 0x1f2f5a, brilho: 0x7ae0ff, custo: { placa: 8, nucleo_ion: 1, supercondutor: 2, liga: 4 }, energia: -2, hp: 120, bloqueado: true, unico: true },
 };
 
 /** Ordem exibida no menu de construção. */
-export const BUILD_ORDER: ModuleId[] = ['estrutura', 'rede', 'bau', 'leme', 'propulsor', 'painel_solar', 'tanque_algas', 'coletor_h', 'gerador', 'acumulador', 'dormitorio', 'estufa', 'fusao', 'fabricador_av', 'oficina', 'motor_ion', 'fabricador'];
+export const BUILD_ORDER: ModuleId[] = ['estrutura', 'rede', 'bau', 'leme', 'propulsor', 'painel_solar', 'tanque_algas', 'coletor_h', 'gerador', 'acumulador', 'dormitorio', 'expedicao', 'estufa', 'fusao', 'fabricador_av', 'oficina', 'motor_ion', 'fabricador'];

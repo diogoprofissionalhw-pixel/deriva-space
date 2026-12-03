@@ -4,6 +4,17 @@ import * as THREE from 'three';
 export class Space {
   /** Céu, estrelas e sol acompanham a câmera (a plataforma viaja pelo Cinturão). */
   readonly sky = new THREE.Group();
+  /** Sol (luz direcional), luz do céu e luz de preenchimento: cada planeta troca (ver `SurfaceMood`). */
+  readonly light: THREE.DirectionalLight;
+  readonly hemi: THREE.HemisphereLight;
+  readonly fill: THREE.DirectionalLight;
+  /** Disco e brilho do sol no céu. */
+  readonly sun: THREE.Mesh;
+  readonly halo: THREE.Sprite;
+  /** Nebulosa e estrelas (o céu de um planeta com ar as cobre em parte). */
+  readonly stars: THREE.Points;
+  /** Direção do sol no espaço. */
+  static readonly SUN_DIR = new THREE.Vector3(0.6, 0.35, -0.7).normalize();
 
   constructor(scene: THREE.Scene) {
     scene.background = new THREE.Color(0x02030a);
@@ -43,26 +54,40 @@ export class Space {
     const geo = new THREE.BufferGeometry();
     geo.setAttribute('position', new THREE.BufferAttribute(pos, 3));
     geo.setAttribute('color', new THREE.BufferAttribute(col, 3));
-    skyAdd(new THREE.Points(geo, new THREE.PointsMaterial({ size: 1.6, sizeAttenuation: false, vertexColors: true, depthWrite: false })));
+    this.stars = new THREE.Points(geo, new THREE.PointsMaterial({ size: 1.6, sizeAttenuation: false, vertexColors: true, depthWrite: false }));
+    skyAdd(this.stars);
 
     // sol distante
-    const sunDir = new THREE.Vector3(0.6, 0.35, -0.7).normalize();
-    const sun = new THREE.Mesh(new THREE.SphereGeometry(14, 24, 12), new THREE.MeshBasicMaterial({ color: 0xfff1c9 }));
-    sun.position.copy(sunDir).multiplyScalar(700);
-    skyAdd(sun);
-    const halo = new THREE.Sprite(new THREE.SpriteMaterial({ map: glowTexture('#ffe3a3'), transparent: true, blending: THREE.AdditiveBlending, depthWrite: false }));
-    halo.scale.setScalar(160);
-    halo.position.copy(sun.position);
-    skyAdd(halo);
+    this.sun = new THREE.Mesh(new THREE.SphereGeometry(14, 24, 12), new THREE.MeshBasicMaterial({ color: 0xfff1c9 }));
+    skyAdd(this.sun);
+    this.halo = new THREE.Sprite(new THREE.SpriteMaterial({ map: glowTexture('#ffe3a3'), transparent: true, blending: THREE.AdditiveBlending, depthWrite: false }));
+    this.halo.scale.setScalar(160);
+    skyAdd(this.halo);
 
-    this.sky.traverse((o) => { o.renderOrder = -10; const m = (o as THREE.Mesh).material as THREE.Material | undefined; if (m) m.depthWrite = false; });
-    const light = new THREE.DirectionalLight(0xfff0d8, 2.2);
-    light.position.copy(sunDir).multiplyScalar(100);
-    scene.add(light);
-    scene.add(new THREE.HemisphereLight(0x6080c0, 0x201830, 1.1));
-    const fill = new THREE.DirectionalLight(0x7aa0ff, 0.6);
-    fill.position.set(-50, -30, 40);
-    scene.add(fill);
+    // o céu não pega névoa: quem cuida da atmosfera de cada planeta é a cúpula dele
+    this.sky.traverse((o) => {
+      o.renderOrder = -10;
+      const m = (o as THREE.Mesh).material as (THREE.Material & { fog?: boolean }) | undefined;
+      if (m) { m.depthWrite = false; m.fog = false; }
+    });
+    this.light = new THREE.DirectionalLight(0xfff0d8, 2.2);
+    scene.add(this.light);
+    this.hemi = new THREE.HemisphereLight(0x6080c0, 0x201830, 1.1);
+    scene.add(this.hemi);
+    this.fill = new THREE.DirectionalLight(0x7aa0ff, 0.6);
+    this.fill.position.set(-50, -30, 40);
+    scene.add(this.fill);
+    this.setSun(Space.SUN_DIR);
+  }
+
+  /** Põe o sol (disco, brilho e luz) na direção dada. */
+  setSun(dir: THREE.Vector3, size = 1) {
+    const d = dir.clone().normalize();
+    this.sun.position.copy(d).multiplyScalar(700);
+    this.sun.scale.setScalar(size);
+    this.halo.position.copy(this.sun.position);
+    this.halo.scale.setScalar(160 * size);
+    this.light.position.copy(d).multiplyScalar(100);
   }
 }
 

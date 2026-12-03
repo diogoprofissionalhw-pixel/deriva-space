@@ -24,6 +24,7 @@ export type Action =
   | { k: 'craft'; r: string; n: number }
   | { k: 'cancel'; s: StationId; i: number }
   | { k: 'eat' }
+  | { k: 'use'; id: string }
   | { k: 'nav'; th: number; st: number }
   | { k: 'land' } | { k: 'takeoff' }
   | { k: 'route'; id: string | null }
@@ -122,6 +123,7 @@ export class NetSession {
       case 'act': if (this.isHost) this.handleAct(m.a as Action, m.from); break;
       case 'ate': g.survival.satiety = Math.min(100, g.survival.satiety + (m.amt as number)); if ((m.amt as number) > 0) bus.emit('toast', { text: 'Você comeu', tone: 'good' }); else bus.emit('toast', { text: 'Nada para comer', tone: 'warn' }); break;
       case 'hurt': g.hurtPlayer(m.dmg as number, m.cause as string); break;
+      case 'used': g.applyItem(m.id as string); break;
       case 'eco': g.eco.push('ECO', m.text as string, 0, m.color as string, true); break;
       case 'bye': this.removePeer(m.from); break;
     }
@@ -234,6 +236,7 @@ export class NetSession {
         this.send({ t: 'ate', to: from, amt });
         break;
       }
+      case 'use': if (g.inventory.remove(a.id)) this.send({ t: 'used', to: from, id: a.id }); break;
       case 'nav': g.nav.remoteInput = { throttle: a.th, steer: a.st, t: performance.now() }; break;
       case 'land': break; // pouso agora é automático (descida pela atmosfera)
       case 'takeoff': g.takeoff(); break;
@@ -316,7 +319,7 @@ export class NetSession {
     }
     this.lastInv = { ...inv };
     g.inventory.items = { ...inv };
-    g.crafting.queues = w.q as typeof g.crafting.queues;
+    g.crafting.queues = { basico: [], avancado: [], fusao: [], expedicao: [], ...(w.q as Partial<typeof g.crafting.queues>) };
     const unl = w.unl as { r: string[]; m: ModuleId[]; s: Record<string, number> };
     g.crafting.unlockedRecipes = new Set(unl.r);
     g.crafting.unlockedModules = new Set(unl.m);

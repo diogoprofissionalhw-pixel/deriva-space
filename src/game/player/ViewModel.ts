@@ -3,7 +3,7 @@ import { RoundedBoxGeometry } from 'three/examples/jsm/geometries/RoundedBoxGeom
 import { buildItemModel } from '../resources/itemModels';
 import { buildTool, TOOL_KINDS, type ToolModel } from '../resources/toolModels';
 
-export type HeldId = 'gancho' | 'martelo' | 'espada' | 'laser' | 'scanner' | 'rede' | string;
+export type HeldId = 'gancho' | 'martelo' | 'adaga' | 'laser' | 'scanner' | 'rede' | string;
 
 const std = (color: number, metal = 0.4, rough = 0.5, extra: Partial<THREE.MeshStandardMaterialParameters> = {}) =>
   new THREE.MeshStandardMaterial({ color, metalness: metal, roughness: rough, ...extra });
@@ -73,7 +73,7 @@ export class ViewModel {
     // ferramentas (modelos em resources/toolModels): cabo no punho, frente para -z.
     // Pose de cada uma na mão: as de pistola giram para mirar no centro da tela.
     const poses: Record<string, [number, number, number, number]> = {
-      gancho: [0.1, 0.42, -0.08, 0.95], martelo: [0, 0, 0, 1], espada: [0.08, 0.1, 0, 0.88], laser: [0.1, 0.42, -0.08, 0.95],
+      gancho: [0.1, 0.42, -0.08, 0.95], martelo: [0, 0, 0, 1], adaga: [0.08, 0.1, 0, 0.88], laser: [0.1, 0.42, -0.08, 0.95],
       scanner: [0, 0.25, 0, 1], rede: [0.1, 0.42, -0.08, 0.95],
     };
     for (const id of TOOL_KINDS) {

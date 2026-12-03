@@ -9,8 +9,8 @@ import { RoundedBoxGeometry } from 'three/examples/jsm/geometries/RoundedBoxGeom
  * Convenção: o cabo (empunhadura) fica na origem, de pé no eixo +y — é ali que o punho
  * fecha —, e a frente da ferramenta aponta para -z.
  */
-export type ToolKind = 'gancho' | 'martelo' | 'espada' | 'laser' | 'scanner' | 'rede';
-export const TOOL_KINDS: ToolKind[] = ['gancho', 'martelo', 'espada', 'laser', 'scanner', 'rede'];
+export type ToolKind = 'gancho' | 'martelo' | 'adaga' | 'laser' | 'scanner' | 'rede';
+export const TOOL_KINDS: ToolKind[] = ['gancho', 'martelo', 'adaga', 'laser', 'scanner', 'rede'];
 
 export interface ToolState { time: number; dt: number; firing: boolean; hookOut: boolean }
 export interface ToolModel {
@@ -204,35 +204,35 @@ function buildHammer(): ToolModel {
 }
 
 /**
- * Espada de liga: lâmina larga de aço claro com fio de energia ciano no meio,
- * guarda grafite e laranja. A lâmina sobe no eixo +y; o fio fica de frente (-z).
+ * Adaga de expedição: lâmina curta e larga de aço claro com fio de energia ciano,
+ * guarda pequena grafite e laranja. A lâmina sobe no eixo +y; o fio fica de frente (-z).
  */
-function buildSword(): ToolModel {
+function buildDagger(): ToolModel {
   const g = new THREE.Group();
   grip(g, 0);
   // guarda
-  add(g, box(0.052, 0.026, 0.16, 0.008), FRAME(), [0, 0.1, 0]);
-  add(g, box(0.056, 0.008, 0.18, 0.003), ORANGE(), [0, 0.113, 0]);
-  for (const z of [-0.085, 0.085]) add(g, cyl(0.014, 0.014, 0.034, 10), glow(0x5eead4, 2), [0, 0.1, z], [0, 0, Math.PI / 2]);
-  add(g, box(0.02, 0.05, 0.036, 0.004), STEEL(), [0, 0.14, 0]);
-  // lâmina: perfil afilado no plano y-z, fina em x
+  add(g, box(0.048, 0.022, 0.11, 0.007), FRAME(), [0, 0.1, 0]);
+  add(g, box(0.052, 0.007, 0.124, 0.003), ORANGE(), [0, 0.111, 0]);
+  for (const z of [-0.058, 0.058]) add(g, cyl(0.012, 0.012, 0.03, 10), glow(0x5eead4, 2), [0, 0.1, z], [0, 0, Math.PI / 2]);
+  add(g, box(0.018, 0.036, 0.032, 0.004), STEEL(), [0, 0.13, 0]);
+  // lâmina curta: perfil em folha, com a ponta levemente curvada
   const shape = new THREE.Shape();
-  shape.moveTo(-0.026, 0);
-  shape.lineTo(0.026, 0);
-  shape.lineTo(0.024, 0.42);
-  shape.lineTo(0, 0.5);
-  shape.lineTo(-0.024, 0.42);
+  shape.moveTo(-0.022, 0);
+  shape.lineTo(0.022, 0);
+  shape.quadraticCurveTo(0.03, 0.14, 0.012, 0.24);
+  shape.lineTo(0, 0.28);
+  shape.quadraticCurveTo(-0.02, 0.16, -0.022, 0);
   shape.closePath();
   const geo = new THREE.ExtrudeGeometry(shape, { depth: 0.006, bevelEnabled: true, bevelThickness: 0.004, bevelSize: 0.0035, bevelSegments: 1 });
   geo.translate(0, 0, -0.003);
   geo.rotateY(Math.PI / 2);
   const blade = shared('blade', () => std(0xdbe5ef, 0.8, 0.2));
-  add(g, geo, blade, [0, 0.162, 0]);
+  add(g, geo, blade, [0, 0.148, 0]);
   // fio de energia (aparece dos dois lados da lâmina)
   const edge = glow(0x5eead4, 1.6, true);
-  add(g, box(0.017, 0.36, 0.008, 0.002), edge, [0, 0.162 + 0.2, 0]);
+  add(g, box(0.014, 0.19, 0.008, 0.002), edge, [0, 0.15 + 0.11, 0]);
   const tip = new THREE.Object3D();
-  tip.position.set(0, 0.66, 0);
+  tip.position.set(0, 0.44, 0);
   g.add(tip);
   return {
     group: g, tip,
@@ -337,7 +337,7 @@ export function buildTool(id: ToolKind): ToolModel {
   switch (id) {
     case 'gancho': return buildHookLauncher();
     case 'martelo': return buildHammer();
-    case 'espada': return buildSword();
+    case 'adaga': return buildDagger();
     case 'laser': return buildLaser();
     case 'scanner': return buildScanner();
     case 'rede': return buildNetLauncher();
@@ -357,7 +357,7 @@ export function toolDisplayModel(id: ToolKind): THREE.Group {
   const D = ICON_VIEW;
   const Y = new THREE.Vector3(0, 1, 0).addScaledVector(D, -D.y).normalize();
   const X = new THREE.Vector3().crossVectors(Y, D);
-  const roll = id === 'martelo' ? -0.55 : id === 'espada' ? -0.75 : id === 'scanner' ? 0 : 0.12;
+  const roll = id === 'martelo' ? -0.55 : id === 'adaga' ? -0.75 : id === 'scanner' ? 0 : 0.12;
   const up = Y.clone().multiplyScalar(Math.cos(roll)).addScaledVector(X, Math.sin(roll));
   const m = new THREE.Matrix4();
   if (id === 'martelo' || id === 'scanner') {
@@ -383,6 +383,6 @@ export function toolDisplayModel(id: ToolKind): THREE.Group {
 export function toolInHand(id: ToolKind): THREE.Group {
   const t = buildTool(id);
   t.update({ time: 0.4, dt: 0, firing: false, hookOut: false });
-  t.group.rotation.set(Math.PI / 2, id === 'martelo' || id === 'espada' ? 0 : Math.PI, 0);
+  t.group.rotation.set(Math.PI / 2, id === 'martelo' || id === 'adaga' ? 0 : Math.PI, 0);
   return t.group;
 }

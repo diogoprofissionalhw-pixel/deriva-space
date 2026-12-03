@@ -1,6 +1,6 @@
 import type { Bag } from '../resources/Inventory';
 
-export type StationId = 'basico' | 'avancado' | 'fusao';
+export type StationId = 'basico' | 'avancado' | 'fusao' | 'expedicao';
 
 export interface Recipe {
   id: string;
@@ -18,7 +18,7 @@ export interface Recipe {
 }
 
 export const STATION_NAME: Record<StationId, string> = {
-  basico: 'Fabricador Básico', avancado: 'Fabricador Avançado', fusao: 'Estação de Fusão',
+  basico: 'Fabricador Básico', avancado: 'Fabricador Avançado', fusao: 'Estação de Fusão', expedicao: 'Bancada de Expedição',
 };
 
 export const RECIPES: Recipe[] = [
@@ -36,6 +36,14 @@ export const RECIPES: Recipe[] = [
   { id: 'liga_sucata', nome: 'Liga (reciclagem)', estacao: 'fusao', custo: { sucata: 6, ferro: 1 }, produz: { liga: 1 }, tempo: 8, descricao: 'Menos eficiente, mas usa sucata.' },
   { id: 'supercondutor', nome: 'Supercondutor', estacao: 'fusao', custo: { liga: 1, cristal: 1 }, produz: { supercondutor: 1 }, tempo: 8, descricao: 'Condutor perfeito em temperatura do vácuo.' },
   { id: 'nucleo_ion', nome: 'Núcleo iônico', estacao: 'fusao', custo: { nucleo: 3, supercondutor: 1, liga: 2 }, produz: { nucleo_ion: 1 }, tempo: 15, bloqueada: true, descricao: 'Coração do motor de ionização.' },
+
+  // ── Bancada de Expedição (sobreviver fora da nave) ─────────────────
+  { id: 'tanque_o2', nome: 'Tanque de O₂ básico', estacao: 'expedicao', custo: { placa: 1, agua: 2 }, produz: { tanque_o2: 1 }, tempo: 6, descricao: 'Eletrólise de água num cilindro: +45 s de ar no traje. Vai sozinho quando o ar acaba.' },
+  { id: 'adaga', nome: 'Adaga de expedição', estacao: 'expedicao', custo: { placa: 2, sucata: 4, fiacao: 1 }, produz: { adaga: 1 }, tempo: 8, unica: true, descricao: 'Lâmina curta e rápida com fio de energia. Para os bichos dos planetas.' },
+  { id: 'kit_medico', nome: 'Kit médico', estacao: 'expedicao', custo: { agua: 1, cabo: 2, sucata: 1 }, produz: { kit_medico: 1 }, tempo: 5, descricao: 'Curativos e estimulante: +40 de saúde.' },
+  { id: 'sinalizador', nome: 'Sinalizador (×3)', estacao: 'expedicao', custo: { sucata: 2, cabo: 1, cristal: 1 }, produz: { sinalizador: 3 }, tempo: 5, descricao: 'Luz de arremesso que queima por 60 s. Ilumina cavernas e espanta o escuro.' },
+  { id: 'bolsa_termica', nome: 'Bolsa térmica', estacao: 'expedicao', custo: { placa: 1, fiacao: 1, hidrogenio: 1 }, produz: { bolsa_termica: 1 }, tempo: 5, descricao: 'Reação química que aquece o traje por 2 minutos (contra a hipotermia).' },
+  { id: 'racao', nome: 'Ração de campanha (×2)', estacao: 'expedicao', custo: { fruta: 1, agua: 1 }, produz: { racao: 2 }, tempo: 4, descricao: 'Fruto de Vesper desidratado e embalado. Coma com [F].' },
 
   // ── Fabricador Avançado ───────────────────────────────────────────
   { id: 'rede', nome: 'Rede de captura', estacao: 'avancado', custo: { liga: 2, fiacao: 3, placa: 2 }, produz: { rede: 1 }, tempo: 10, unica: true, bloqueada: true, descricao: 'Captura meteoros de qualquer tamanho (inclusive cristalinos) com segurança.' },

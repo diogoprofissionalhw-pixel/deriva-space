@@ -268,8 +268,37 @@ export function buildItemModel(id: string): THREE.Group {
       for (const r of [0, 1.1]) g.add(M(new THREE.TorusGeometry(0.3, 0.025, 8, 36), steel).rotateX(Math.PI / 2 + r).rotateY(r * 0.5) as THREE.Mesh);
       break;
     }
-    case 'gancho': case 'martelo': case 'espada': case 'laser': case 'scanner': case 'rede':
+    case 'gancho': case 'martelo': case 'adaga': case 'laser': case 'scanner': case 'rede':
       return toolDisplayModel(id as ToolKind);
+    case 'tanque_o2': {
+      // cilindro branco de pé com faixa azul acesa e válvula no topo
+      g.add(M(new THREE.CapsuleGeometry(0.16, 0.42, 6, 20), std('o2tank', 0xeef2f6, 0.35, 0.3)));
+      g.add(M(new THREE.CylinderGeometry(0.165, 0.165, 0.09, 20), glowM('o2band', 0x7fd4ff, 1.8), 0, 0.02, 0));
+      g.add(M(new THREE.CylinderGeometry(0.05, 0.06, 0.1, 12), dark, 0, 0.36, 0));
+      g.add(M(new THREE.TorusGeometry(0.06, 0.016, 8, 16), orange, 0, 0.42, 0).rotateX(Math.PI / 2) as THREE.Mesh);
+      g.add(M(new THREE.BoxGeometry(0.18, 0.02, 0.02), steelDark, 0, 0.42, 0));
+      break;
+    }
+    case 'kit_medico': {
+      g.add(M(new RoundedBoxGeometry(0.5, 0.24, 0.36, 3, 0.05), std('medkit', 0xf4f6f8, 0.1, 0.5)));
+      const red = std('medRed', 0xff3b4e, 0, 0.5, { emissive: 0x801020, emissiveIntensity: 0.4 });
+      g.add(M(new THREE.BoxGeometry(0.2, 0.02, 0.07), red, 0, 0.125, 0));
+      g.add(M(new THREE.BoxGeometry(0.07, 0.02, 0.2), red, 0, 0.125, 0));
+      g.add(M(new THREE.BoxGeometry(0.16, 0.05, 0.05), dark, 0, 0.13, -0.19));
+      break;
+    }
+    case 'sinalizador': {
+      g.add(M(new THREE.CylinderGeometry(0.05, 0.05, 0.42, 12), std('flare', 0xe8502a, 0.1, 0.55)));
+      g.add(M(new THREE.CylinderGeometry(0.052, 0.052, 0.08, 12), dark, 0, -0.15, 0));
+      g.add(M(new THREE.SphereGeometry(0.055, 12, 8), glowM('flareTip', 0xffa040, 3), 0, 0.23, 0));
+      g.rotation.z = 0.5;
+      break;
+    }
+    case 'bolsa_termica': {
+      g.add(M(new RoundedBoxGeometry(0.46, 0.09, 0.34, 3, 0.04), std('heatpack', 0xffb020, 0.1, 0.6)));
+      for (const z of [-0.08, 0, 0.08]) g.add(M(new THREE.BoxGeometry(0.36, 0.012, 0.025), glowM('heatLine', 0xff5a1a, 2), 0, 0.048, z));
+      break;
+    }
     case 'traje': {
       g.add(M(new THREE.SphereGeometry(0.32, 24, 18), std('helmet', 0xf0f3f6, 0.2, 0.4)));
       const visor = M(new THREE.SphereGeometry(0.325, 24, 18, -0.9, 1.8, 0.9, 1.0), std('visor', 0x123a5a, 0.6, 0.1, { emissive: 0x1a6aa0, emissiveIntensity: 0.6 }));

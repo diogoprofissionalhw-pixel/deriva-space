@@ -26,6 +26,11 @@ export const ITEMS: Record<string, ItemDef> = Object.fromEntries([
   I('nucleo', 'Minério do Núcleo', '#ff5edb', 'meteoro', 'Minério raro. Atrai os Vazios.'),
   I('fruta', 'Fruto luminoso', '#4dffd2', 'especial', 'Fruto de Vesper. Comestível [F].'),
   I('fragmento_anel', 'Fragmento do Anel', '#f2f2ff', 'especial', 'Um pedaço de algo que não deveria existir.'),
+  // sobrevivência fora da nave (Bancada de Expedição): na mão, clique para usar
+  I('tanque_o2', 'Tanque de O₂ básico', '#7fd4ff', 'especial', '+45 s de ar no traje. Clique com ele na mão; é usado sozinho quando o ar acaba.'),
+  I('kit_medico', 'Kit médico', '#ff6b7a', 'especial', 'Recupera 40 de saúde. Clique com ele na mão.'),
+  I('sinalizador', 'Sinalizador', '#ff8a3d', 'especial', 'Arremessa uma luz que queima por 60 s. Ótimo para cavernas. Clique com ele na mão.'),
+  I('bolsa_termica', 'Bolsa térmica', '#ffb020', 'especial', 'Mantém o corpo aquecido por 2 minutos no frio. Clique com ela na mão.'),
   // processados
   I('placa', 'Placa de metal', '#b8c4d0', 'processado', 'Estrutura básica.'),
   I('fiacao', 'Fiação', '#ffb86b', 'processado', 'Cabos trançados e isolados.'),
@@ -36,7 +41,7 @@ export const ITEMS: Record<string, ItemDef> = Object.fromEntries([
   I('nucleo_ion', 'Núcleo iônico', '#ff7ae0', 'processado', 'Coração do motor de ionização.'),
   // ferramentas e equipamentos
   I('martelo', 'Martelo de construção', '#ff8c1a', 'ferramenta', 'Constrói e repara módulos da plataforma.'),
-  I('espada', 'Espada de liga', '#5eead4', 'ferramenta', 'Lâmina com fio de energia. Defende você dos bichos dos planetas [clique para golpear].'),
+  I('adaga', 'Adaga de expedição', '#5eead4', 'ferramenta', 'Lâmina curta com fio de energia, feita na Bancada de Expedição. Defende você dos bichos dos planetas [clique para golpear].'),
   I('gancho', 'Lançador de gancho', '#00e5ff', 'ferramenta', 'Dispara uma garra magnética presa a um cabo: puxa sucata e meteoros pequenos até a plataforma.'),
   I('scanner', 'Scanner de fragmentos', '#5eead4', 'ferramenta', 'Escaneia destroços para descobrir receitas.'),
   I('laser', 'Laser de corte', '#ff5078', 'ferramenta', 'Minera meteoros. Cuidado com cristais.'),

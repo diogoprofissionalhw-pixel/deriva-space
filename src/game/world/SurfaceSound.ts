@@ -1,0 +1,271 @@
+import { config } from '../core/Settings';
+
+/**
+ * Som dos planetas, gerado na hora com Web Audio (sem arquivos): vento (ou o
+ * ronco do chão na lua sem ar), chamados de coisas ao longe, os passos do
+ * colosso, o susto quando o vigia some e o zumbido grave dos monólitos.
+ * Segue a opção "Som ambiente" das configurações.
+ */
+export class SurfaceSound {
+  private ctx: AudioContext | null = null;
+  private master: GainNode | null = null;
+  private verb: DelayNode | null = null;
+  private humGain: GainNode | null = null;
+  private noise: AudioBuffer | null = null;
+  private planet = '';
+  private callTimer = 0;
+
+  start(planet: string) {
+    this.stop();
+    const AC = window.AudioContext ?? (window as unknown as { webkitAudioContext?: typeof AudioContext }).webkitAudioContext;
+    if (!AC) return;
+    let ctx: AudioContext;
+    try { ctx = new AC(); } catch { return; }
+    this.ctx = ctx;
+    this.planet = planet;
+    const now = ctx.currentTime;
+    const master = ctx.createGain();
+    master.gain.setValueAtTime(0, now);
+    master.gain.linearRampToValueAtTime(this.volume, now + 4);
+    master.connect(ctx.destination);
+    this.master = master;
+    // eco longo e escuro (lugar grande e vazio)
+    const verb = ctx.createDelay(2);
+    verb.delayTime.value = 0.62;
+    const fb = ctx.createGain();
+    fb.gain.value = 0.55;
+    const damp = ctx.createBiquadFilter();
+    damp.type = 'lowpass';
+    damp.frequency.value = 1400;
+    verb.connect(damp).connect(fb).connect(verb);
+    const wet = ctx.createGain();
+    wet.gain.value = 0.5;
+    damp.connect(wet).connect(master);
+    this.verb = verb;
+
+    const len = ctx.sampleRate * 3;
+    const buf = ctx.createBuffer(1, len, ctx.sampleRate);
+    const d = buf.getChannelData(0);
+    for (let i = 0; i < len; i++) d[i] = Math.random() * 2 - 1;
+    this.noise = buf;
+
+    // fundo: vento uivando (Hydra), chiado de insetos e drone (Vesper), ronco grave (Cinza)
+    const bed = ctx.createBufferSource();
+    bed.buffer = buf;
+    bed.loop = true;
+    const f = ctx.createBiquadFilter();
+    const g = ctx.createGain();
+    const lfo = ctx.createOscillator();
+    const lfoG = ctx.createGain();
+    if (planet === 'hydra') {
+      f.type = 'bandpass'; f.frequency.value = 650; f.Q.value = 5; g.gain.value = 0.09;
+      lfo.frequency.value = 0.09; lfoG.gain.value = 380; lfo.connect(lfoG).connect(f.frequency);
+    } else if (planet === 'vesper') {
+      f.type = 'bandpass'; f.frequency.value = 3200; f.Q.value = 1.2; g.gain.value = 0.02;
+      lfo.frequency.value = 6.5; lfoG.gain.value = 0.012; lfo.connect(lfoG).connect(g.gain);
+    } else {
+      f.type = 'lowpass'; f.frequency.value = 110; f.Q.value = 0.7; g.gain.value = 0.16;
+      lfo.frequency.value = 0.05; lfoG.gain.value = 40; lfo.connect(lfoG).connect(f.frequency);
+    }
+    lfo.start();
+    bed.connect(f).connect(g).connect(master);
+    bed.start();
+    const drone = ctx.createOscillator();
+    drone.type = 'sawtooth';
+    drone.frequency.value = planet === 'vesper' ? 41.2 : planet === 'hydra' ? 49 : 36.7;
+    const dl = ctx.createBiquadFilter();
+    dl.type = 'lowpass'; dl.frequency.value = 160;
+    const dg = ctx.createGain();
+    dg.gain.value = 0.035;
+    drone.connect(dl).connect(dg).connect(master);
+    drone.start();
+
+    // zumbido dos monólitos (batimento entre duas notas graves), ligado pela distância
+    const hum = ctx.createGain();
+    hum.gain.value = 0;
+    for (const [fr, type] of [[55, 'sine'], [55.8, 'sine'], [110.4, 'triangle'], [164.9, 'sine']] as [number, OscillatorType][]) {
+      const o = ctx.createOscillator();
+      o.type = type;
+      o.frequency.value = fr;
+      const og = ctx.createGain();
+      og.gain.value = fr > 100 ? 0.05 : 0.12;
+      o.connect(og).connect(hum);
+      o.start();
+    }
+    hum.connect(master);
+    hum.connect(verb);
+    this.humGain = hum;
+    this.callTimer = 6 + Math.random() * 8;
+    if (ctx.state === 'suspended') {
+      const go = () => { void ctx.resume(); window.removeEventListener('pointerdown', go, true); window.removeEventListener('keydown', go, true); };
+      window.addEventListener('pointerdown', go, true);
+      window.addEventListener('keydown', go, true);
+      void ctx.resume();
+    }
+  }
+
+  stop() {
+    const ctx = this.ctx;
+    if (!ctx) return;
+    this.ctx = null;
+    const m = this.master;
+    this.master = this.verb = this.humGain = null;
+    if (m) {
+      m.gain.cancelScheduledValues(ctx.currentTime);
+      m.gain.setValueAtTime(m.gain.value, ctx.currentTime);
+      m.gain.linearRampToValueAtTime(0, ctx.currentTime + 1.2);
+    }
+    setTimeout(() => { void ctx.close(); }, 1400);
+  }
+
+  private get volume() { return config.ambience ? 0.55 : 0; }
+
+  update(dt: number) {
+    const ctx = this.ctx;
+    if (!ctx || !this.master) return;
+    this.master.gain.setTargetAtTime(this.volume, ctx.currentTime, 0.5);
+    this.callTimer -= dt;
+    if (this.callTimer <= 0) {
+      this.callTimer = 14 + Math.random() * 22;
+      this.call();
+    }
+  }
+
+  /** Saída com posição esquerda/direita aleatória (coisas ao longe). */
+  private out(pan: number, gain: number): GainNode | null {
+    const ctx = this.ctx;
+    if (!ctx || !this.master || !this.verb) return null;
+    const g = ctx.createGain();
+    g.gain.value = gain;
+    const p = ctx.createStereoPanner();
+    p.pan.value = pan;
+    g.connect(p);
+    p.connect(this.master);
+    p.connect(this.verb);
+    return g;
+  }
+
+  /** Um chamado ao longe: gemido metálico (Cinza), canto grave (Hydra), estalos (Vesper). */
+  private call() {
+    const ctx = this.ctx;
+    if (!ctx) return;
+    const t = ctx.currentTime, pan = Math.random() * 1.8 - 0.9;
+    const out = this.out(pan, 0.55);
+    if (!out) return;
+    if (this.planet === 'hydra') {
+      const o = ctx.createOscillator();
+      o.type = 'sine';
+      const f0 = 230 + Math.random() * 80;
+      o.frequency.setValueAtTime(f0, t);
+      o.frequency.exponentialRampToValueAtTime(f0 * 0.62, t + 3.8);
+      const vib = ctx.createOscillator(), vg = ctx.createGain();
+      vib.frequency.value = 4.5; vg.gain.value = 7;
+      vib.connect(vg).connect(o.frequency);
+      const e = ctx.createGain();
+      e.gain.setValueAtTime(0, t);
+      e.gain.linearRampToValueAtTime(0.12, t + 1.2);
+      e.gain.exponentialRampToValueAtTime(0.0001, t + 4.4);
+      o.connect(e).connect(out);
+      o.start(t); vib.start(t); o.stop(t + 4.6); vib.stop(t + 4.6);
+    } else if (this.planet === 'vesper') {
+      const n = 6 + Math.floor(Math.random() * 9);
+      for (let i = 0; i < n; i++) {
+        const s = ctx.createBufferSource();
+        s.buffer = this.noise;
+        const hp = ctx.createBiquadFilter();
+        hp.type = 'bandpass'; hp.frequency.value = 2200 + Math.random() * 1800; hp.Q.value = 6;
+        const e = ctx.createGain();
+        const ti = t + i * (0.05 + Math.random() * 0.04);
+        e.gain.setValueAtTime(0.5, ti);
+        e.gain.exponentialRampToValueAtTime(0.0001, ti + 0.035);
+        s.connect(hp).connect(e).connect(out);
+        s.start(ti, Math.random() * 2, 0.05);
+      }
+      const croak = ctx.createOscillator();
+      croak.type = 'square';
+      croak.frequency.setValueAtTime(85, t + 0.8);
+      croak.frequency.linearRampToValueAtTime(62, t + 1.6);
+      const lp = ctx.createBiquadFilter();
+      lp.type = 'lowpass'; lp.frequency.value = 300;
+      const ce = ctx.createGain();
+      ce.gain.setValueAtTime(0, t + 0.8);
+      ce.gain.linearRampToValueAtTime(0.08, t + 0.95);
+      ce.gain.exponentialRampToValueAtTime(0.0001, t + 1.8);
+      croak.connect(lp).connect(ce).connect(out);
+      croak.start(t + 0.8); croak.stop(t + 1.9);
+    } else {
+      const bp = ctx.createBiquadFilter();
+      bp.type = 'bandpass'; bp.Q.value = 9;
+      bp.frequency.setValueAtTime(280, t);
+      bp.frequency.exponentialRampToValueAtTime(820, t + 2.2);
+      bp.frequency.exponentialRampToValueAtTime(240, t + 3.6);
+      const e = ctx.createGain();
+      e.gain.setValueAtTime(0, t);
+      e.gain.linearRampToValueAtTime(0.22, t + 0.9);
+      e.gain.exponentialRampToValueAtTime(0.0001, t + 3.8);
+      for (const fr of [68, 71.3, 103]) {
+        const o = ctx.createOscillator();
+        o.type = 'sawtooth'; o.frequency.value = fr;
+        o.connect(bp);
+        o.start(t); o.stop(t + 3.9);
+      }
+      bp.connect(e).connect(out);
+    }
+  }
+
+  /** Passo do colosso: estrondo grave (mais fraco e atrasado quanto mais longe). */
+  boom(vol: number, delay: number) {
+    const ctx = this.ctx;
+    if (!ctx) return;
+    const t = ctx.currentTime + delay;
+    const out = this.out((Math.random() - 0.5) * 0.6, vol);
+    if (!out) return;
+    const o = ctx.createOscillator();
+    o.type = 'sine';
+    o.frequency.setValueAtTime(58, t);
+    o.frequency.exponentialRampToValueAtTime(24, t + 1.2);
+    const e = ctx.createGain();
+    e.gain.setValueAtTime(0.0001, t);
+    e.gain.exponentialRampToValueAtTime(0.7, t + 0.04);
+    e.gain.exponentialRampToValueAtTime(0.0001, t + 1.8);
+    o.connect(e).connect(out);
+    o.start(t); o.stop(t + 1.9);
+    const s = ctx.createBufferSource();
+    s.buffer = this.noise;
+    const lp = ctx.createBiquadFilter();
+    lp.type = 'lowpass'; lp.frequency.value = 180;
+    const ne = ctx.createGain();
+    ne.gain.setValueAtTime(0.5, t);
+    ne.gain.exponentialRampToValueAtTime(0.0001, t + 1.1);
+    s.connect(lp).connect(ne).connect(out);
+    s.start(t, 0, 1.2);
+  }
+
+  /** Susto: acorde dissonante agudo que cresce e some. */
+  sting(vol: number) {
+    const ctx = this.ctx;
+    if (!ctx) return;
+    const t = ctx.currentTime;
+    const out = this.out(0, vol * 0.5);
+    if (!out) return;
+    for (const fr of [932, 988, 1397, 2093]) {
+      const o = ctx.createOscillator();
+      o.type = fr > 1500 ? 'sine' : 'triangle';
+      o.frequency.setValueAtTime(fr, t);
+      o.frequency.linearRampToValueAtTime(fr * 0.97, t + 1.6);
+      const e = ctx.createGain();
+      e.gain.setValueAtTime(0, t);
+      e.gain.linearRampToValueAtTime(0.09, t + 0.06);
+      e.gain.exponentialRampToValueAtTime(0.0001, t + 1.7);
+      o.connect(e).connect(out);
+      o.start(t); o.stop(t + 1.8);
+    }
+  }
+
+  /** Zumbido dos monólitos: 0 longe, 1 colado. */
+  hum(k: number) {
+    const ctx = this.ctx;
+    if (!ctx || !this.humGain) return;
+    this.humGain.gain.setTargetAtTime(k * 0.5, ctx.currentTime, 0.4);
+  }
+}

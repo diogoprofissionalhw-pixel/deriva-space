@@ -11,7 +11,7 @@ export interface Job { recipeId: string; progress: number }
  * A fabricação continua enquanto você está longe da bancada.
  */
 export class Crafting {
-  queues: Record<StationId, Job[]> = { basico: [], avancado: [], fusao: [] };
+  queues: Record<StationId, Job[]> = { basico: [], avancado: [], fusao: [], expedicao: [] };
   unlockedRecipes = new Set<string>();
   unlockedModules = new Set<ModuleId>();
   scanProgress: Record<string, number> = {};

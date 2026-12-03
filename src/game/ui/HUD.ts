@@ -139,7 +139,8 @@ export class HUD {
     this.slotNameT -= 0.1;
     const cur = slots[g.tools.selected];
     const nameEl = this.q('.slot-name');
-    nameEl.textContent = cur ? (cur.kind === 'tool' ? TOOL_INFO[cur.id as ToolId].nome : ITEMS[cur.id]?.nome ?? '') : g.tools.emptyHand ? 'Mão vazia · H ou o mesmo número pega de volta' : '';
+    const usable = cur?.kind === 'item' && ['tanque_o2', 'kit_medico', 'sinalizador', 'bolsa_termica'].includes(cur.id);
+    nameEl.textContent = cur ? (cur.kind === 'tool' ? TOOL_INFO[cur.id as ToolId].nome : `${ITEMS[cur.id]?.nome ?? ''}${usable ? ' · clique para usar' : ''}`) : g.tools.emptyHand ? 'Mão vazia · H ou o mesmo número pega de volta' : '';
     nameEl.style.opacity = this.slotNameT > 0 ? '1' : '0';
 
     // modo dupla

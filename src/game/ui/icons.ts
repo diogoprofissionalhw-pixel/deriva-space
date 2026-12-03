@@ -127,7 +127,7 @@ function flatIcon(id: string): string {
       g.fillStyle = '#ff8c1a'; g.fillRect(-5, -6, 10, 40);
       g.fillStyle = '#c9d2dc'; g.beginPath(); g.roundRect(-22, -26, 44, 18, 4); g.fill();
       break;
-    case 'espada':
+    case 'adaga':
       g.rotate(0.75);
       g.fillStyle = '#20252c'; g.fillRect(-4, 14, 8, 20);
       g.fillStyle = '#ff8c1a'; g.fillRect(-14, 10, 28, 6);
