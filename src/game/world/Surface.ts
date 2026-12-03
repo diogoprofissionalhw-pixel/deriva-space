@@ -131,7 +131,7 @@ export class Surface implements TargetSource {
   }
 
   /**
-   * Entrada na atmosfera: monta o relevo com o nível de referência em `groundY`
+   * O globo virou chão (ver `Descent`): monta o relevo com o nível de referência em `groundY`
    * (bem abaixo da plataforma) em volta de `origin`, e troca o céu.
    */
   prepare(planet: PlanetDef, seed: number, groundY: number, origin: THREE.Vector3) {
@@ -151,6 +151,7 @@ export class Surface implements TargetSource {
     g.scene.background = this.skyColor;
     g.scene.fog = this.fog;
     g.space.sky.visible = planet.verEstrelas;
+    g.skyPlanets.show(planet);
     this.setAir(1);
   }
 
@@ -165,7 +166,8 @@ export class Surface implements TargetSource {
     const space = new THREE.Color(0x02030a);
     this.skyColor.copy(space).lerp(new THREE.Color(p.ceu), p.atmosfera === null ? 1 : 0.3 + 0.7 * k);
     this.fog.color.copy(space).lerp(new THREE.Color(p.neblina), p.atmosfera === null ? 1 : 0.45 + 0.55 * k);
-    this.fog.density = p.neblinaDensidade * (0.12 + 0.88 * k * k);
+    // sem ar a neblina não muda com a altura (esconde a borda do chão lá longe)
+    this.fog.density = p.atmosfera === null ? p.neblinaDensidade : p.neblinaDensidade * (0.12 + 0.88 * k * k);
   }
 
   /**
@@ -215,6 +217,7 @@ export class Surface implements TargetSource {
     if (this.saved) { g.scene.background = this.saved.bg; g.scene.fog = this.saved.fog; }
     this.saved = null;
     g.space.sky.visible = true;
+    g.skyPlanets.show(null);
     g.player.gravity = 7.5;
     this.planet = null;
     this.pad = null;

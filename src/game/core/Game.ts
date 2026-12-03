@@ -37,7 +37,7 @@ import { Navigation } from '../platform/Navigation';
 import { buildLandmarks } from '../world/regions';
 import type { Target } from '../world/targets';
 import { Surface } from '../world/Surface';
-import { buildPlanetGlobes, type PlanetDef } from '../world/planets';
+import { buildPlanetGlobes, buildSkyPlanets, type PlanetDef } from '../world/planets';
 import { Descent, aboveAtmosphere } from '../world/Descent';
 import { StarMap } from '../ui/StarMap';
 import type { Collider } from '../player/Player';
@@ -89,6 +89,8 @@ export class Game {
   private mineAcc = 0;
   readonly starMap: StarMap;
   private globes: ReturnType<typeof buildPlanetGlobes>;
+  /** Os outros planetas no céu, quando a plataforma está num planeta. */
+  readonly skyPlanets: ReturnType<typeof buildSkyPlanets>;
   private fade = document.createElement('div');
   private transitioning = false;
   /** Célula da plataforma sob a mira (até 5 m). */
@@ -124,6 +126,7 @@ export class Game {
     this.scene.add(this.camera);
     this.landmarks = buildLandmarks(this.scene);
     this.globes = buildPlanetGlobes(this.scene);
+    this.skyPlanets = buildSkyPlanets(this.scene);
 
     // pós-processamento: brilho das luzes neon
     this.composer = new EffectComposer(this.renderer);
@@ -268,8 +271,8 @@ export class Game {
   }
 
   /**
-   * O espaço some (sucata, meteoros, marcos e globos): a plataforma entrou na
-   * atmosfera de um planeta (ver `Descent`).
+   * O espaço some (sucata, meteoros, marcos e globos): a plataforma chegou
+   * ao planeta e o globo virou chão (ver `Descent`).
    */
   enterAtmosphere() {
     for (const p of this.debris.pieces) { p.dead = true; this.scene.remove(p.object); }
@@ -289,7 +292,7 @@ export class Game {
     this.descent.landedNow(planet);
   }
 
-  /** Decola: a plataforma volta ao espaço, logo acima da atmosfera. */
+  /** Decola: a plataforma volta ao espaço, perto do globo. */
   takeoff() {
     if (this.transitioning || !this.surface.active) return;
     const planet = this.surface.planet!;
@@ -571,6 +574,7 @@ export class Game {
       }
       followCamera(this.space, this.camera);
       this.globes.update(this.camera.position, this.time);
+      this.skyPlanets.update(this.camera.position, this.time);
       const s = this.survival;
       const cls = s.health < 35 || (!s.pressurized && s.suitO2 < 10) ? 'hurt' : s.temperature < 8 ? 'cold' : '';
       this.vignette.className = `vignette ${cls}`;

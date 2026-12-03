@@ -374,5 +374,14 @@ body.title-mode .menu-btn, body.title-mode .paused-hint { display: none !importa
 /* entrada na atmosfera: plasma nas bordas e clarão de névoa */
 .atm-entry { position: fixed; inset: 0; z-index: 1; pointer-events: none; display: none; --plasma: 0; --haze: 0; --haze-color: #ffffff; }
 .atm-entry::before { content: ''; position: absolute; inset: -2%; opacity: var(--plasma); background: radial-gradient(ellipse at 50% 55%, transparent 28%, rgba(255,110,30,0.35) 56%, rgba(255,180,80,0.85) 80%, rgba(255,245,220,1) 100%); animation: atmFlicker .08s infinite alternate; }
-.atm-entry::after { content: ''; position: absolute; inset: 0; opacity: var(--haze); background: radial-gradient(circle at 50% 45%, var(--haze-color), color-mix(in srgb, var(--haze-color) 65%, #000)); }
+.atm-entry::after { content: ''; position: absolute; inset: 0; opacity: var(--haze);
+  background:
+    radial-gradient(38% 26% at 30% 40%, color-mix(in srgb, var(--haze-color) 55%, #fff) 0%, transparent 72%),
+    radial-gradient(44% 30% at 70% 62%, color-mix(in srgb, var(--haze-color) 70%, #fff) 0%, transparent 72%),
+    radial-gradient(30% 22% at 52% 20%, color-mix(in srgb, var(--haze-color) 60%, #fff) 0%, transparent 72%),
+    radial-gradient(circle at 50% 45%, var(--haze-color), color-mix(in srgb, var(--haze-color) 70%, #000));
+  background-size: 170% 170%, 190% 190%, 150% 150%, 100% 100%;
+  animation: atmClouds 2.4s linear infinite; }
+/* nuvens passando para cima: a plataforma está descendo */
+@keyframes atmClouds { from { background-position: 0% 100%, 100% 100%, 50% 100%, 0 0; } to { background-position: 0% 0%, 100% 0%, 50% 0%, 0 0; } }
 @keyframes atmFlicker { from { filter: brightness(0.85); transform: scale(1); } to { filter: brightness(1.2); transform: scale(1.02); } }

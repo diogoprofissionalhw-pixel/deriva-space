@@ -93,6 +93,28 @@ function globeTexture(p: PlanetDef): THREE.Texture {
   return t;
 }
 
+/** Globo com textura e, se houver ar, o brilho da atmosfera em volta (raio 1). */
+function makeGlobe(p: PlanetDef, glow = 0) {
+  const g = new THREE.Group();
+  const tex = globeTexture(p);
+  const lit = p.id === 'vesper' ? 0.35 : glow;
+  const globe = new THREE.Mesh(new THREE.SphereGeometry(1, 64, 32), new THREE.MeshStandardMaterial({
+    map: tex, roughness: 0.9, metalness: 0,
+    emissive: lit ? 0xffffff : 0x000000, emissiveMap: lit ? tex : null, emissiveIntensity: lit,
+  }));
+  g.add(globe);
+  if (p.atmosfera !== null) {
+    const atm = new THREE.Mesh(new THREE.SphereGeometry(1.08, 48, 24), new THREE.ShaderMaterial({
+      transparent: true, depthWrite: false, blending: THREE.AdditiveBlending, side: THREE.BackSide,
+      uniforms: { uColor: { value: new THREE.Color(p.atmosfera) } },
+      vertexShader: 'varying vec3 vN; varying vec3 vV; void main(){ vN = normalize(normalMatrix*normal); vec4 mv = modelViewMatrix*vec4(position,1.0); vV = normalize(-mv.xyz); gl_Position = projectionMatrix*mv; }',
+      fragmentShader: 'uniform vec3 uColor; varying vec3 vN; varying vec3 vV; void main(){ float f = pow(1.0 - abs(dot(vN, vV)), 2.5); gl_FragColor = vec4(uColor, f); }',
+    }));
+    g.add(atm);
+  }
+  return { g, globe };
+}
+
 /**
  * Globos dos planetas vistos do espaço. Quando estão além do alcance da
  * câmera, são desenhados mais perto e menores, na mesma direção e com o
@@ -102,21 +124,7 @@ export function buildPlanetGlobes(scene: THREE.Scene) {
   const group = new THREE.Group();
   scene.add(group);
   const items = PLANETS.map((p) => {
-    const g = new THREE.Group();
-    const globe = new THREE.Mesh(new THREE.SphereGeometry(1, 64, 32), new THREE.MeshStandardMaterial({
-      map: globeTexture(p), roughness: 0.9, metalness: 0,
-      emissive: p.id === 'vesper' ? 0xffffff : 0x000000, emissiveMap: p.id === 'vesper' ? globeTexture(p) : null, emissiveIntensity: p.id === 'vesper' ? 0.35 : 0,
-    }));
-    g.add(globe);
-    if (p.atmosfera !== null) {
-      const atm = new THREE.Mesh(new THREE.SphereGeometry(1.08, 48, 24), new THREE.ShaderMaterial({
-        transparent: true, depthWrite: false, blending: THREE.AdditiveBlending, side: THREE.BackSide,
-        uniforms: { uColor: { value: new THREE.Color(p.atmosfera) } },
-        vertexShader: 'varying vec3 vN; varying vec3 vV; void main(){ vN = normalize(normalMatrix*normal); vec4 mv = modelViewMatrix*vec4(position,1.0); vV = normalize(-mv.xyz); gl_Position = projectionMatrix*mv; }',
-        fragmentShader: 'uniform vec3 uColor; varying vec3 vN; varying vec3 vV; void main(){ float f = pow(1.0 - abs(dot(vN, vV)), 2.5); gl_FragColor = vec4(uColor, f); }',
-      }));
-      g.add(atm);
-    }
+    const { g, globe } = makeGlobe(p);
     group.add(g);
     return { p, g, globe };
   });
@@ -131,6 +139,59 @@ export function buildPlanetGlobes(scene: THREE.Scene) {
         g.scale.setScalar(p.raio * k);
         globe.rotation.y = time * 0.003;
       }
+    },
+  };
+}
+
+/** Distância (m) em que os planetas do céu são desenhados, em volta da câmera. */
+const SKY_R = 800;
+
+/**
+ * Os outros planetas no céu de quem está num planeta. Fixos: a direção na
+ * horizontal é a de verdade, a altura no céu é escolhida para ficarem à vista
+ * (o mais perto mais alto) e o tamanho é o aparente. Em planeta com ar ficam
+ * pálidos, como uma lua de dia.
+ */
+export function buildSkyPlanets(scene: THREE.Scene) {
+  const group = new THREE.Group();
+  group.visible = false;
+  scene.add(group);
+  const items = PLANETS.map((p) => {
+    const { g, globe } = makeGlobe(p, 0.28);
+    g.traverse((o) => {
+      o.renderOrder = -9;
+      const m = (o as THREE.Mesh).material as (THREE.Material & { fog?: boolean }) | undefined;
+      if (m) { m.depthWrite = false; m.fog = false; }
+    });
+    group.add(g);
+    return { p, g, globe, mat: globe.material as THREE.MeshStandardMaterial };
+  });
+  return {
+    group,
+    /** Mostra o céu visto de `home` (ou esconde, no espaço). */
+    show(home: PlanetDef | null) {
+      group.visible = !!home;
+      if (!home) return;
+      const others = items.filter((i) => i.p !== home).sort((a, b) => a.p.pos.distanceTo(home.pos) - b.p.pos.distanceTo(home.pos));
+      for (const i of items) i.g.visible = i.p !== home;
+      others.forEach((i, n) => {
+        const d = i.p.pos.clone().sub(home.pos);
+        const az = Math.atan2(d.x, d.z);
+        const el = n === 0 ? 0.42 : 0.24;
+        const dir = new THREE.Vector3(Math.sin(az) * Math.cos(el), Math.sin(el), Math.cos(az) * Math.cos(el));
+        const ang = Math.asin(Math.min(0.5, i.p.raio / d.length()));
+        i.g.position.copy(dir).multiplyScalar(SKY_R);
+        i.g.scale.setScalar(SKY_R * Math.tan(ang));
+        const pale = home.atmosfera !== null;
+        i.mat.transparent = pale;
+        i.mat.opacity = pale ? 0.55 : 1;
+        i.mat.needsUpdate = true;
+      });
+    },
+    update(cam: THREE.Vector3, time: number) {
+      if (!group.visible) return;
+      group.position.copy(cam);
+      for (const i of items) i.globe.rotation.y = time * 0.003;
     },
   };
 }

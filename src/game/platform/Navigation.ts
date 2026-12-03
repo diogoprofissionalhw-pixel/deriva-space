@@ -3,14 +3,14 @@ import type { Game } from '../core/Game';
 import { bus } from '../core/EventBus';
 import { regionAt, DEEP_SPACE, REGIONS, type Region } from '../world/regions';
 import { PLANETS, type PlanetDef } from '../world/planets';
-import { ATMOSPHERE, spaceAltitude } from '../world/Descent';
+import { ENTRY_ALT, spaceAltitude } from '../world/Descent';
 
 export interface Destination { id: string; nome: string; kind: 'planeta' | 'regiao'; pos: THREE.Vector3; chegada: number }
 
 /** Todos os destinos do mapa estelar. */
 export function destinations(): Destination[] {
   return [
-    ...PLANETS.map((p) => ({ id: p.id, nome: p.nome, kind: 'planeta' as const, pos: p.pos, chegada: p.raio + ATMOSPHERE - 60 })),
+    ...PLANETS.map((p) => ({ id: p.id, nome: p.nome, kind: 'planeta' as const, pos: p.pos, chegada: p.raio + ENTRY_ALT })),
     ...REGIONS.map((r) => ({ id: r.id, nome: r.nome, kind: 'regiao' as const, pos: r.center, chegada: r.radius * 0.5 })),
   ];
 }
@@ -19,7 +19,7 @@ export function destinations(): Destination[] {
  * Navegação: no Leme [E], W/S aceleram e A/D giram. [R] liga a navegação
  * automática (a plataforma segue em frente sozinha, W/S mudam a potência).
  * [M] abre o mapa estelar e traça rota (cruzeiro 3x fora das regiões).
- * A 1000 m de um planeta a plataforma entra sozinha na atmosfera e desce
+ * A 100 m do globo de um planeta começa a descida automática até o chão
  * (ver `Descent`); pousada, [P] no leme decola.
  * Cada propulsor ligado por fio deixa a plataforma mais rápida.
  */
@@ -120,17 +120,18 @@ export class Navigation {
     if (this.piloting && (!helm || inp.wasPressed('KeyE') || inp.wasPressed('Escape'))) this.exit();
     if (!helm && this.cruise > 0) this.setCruise(0);
 
-    // planeta à vista; a 1000 m a plataforma entra sozinha na atmosfera
+    // planeta à vista: a 100 m do globo começa a descida automática
     const group = g.platform.group;
     const descent = g.descent;
     this.findPlanet();
-    if (!this.landed && !descent.busy && this.nearPlanet && this.planetAlt <= ATMOSPHERE) descent.enter(this.nearPlanet);
+    if (!this.landed && !descent.busy && this.nearPlanet && this.planetAlt <= ENTRY_ALT) descent.enter(this.nearPlanet);
     if (this.piloting && inp.wasPressed('KeyP')) {
       if (this.landed) { g.takeoff(); return; }
-      bus.emit('toast', { text: descent.busy ? 'Descendo: o pouso é automático aos 100 m' : 'Para pousar, leve a plataforma até 1000 m de um planeta', tone: 'info' });
+      bus.emit('toast', { text: descent.busy ? 'A descida é automática: segure-se' : 'Para pousar, leve a plataforma até 100 m de um planeta', tone: 'info' });
     }
-    if (this.piloting && inp.wasPressed('KeyM')) { if (descent.inAtmosphere) bus.emit('toast', { text: 'O mapa estelar só funciona no espaço', tone: 'info' }); else g.starMap.show(); }
-    if (this.landed || descent.phase === 'landing') {
+    if (this.piloting && inp.wasPressed('KeyM')) { if (descent.inAtmosphere || descent.busy) bus.emit('toast', { text: 'O mapa estelar só funciona no espaço', tone: 'info' }); else g.starMap.show(); }
+    // pousada ou descendo: quem move a plataforma é a descida
+    if (this.landed || descent.busy) {
       if (this.landed) for (const c of g.platform.cells.values()) if (c.type === 'propulsor') c.mesh.userData.thrust = 0;
       return;
     }
@@ -168,7 +169,7 @@ export class Navigation {
       const to = this.autopilot.pos.clone().sub(group.position);
       to.y = 0;
       const dist = to.length();
-      // planeta: segue direto até a atmosfera (a entrada desliga o piloto automático)
+      // planeta: segue direto até o globo (a descida desliga o piloto automático)
       if (dist < this.autopilot.chegada && this.autopilot.kind !== 'planeta') {
         bus.emit('toast', { text: `Chegamos: ${this.autopilot.nome}`, tone: 'good' });
         this.autopilot = null;
@@ -211,10 +212,10 @@ export class Navigation {
     if (this.velocity.lengthSq() < 1e-6 && Math.abs(this.yawRate) < 1e-5) { if (!inAir) this.checkRegion(); return; }
 
     const next = group.position.clone().addScaledVector(this.velocity, dt);
-    // não atravessar planetas (no espaço)
+    // não atravessar planetas (no espaço); a descida começa antes, a 100 m
     if (!inAir) for (const p of PLANETS) {
       const d = next.clone().sub(p.pos);
-      const min = p.raio + 250;
+      const min = p.raio + 40;
       if (d.length() < min) { next.copy(p.pos).addScaledVector(d.normalize(), min); this.velocity.multiplyScalar(0.5); }
     }
     this.moveTo(next, this.yawRate * dt);
@@ -222,7 +223,7 @@ export class Navigation {
     if (!inAir) this.checkRegion();
   }
 
-  /** Planeta mais próximo a até 4 km da superfície (para o HUD e a entrada na atmosfera). */
+  /** Planeta mais próximo a até 4 km da superfície (para o HUD e o início da descida). */
   private findPlanet() {
     this.nearPlanet = null;
     this.planetAlt = Infinity;
@@ -259,8 +260,8 @@ export class Navigation {
     if (this.piloting && (!helm || inp.wasPressed('KeyE') || inp.wasPressed('Escape'))) this.exit();
     this.findPlanet();
     if (this.piloting) {
-      if (inp.wasPressed('KeyP')) { if (this.landed) g.net!.act({ k: 'takeoff' }); else bus.emit('toast', { text: 'Para pousar, leve a plataforma até 1000 m de um planeta', tone: 'info' }); }
-      if (inp.wasPressed('KeyM') && !g.descent.inAtmosphere) g.starMap.show();
+      if (inp.wasPressed('KeyP')) { if (this.landed) g.net!.act({ k: 'takeoff' }); else bus.emit('toast', { text: g.descent.busy ? 'A descida é automática: segure-se' : 'Para pousar, leve a plataforma até 100 m de um planeta', tone: 'info' }); }
+      if (inp.wasPressed('KeyM') && !g.descent.inAtmosphere && !g.descent.busy) g.starMap.show();
       let th = 0, st = 0;
       if (!inp.uiCapture) {
         if (inp.wasPressed('KeyR') && !g.descent.inAtmosphere) this.setCruise(this.cruise > 0 ? 0 : 1);

@@ -5,6 +5,7 @@ import { itemIcon } from './icons';
 import { TOOL_INFO, type ToolId } from '../player/Tools';
 import { REGIONS } from '../world/regions';
 import { PLANETS } from '../world/planets';
+import { ENTRY_ALT } from '../world/Descent';
 
 /**
  * HUD enxuto (estilo Raft): mira, 3 barras vitais, barra de itens com
@@ -35,7 +36,7 @@ export class HUD {
       <div class="hint"></div>
       <div class="alert"></div>
       <div class="compass"></div>
-      <div class="altimeter"><small>Altitude</small><b></b><div class="alt-bar"><i></i><em class="m1000"></em><em class="m100"></em></div><span></span></div>
+      <div class="altimeter"><small>Altitude</small><b></b><div class="alt-bar"><i></i><em class="m100"></em></div><span></span></div>
       <div class="banner"><b></b><span></span></div>
       <div class="toasts"></div>
       <div class="party"></div>`;
@@ -173,9 +174,9 @@ export class HUD {
       }).join('');
       const auto = nav.cruise > 0 ? `<b class="auto">Automático ${Math.round(nav.cruise * 100)}%</b> · ` : '';
       const d = g.descent;
-      const near = nav.nearPlanet ? `<b class="land">${nav.nearPlanet.nome}: atmosfera em ${Math.max(0, Math.round(nav.planetAlt - 1000))} m · siga em frente</b> · ` : '';
+      const near = nav.nearPlanet ? `<b class="land">${nav.nearPlanet.nome}: descida automática em ${Math.max(0, Math.round(nav.planetAlt - ENTRY_ALT))} m · siga em frente</b> · ` : '';
       const action = d.phase === 'landing' ? `<b class="land">Pouso automático em ${d.planet?.nome ?? ''}</b> · `
-        : d.busy ? `<b class="land">Descendo em ${d.planet?.nome ?? ''}</b> · ${nav.piloting ? '<kbd>W</kbd> acelerar · <kbd>S</kbd> frear e segurar a descida · <kbd>A</kbd>/<kbd>D</kbd> virar · <kbd>E</kbd> soltar · ' : ''}`
+        : d.busy ? `<b class="land">Descida automática em ${d.planet?.nome ?? ''}</b> · `
         : !nav.piloting ? (nav.autopilot ? `${near}Piloto automático → ${nav.autopilot.nome} · ` : near + auto)
         : nav.landed ? `Pousado em ${g.surface.planet!.nome} · <kbd>P</kbd> decolar · <kbd>E</kbd> soltar o leme · `
         : `${near}${auto}<kbd>R</kbd> ${nav.cruise > 0 ? 'desligar automático' : 'automático'} · <kbd>M</kbd> mapa · <kbd>W</kbd>/<kbd>S</kbd> ${nav.cruise > 0 ? 'potência' : 'acelerar'} · <kbd>A</kbd>/<kbd>D</kbd> virar · <kbd>E</kbd> soltar · `;
@@ -188,22 +189,23 @@ export class HUD {
     this.updateAltimeter();
   }
 
-  /** Altímetro: perto de um planeta e durante a descida (escala de 0 a 1500 m). */
+  /** Altímetro: perto de um planeta e durante a descida (escala de 0 a 600 m). */
   private updateAltimeter() {
     const g = this.game;
     const d = g.descent;
     const el = this.q('.altimeter');
-    const alt = d.busy ? d.altitude : g.nav.nearPlanet && g.nav.planetAlt < 2500 ? g.nav.planetAlt : null;
+    const alt = d.busy ? d.altitude : g.nav.nearPlanet && g.nav.planetAlt < 1500 ? g.nav.planetAlt : null;
     if (alt === null) { el.style.display = 'none'; return; }
     el.style.display = 'block';
-    const k = (v: number) => `${Math.min(100, (v / 1500) * 100)}%`;
-    (el.querySelector('b') as HTMLElement).textContent = `${Math.max(0, Math.round(alt))} m`;
-    (el.querySelector('.alt-bar i') as HTMLElement).style.height = k(Math.max(0, alt));
-    (el.querySelector('.m1000') as HTMLElement).style.bottom = k(1000);
+    const k = (v: number) => `${Math.min(100, (v / 600) * 100)}%`;
+    // dentro da nuvem o número não aparece (do globo para o chão a referência muda)
+    (el.querySelector('b') as HTMLElement).textContent = d.covered ? '···' : `${Math.max(0, Math.round(alt))} m`;
+    (el.querySelector('.alt-bar i') as HTMLElement).style.height = k(Math.max(0, d.covered ? 600 : alt));
     (el.querySelector('.m100') as HTMLElement).style.bottom = k(100);
     (el.querySelector('span') as HTMLElement).innerHTML = d.phase === 'landing' ? 'pousando…'
+      : d.covered ? 'entrando…'
       : d.busy ? `↓ ${Math.round(d.sinkRate)} m/s<br>pouso aos 100 m`
-      : 'atmosfera aos 1000 m';
+      : 'descida automática<br>aos 100 m';
     el.classList.toggle('landing', d.phase === 'landing');
   }
 }

@@ -3,17 +3,23 @@ import type { Game } from '../core/Game';
 import { planetById, type PlanetDef } from './planets';
 import { CELL } from '../platform/Platform';
 
-/** Altitude (m) em que a plataforma entra na atmosfera, sozinha, sem tecla. */
-export const ATMOSPHERE = 1000;
-/** Altitude (m) em que começa o pouso automático. */
+/** Distância (m) da superfície do globo em que a descida automática começa. */
+export const ENTRY_ALT = 100;
+/** Altitude (m) sobre o chão em que começa o pouso (poeira e âncoras). */
 export const LAND_AT = 100;
-/** Duração do efeito de entrada (s) e momento da troca do espaço pelo céu do planeta. */
-const ENTRY_TIME = 3.4;
-const SWAP_AT = 1.5;
+/** Altura (m) sobre o chão ao sair das nuvens, depois da troca do globo pelo chão. */
+const START_ALT = 240;
+/** Altitude (m) em que o céu e a neblina ficam como no espaço (só para as cores). */
+const AIR_TOP = 600;
+/** Entrada: a nuvem cobre a tela inteira aos `COVER` s (troca escondida) e abre aos `CLEAR` s. */
+const COVER = 1.6;
+const CLEAR = 4.2;
 /** Duração do pouso automático, dos 100 m até o chão (s). */
 const LAND_TIME = 7.5;
 /** Freio horizontal durante o pouso (1/s). */
 const LAND_DECAY = 1.1;
+/** Ao decolar (ou carregar um jogo salvo no meio da descida), a plataforma fica a esta distância do globo (m). */
+const RETURN_ALT = 350;
 
 export type DescentPhase = 'none' | 'entry' | 'descent' | 'landing';
 
@@ -22,48 +28,70 @@ export interface DescentNet {
   ph: DescentPhase;
   id: string;
   seed: number;
-  /** Origem do relevo [x, z] e nível de referência do chão. */
-  o: [number, number];
-  gy: number;
+  /** Relevo desta descida [origem x, origem z, nível], depois da troca. */
+  pr: [number, number, number] | null;
   /** Ponto de pouso [x, z, nível], depois de escolhido. */
   pad: [number, number, number] | null;
   /** Onde a plataforma volta ao decolar. */
   sp: number[] | null;
 }
 
-/** Altitude no espaço: distância ao centro do planeta menos o raio. */
+/** Distância da plataforma até a superfície do globo. */
 export const spaceAltitude = (pos: THREE.Vector3, p: PlanetDef) => pos.distanceTo(p.pos) - p.raio;
 
-/** Ponto acima da atmosfera, na direção (horizontal) em que a plataforma está. */
+/** Ponto no espaço, a `RETURN_ALT` m do globo, do lado em que a plataforma está. */
 export function aboveAtmosphere(p: PlanetDef, pos: THREE.Vector3) {
-  const dir = new THREE.Vector3(pos.x - p.pos.x, 0, pos.z - p.pos.z);
+  const dir = pos.clone().sub(p.pos);
   if (dir.lengthSq() < 1) dir.set(1, 0, 0);
-  dir.normalize();
-  return new THREE.Vector3(p.pos.x, pos.y, p.pos.z).addScaledVector(dir, p.raio + ATMOSPHERE + 220);
+  return p.pos.clone().addScaledVector(dir.normalize(), p.raio + RETURN_ALT);
+}
+
+let cloudTex: THREE.Texture | null = null;
+/** Textura de nuvem: bolas macias sobrepostas. */
+function cloudTexture() {
+  if (cloudTex) return cloudTex;
+  const c = document.createElement('canvas');
+  c.width = c.height = 128;
+  const g = c.getContext('2d')!;
+  for (const [x, y, r] of [[64, 70, 40], [40, 74, 26], [88, 76, 28], [56, 52, 26], [78, 56, 22], [26, 82, 16], [104, 84, 16]]) {
+    const gr = g.createRadialGradient(x, y, 0, x, y, r);
+    gr.addColorStop(0, 'rgba(255,255,255,0.55)');
+    gr.addColorStop(1, 'rgba(255,255,255,0)');
+    g.fillStyle = gr;
+    g.fillRect(0, 0, 128, 128);
+  }
+  cloudTex = new THREE.CanvasTexture(c);
+  cloudTex.colorSpace = THREE.SRGBColorSpace;
+  return cloudTex;
 }
 
 /**
- * Descida num planeta, sem botão: a 1000 m a plataforma atravessa a atmosfera
- * (clarão de plasma e névoa), o espaço vira o céu do planeta com o chão lá embaixo
- * e ela vai descendo enquanto você pilota. Aos 100 m começa o pouso automático:
- * freia, levanta poeira, toca o chão e crava âncoras no solo.
+ * Descida num planeta, sem botão. No espaço o planeta é o globo redondo; a 100 m
+ * da superfície começa a animação: a plataforma mergulha, as nuvens (ou a poeira,
+ * sem ar) cobrem a tela e, escondido atrás delas, o globo vira o chão. A nuvem
+ * abre com o chão lá embaixo, a plataforma desce sozinha atravessando nuvens e,
+ * aos 100 m, pousa: freia, levanta poeira, toca o chão e crava âncoras no solo.
  */
 export class Descent {
   phase: DescentPhase = 'none';
   planet: PlanetDef | null = null;
-  /** Onde a plataforma volta ao decolar (no espaço, acima da atmosfera). */
+  /** Onde a plataforma volta ao decolar (no espaço, perto do globo). */
   spacePos: THREE.Vector3 | null = null;
-  /** Altitude atual sobre o chão (m) e velocidade de descida (m/s), para o HUD. */
+  /** Altitude atual (m) e velocidade de descida (m/s), para o HUD. */
   altitude = 0;
   sinkRate = 0;
   private t = 0;
   private swapped = false;
   private seed = 1;
-  /** Parâmetros do terreno desta descida (origem e nível), para o convidado. */
+  /** Relevo desta descida (origem e nível), para o convidado. */
   private prep: { o: [number, number]; gy: number } | null = null;
+  /** Velocidade ao chegar no planeta e deriva horizontal durante a descida. */
+  private approach = new THREE.Vector3();
+  private drift = new THREE.Vector3();
   private land = { y0: 0, yEnd: 0, m0: 1, from: new THREE.Vector3(), v0: new THREE.Vector3(), yaw: 0, dustT: 0 };
   private anchors: THREE.Group | null = null;
   private anchorT = -1;
+  private clouds: THREE.Group | null = null;
   private overlay = document.createElement('div');
 
   constructor(private game: Game) {
@@ -71,33 +99,47 @@ export class Descent {
     document.body.appendChild(this.overlay);
   }
 
-  /** O espaço já foi trocado pelo céu do planeta (descendo, pousando ou pousado). */
+  /** O globo já foi trocado pelo chão (descendo, pousando ou pousado). */
   get inAtmosphere() { return this.swapped || this.game.surface.active; }
   get busy() { return this.phase !== 'none'; }
+  /** Nuvem ainda cobrindo a tela (o altímetro não mostra número). */
+  get covered() { return this.phase === 'entry'; }
 
-  /** Sozinho ou hospedando: a navegação chegou a 1000 m de um planeta. */
+  /** Sozinho ou hospedando: a plataforma chegou a 100 m do globo. */
   enter(p: PlanetDef) {
     const g = this.game;
+    const gp = g.platform.group.position;
     this.phase = 'entry';
     this.planet = p;
     this.t = 0;
     this.swapped = false;
+    this.prep = null;
     this.seed = Math.floor(Math.random() * 1e6) + 1;
-    this.spacePos = aboveAtmosphere(p, g.platform.group.position);
+    this.spacePos = aboveAtmosphere(p, gp);
+    this.approach.copy(g.nav.velocity);
+    this.drift.copy(g.nav.velocity).setY(0);
+    if (this.drift.length() > 8) this.drift.setLength(8);
+    g.nav.velocity.set(0, 0, 0);
     g.nav.autopilot = null;
     g.nav.cruise = 0;
-    g.hud.banner(`Atmosfera de ${p.nome}`, p.atmosfera === null ? 'Sem ar aqui: a gravidade puxa a plataforma para baixo' : 'Entrada atmosférica: segure firme');
+    g.nav.throttle = 0;
+    g.nav.yawRate = 0;
+    this.altitude = spaceAltitude(gp, p);
+    g.hud.banner(`Descida em ${p.nome}`, p.atmosfera === null ? 'Sem ar: os propulsores seguram a queda' : 'Atravessando as nuvens: segure firme');
   }
 
   update(dt: number) {
     if (this.phase === 'none') { this.animateAnchors(dt); return; }
     const g = this.game;
     this.t += dt;
+    for (const c of g.platform.cells.values()) if (c.type === 'propulsor') c.mesh.userData.thrust = 1;
     if (this.phase === 'entry') {
       this.entryFx();
-      if (!this.swapped && this.t >= SWAP_AT) this.swap();
-      if (this.swapped) this.sink(dt);
-      if (this.t >= ENTRY_TIME) { this.phase = 'descent'; this.overlayOff(); }
+      if (!this.swapped) {
+        this.plunge(dt);
+        if (this.t >= COVER) this.swap();
+      } else this.sink(dt);
+      if (this.phase === 'entry' && this.t >= CLEAR) { this.phase = 'descent'; this.overlayOff(); }
       return;
     }
     if (this.phase === 'descent') { this.sink(dt); return; }
@@ -119,30 +161,49 @@ export class Descent {
   /** Derivada da curva de pouso (para a velocidade no HUD). */
   private dh(s: number) { return (3 * s * s - 4 * s + 1) * this.land.m0 + (-6 * s * s + 6 * s); }
 
-  /** Troca o espaço pelo céu do planeta: o chão fica lá embaixo, a ~1000 m. */
+  /** Antes da troca: a plataforma continua indo para o globo, freando, sem encostar nele. */
+  private plunge(dt: number) {
+    const g = this.game;
+    const p = this.planet!;
+    const gp = g.platform.group.position;
+    this.approach.multiplyScalar(Math.exp(-2.5 * dt));
+    const inward = p.pos.clone().sub(gp).normalize();
+    const move = this.approach.clone();
+    const vin = move.dot(inward);
+    if (vin < 12) move.addScaledVector(inward, 12 - vin);
+    const next = gp.clone().addScaledVector(move, dt);
+    const d = next.clone().sub(p.pos);
+    if (d.length() < p.raio + 30) next.copy(p.pos).addScaledVector(d.normalize(), p.raio + 30);
+    g.nav.moveTo(next, 0);
+    this.altitude = spaceAltitude(next, p);
+    this.sinkRate = Math.max(0, move.dot(inward));
+  }
+
+  /** Com a tela coberta: some o globo e o espaço, e o chão aparece lá embaixo. */
   private swap() {
     const g = this.game;
     const p = this.planet!;
     const gp = g.platform.group.position;
-    const alt = Math.max(LAND_AT + 150, Math.min(ATMOSPHERE, spaceAltitude(gp, p)));
-    const gy = g.platform.lowestY() - alt;
+    const gy = g.platform.lowestY() - START_ALT;
     g.enterAtmosphere();
     g.surface.prepare(p, this.seed, gy, gp);
     this.prep = { o: [gp.x, gp.z], gy };
     this.swapped = true;
+    this.buildClouds();
   }
 
-  /** Descendo: a plataforma afunda sozinha; [S] no leme segura a descida. */
+  /** Descendo sozinha, com a deriva da chegada diminuindo. */
   private sink(dt: number) {
     const g = this.game;
     const gp = g.platform.group.position;
     this.altitude = g.platform.lowestY() - g.surface.baseHeight(gp.x, gp.z);
-    g.surface.setAir(1 - this.altitude / ATMOSPHERE);
-    let rate = 15 + this.altitude * 0.035;
-    if (g.nav.throttle < -0.15) rate *= 0.4;
+    g.surface.setAir(1 - this.altitude / AIR_TOP);
+    const rate = 12 + Math.max(0, this.altitude) * 0.07;
     this.sinkRate = rate;
-    g.nav.moveBy(new THREE.Vector3(0, -rate * dt, 0), 0);
-    if (this.phase === 'descent' && this.altitude - rate * dt <= LAND_AT) this.startLanding();
+    this.drift.multiplyScalar(Math.exp(-0.3 * dt));
+    g.nav.velocity.copy(this.drift);
+    g.nav.moveBy(new THREE.Vector3(this.drift.x * dt, -rate * dt, this.drift.z * dt), 0);
+    if (this.altitude - rate * dt <= LAND_AT) this.startLanding();
   }
 
   /** Aos 100 m: escolhe o ponto de pouso (onde a plataforma vai parar) e aplaina o chão ali. */
@@ -160,6 +221,7 @@ export class Descent {
     g.nav.yawRate = 0;
     this.phase = 'landing';
     this.t = 0;
+    this.overlayOff();
     g.hud.toast('Pouso automático: segure-se', 'info');
   }
 
@@ -185,6 +247,7 @@ export class Descent {
     this.swapped = true;
     this.spacePos ??= aboveAtmosphere(p, this.game.platform.group.position);
     this.buildAnchors(false);
+    this.buildClouds();
     this.overlayOff();
   }
 
@@ -195,6 +258,7 @@ export class Descent {
     this.prep = null;
     this.overlayOff();
     if (this.anchors) { this.anchors.parent?.remove(this.anchors); this.anchors = null; }
+    this.removeClouds();
   }
 
   // ─── Convidado ────────────────────────────────────────────────────────
@@ -202,7 +266,8 @@ export class Descent {
     const s = this.game.surface;
     if (this.phase === 'none' && !s.active) return null;
     return {
-      ph: this.phase, id: this.planet?.id ?? s.planet?.id ?? '', seed: this.seed, o: this.prep?.o ?? [0, 0], gy: this.prep?.gy ?? 0,
+      ph: this.phase, id: this.planet?.id ?? s.planet?.id ?? '', seed: this.seed,
+      pr: this.prep ? [this.prep.o[0], this.prep.o[1], this.prep.gy] : null,
       pad: s.pad ? [s.pad.x, s.pad.z, s.pad.level] : null, sp: this.spacePos?.toArray() ?? null,
     };
   }
@@ -217,13 +282,13 @@ export class Descent {
     if (!p) return;
     if (this.phase === 'none' && !g.surface.ready) {
       this.planet = p;
-      this.t = first || s.ph !== 'entry' ? SWAP_AT : 0;
+      this.t = first || s.ph !== 'entry' ? COVER : 0;
       this.swapped = false;
     }
     this.phase = s.ph;
     this.seed = s.seed;
-    this.prep = { o: s.o, gy: s.gy };
-    if (!this.swapped && this.t >= SWAP_AT) this.guestSwap();
+    if (s.pr) this.prep = { o: [s.pr[0], s.pr[1]], gy: s.pr[2] };
+    if (!this.swapped && this.prep && this.t >= COVER) this.guestSwap();
     if (s.pad && this.swapped && !g.surface.pad) g.surface.settle(s.pad[0], s.pad[1], s.pad[2]);
   }
 
@@ -246,42 +311,80 @@ export class Descent {
     this.game.enterAtmosphere();
     this.game.surface.prepare(this.planet, this.seed, s.gy, new THREE.Vector3(s.o[0], 0, s.o[1]));
     this.swapped = true;
+    this.buildClouds();
   }
 
   guestUpdate(dt: number) {
     if (this.phase === 'none') { this.animateAnchors(dt); return; }
     const g = this.game;
     this.t += dt;
-    if (this.phase === 'entry') {
-      this.entryFx();
-      if (!this.swapped && this.t >= SWAP_AT) this.guestSwap();
-      if (this.t >= ENTRY_TIME) this.overlayOff();
-    } else this.overlayOff();
-    if (!this.swapped) return;
+    if (!this.swapped && this.prep && this.t >= COVER) this.guestSwap();
+    if (this.phase === 'entry') { this.entryFx(); if (this.swapped && this.t >= CLEAR) this.overlayOff(); }
+    else this.overlayOff();
     const gp = g.platform.group.position;
+    if (!this.swapped) { if (this.planet) this.altitude = spaceAltitude(gp, this.planet); return; }
     this.altitude = Math.max(0, g.platform.lowestY() - g.surface.heightAt(gp.x, gp.z));
-    g.surface.setAir(1 - this.altitude / ATMOSPHERE);
+    g.surface.setAir(1 - this.altitude / AIR_TOP);
     if (this.phase === 'landing') this.landingFx(dt);
   }
 
   // ─── Efeitos ──────────────────────────────────────────────────────────
-  /** Plasma nas bordas da tela e clarão de névoa no meio da entrada. */
+  /**
+   * Plasma nas bordas e nuvem cobrindo a tela: fica totalmente opaca antes da
+   * troca do globo pelo chão (ninguém vê a troca) e depois abre devagar.
+   */
   private entryFx() {
     const p = this.planet!;
-    const t = this.t;
+    // enquanto a troca não acontece, a nuvem fica fechada
+    const t = this.swapped ? this.t : Math.min(this.t, COVER);
     const ss = THREE.MathUtils.smoothstep;
     const air = p.atmosfera !== null;
-    const plasma = (air ? 1 : 0.35) * ss(t, 0.1, 1.2) * (1 - ss(t, 1.5, 2.6));
-    const haze = t < SWAP_AT ? ss(t, 0.9, SWAP_AT) : 1 - ss(t, SWAP_AT + 0.1, ENTRY_TIME);
+    const plasma = (air ? 1 : 0.55) * ss(t, 0.1, 0.9) * (1 - ss(t, COVER + 0.2, COVER + 1.4));
+    const haze = this.swapped ? 1 - ss(t, COVER + 0.6, CLEAR) : ss(t, 0.3, COVER - 0.05);
     const o = this.overlay.style;
     o.display = 'block';
     o.setProperty('--plasma', plasma.toFixed(3));
-    o.setProperty('--haze', (haze * (air ? 0.95 : 0.8)).toFixed(3));
-    o.setProperty('--haze-color', air ? `#${new THREE.Color(p.atmosfera!).lerp(new THREE.Color(0xffffff), 0.55).getHexString()}` : '#2a2c33');
-    this.game.effects.shake = Math.max(this.game.effects.shake, 0.25 + plasma * 0.7);
+    o.setProperty('--haze', haze.toFixed(3));
+    o.setProperty('--haze-color', air ? `#${new THREE.Color(p.atmosfera!).lerp(new THREE.Color(0xffffff), 0.55).getHexString()}` : '#34363d');
+    this.game.effects.shake = Math.max(this.game.effects.shake, 0.3 + plasma * 0.8);
   }
 
   private overlayOff() { this.overlay.style.display = 'none'; }
+
+  /**
+   * Nuvens (só em planeta com ar) espalhadas entre o chão e a altura de saída:
+   * a plataforma passa por elas descendo e elas ficam no céu depois do pouso.
+   */
+  private buildClouds() {
+    this.removeClouds();
+    const g = this.game;
+    const p = this.planet ?? g.surface.def;
+    if (!p || p.atmosfera === null) return;
+    const gp = g.platform.group.position;
+    const base = g.surface.baseHeight(gp.x, gp.z);
+    const color = new THREE.Color(p.neblina).lerp(new THREE.Color(0xffffff), 0.6);
+    const group = new THREE.Group();
+    let s = this.seed;
+    const R = () => { s = (s * 16807) % 2147483647; return s / 2147483647; };
+    for (let i = 0; i < 46; i++) {
+      const mat = new THREE.SpriteMaterial({ map: cloudTexture(), color, transparent: true, opacity: 0.35 + R() * 0.35, depthWrite: false });
+      const c = new THREE.Sprite(mat);
+      const a = R() * Math.PI * 2, r = 30 + R() * 520;
+      const size = 70 + R() * 130;
+      c.position.set(gp.x + Math.cos(a) * r, base + 150 + R() * (START_ALT + 60 - 150), gp.z + Math.sin(a) * r);
+      c.scale.set(size, size * 0.55, 1);
+      group.add(c);
+    }
+    g.scene.add(group);
+    this.clouds = group;
+  }
+
+  private removeClouds() {
+    if (!this.clouds) return;
+    this.clouds.parent?.remove(this.clouds);
+    this.clouds.traverse((o) => { const m = (o as THREE.Sprite).material as THREE.Material | undefined; m?.dispose(); });
+    this.clouds = null;
+  }
 
   /** Poeira subindo do chão nos últimos metros e tremor crescente. */
   private landingFx(dt: number) {
