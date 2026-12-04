@@ -95,7 +95,8 @@ export class SurfaceMood {
       uniform float uTime, uA; varying vec2 vUv;
       void main(){
         float r = length(vUv), a = atan(vUv.y, vUv.x);
-        float band = exp(-pow((r - 0.82) / 0.018, 2.0)) * 1.4 + exp(-pow((r - 0.82) / 0.1, 2.0)) * 0.3;
+        float b1 = (r - 0.82) / 0.018, b2 = (r - 0.82) / 0.1;
+        float band = exp(-b1 * b1) * 1.4 + exp(-b2 * b2) * 0.3;
         float swirl = (0.5 + 0.5 * sin(a * 5.0 + r * 16.0 - uTime * 0.6)) * smoothstep(0.8, 0.15, r) * 0.16;
         float beat = 0.6 + 0.4 * pow(0.5 + 0.5 * sin(uTime * 0.9), 6.0);
         float core = exp(-r * r / 0.004) * 1.2 * beat + exp(-r * r / 0.05) * 0.18 * beat;
@@ -117,7 +118,7 @@ export class SurfaceMood {
       uniform float uTime; varying vec2 vUv;
       void main(){
         float rays = 0.55 + 0.45 * sin(vUv.x * 140.0 + sin(vUv.x * 13.0 + uTime * 0.4) * 6.0 + uTime * 0.8);
-        float fade = smoothstep(0.0, 0.06, vUv.y) * pow(1.0 - vUv.y, 1.6) * smoothstep(0.0, 0.08, vUv.x) * smoothstep(1.0, 0.92, vUv.x);
+        float fade = smoothstep(0.0, 0.06, vUv.y) * pow(clamp(1.0 - vUv.y, 0.0, 1.0), 1.6) * smoothstep(0.0, 0.08, vUv.x) * smoothstep(1.0, 0.92, vUv.x);
         float pulse = 0.7 + 0.3 * sin(uTime * 0.25 + vUv.x * 4.0);
         vec3 col = mix(vec3(0.15, 1.0, 0.55), vec3(0.55, 0.25, 1.0), smoothstep(0.25, 0.9, vUv.y));
         gl_FragColor = vec4(col * rays * fade * pulse * 0.55, 1.0);

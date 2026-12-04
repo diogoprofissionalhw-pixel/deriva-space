@@ -168,13 +168,13 @@ function addHalo(p: PlanetDef, g: THREE.Group, strength = 1) {
     transparent: true, depthWrite: false, blending: THREE.AdditiveBlending, side: THREE.BackSide,
     uniforms: { uColor: { value: new THREE.Color(p.halo) }, uK: { value: strength * thin } },
     vertexShader: HALO_VS,
-    fragmentShader: 'uniform vec3 uColor; uniform float uK; varying vec3 vN; varying vec3 vV; void main(){ float f = pow(1.0 - abs(dot(vN, vV)), 2.5) * uK; gl_FragColor = vec4(uColor, f); }',
+    fragmentShader: 'uniform vec3 uColor; uniform float uK; varying vec3 vN; varying vec3 vV; void main(){ float f = pow(clamp(1.0 - abs(dot(vN, vV)), 0.0, 1.0), 2.5) * uK; gl_FragColor = vec4(uColor, f); }',
   }));
   const limb = new THREE.Mesh(new THREE.SphereGeometry(1 + (p.haloAltura * 0.35) / p.raio, 64, 32), new THREE.ShaderMaterial({
     transparent: true, depthWrite: false, blending: THREE.AdditiveBlending,
     uniforms: { uColor: { value: new THREE.Color(p.halo) }, uK: { value: 0.6 * strength * thin } },
     vertexShader: HALO_VS,
-    fragmentShader: 'uniform vec3 uColor; uniform float uK; varying vec3 vN; varying vec3 vV; void main(){ float f = pow(1.0 - max(dot(vN, vV), 0.0), 3.0) * uK; gl_FragColor = vec4(uColor, f); }',
+    fragmentShader: 'uniform vec3 uColor; uniform float uK; varying vec3 vN; varying vec3 vV; void main(){ float f = pow(clamp(1.0 - dot(vN, vV), 0.0, 1.0), 3.0) * uK; gl_FragColor = vec4(uColor, f); }',
   }));
   g.add(outer, limb);
   return [outer, limb];

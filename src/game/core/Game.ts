@@ -3,6 +3,7 @@ import { EffectComposer } from 'three/examples/jsm/postprocessing/EffectComposer
 import { RenderPass } from 'three/examples/jsm/postprocessing/RenderPass.js';
 import { UnrealBloomPass } from 'three/examples/jsm/postprocessing/UnrealBloomPass.js';
 import { OutputPass } from 'three/examples/jsm/postprocessing/OutputPass.js';
+import { guardBloom, guardOutput } from './safePost';
 import { Input } from './Input';
 import { bus } from './EventBus';
 import { Space, followCamera } from '../world/Space';
@@ -177,8 +178,11 @@ export class Game {
     this.composer = new EffectComposer(this.renderer);
     this.composer.addPass(new RenderPass(this.scene, this.camera));
     this.bloom = new UnrealBloomPass(new THREE.Vector2(512, 512), 0.55, 0.45, 0.82);
+    guardBloom(this.bloom);
     this.composer.addPass(this.bloom);
-    this.composer.addPass(new OutputPass());
+    const output = new OutputPass();
+    guardOutput(output);
+    this.composer.addPass(output);
 
     this.platform = new Platform(this.scene);
     this.createStartingPlatform();
@@ -652,24 +656,36 @@ export class Game {
   applyConfig() {
     const dpr = window.devicePixelRatio || 1;
     // celular: tela pequena, então a resolução mínima pode ser a nativa (1×)
-    const ratio = this.input.touch
+    this.pixelRatio = this.input.touch
       ? Math.min(config.quality === 'alta' ? 2 : config.quality === 'media' ? 1.5 : 1, dpr)
       : config.quality === 'alta' ? Math.min(2, dpr) : config.quality === 'media' ? Math.min(1.25, dpr) : Math.min(0.75, dpr);
-    this.renderer.setPixelRatio(ratio);
-    this.composer.setPixelRatio(ratio);
     this.bloom.enabled = config.quality !== 'baixa';
     const light = this.space.light, size = config.quality === 'alta' ? 2048 : 1024;
     light.castShadow = config.quality !== 'baixa';
     if (light.shadow.mapSize.x !== size) { light.shadow.mapSize.set(size, size); light.shadow.map?.dispose(); light.shadow.map = null; }
     this.renderer.toneMappingExposure = 1.05 * config.brightness;
-    this.camera.fov = config.fov;
+    if (this.camera.fov !== config.fov) { this.camera.fov = config.fov; this.camera.updateProjectionMatrix(); }
     this.resize();
   }
+
+  /** Resolução da imagem (multiplica os pixels da janela). */
+  private pixelRatio = 1;
+  /** Tamanho aplicado por último ao canvas: [largura, altura, resolução]. */
+  private viewSize = [0, 0, 0];
 
   resize() {
     const w = window.innerWidth;
     const h = window.innerHeight;
+    const r = this.pixelRatio;
+    // mudar o tamanho do canvas apaga o quadro e recria os buffers do pós-processamento:
+    // só quando mudou de verdade (o celular manda vários "resize" iguais, e qualquer
+    // ajuste — até o volume da música — passava por aqui)
+    const [w0, h0, r0] = this.viewSize;
+    if (w === w0 && h === h0 && r === r0) return;
+    this.viewSize = [w, h, r];
+    this.renderer.setPixelRatio(r);
     this.renderer.setSize(w, h);
+    this.composer.setPixelRatio(r);
     this.composer.setSize(w, h);
     this.bloom.resolution.set(w / 2, h / 2);
     this.camera.aspect = w / h;

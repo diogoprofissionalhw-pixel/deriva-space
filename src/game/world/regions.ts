@@ -122,7 +122,7 @@ export function buildLandmarks(scene: THREE.Scene) {
     const rim = new THREE.Mesh(new THREE.SphereGeometry(275, 48, 24), new THREE.ShaderMaterial({
       transparent: true, depthWrite: false, blending: THREE.AdditiveBlending, side: THREE.BackSide,
       vertexShader: 'varying vec3 vN; varying vec3 vV; void main(){ vN = normalize(normalMatrix*normal); vec4 mv = modelViewMatrix*vec4(position,1.0); vV = normalize(-mv.xyz); gl_Position = projectionMatrix*mv; }',
-      fragmentShader: 'varying vec3 vN; varying vec3 vV; void main(){ float f = pow(1.0 - abs(dot(vN, vV)), 3.0); gl_FragColor = vec4(0.6, 0.35, 1.0, f * 0.9); }',
+      fragmentShader: 'varying vec3 vN; varying vec3 vV; void main(){ float f = pow(clamp(1.0 - abs(dot(vN, vV)), 0.0, 1.0), 3.0); gl_FragColor = vec4(0.6, 0.35, 1.0, f * 0.9); }',
     }));
     rim.position.copy(dark.position);
     group.add(rim);

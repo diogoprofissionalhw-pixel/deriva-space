@@ -19,7 +19,8 @@ const fragment = /* glsl */ `
     float a;
     if (vKind < 0.5) {
       // parede: brilho forte junto ao piso que some para cima, linha no topo e varredura suave
-      float base = pow(1.0 - vUv.y, 2.2) * 0.32;
+      // (clamp: na borda o vUv passa um pouco de 1 e pow de negativo dá NaN/valores absurdos → tela preta)
+      float base = pow(clamp(1.0 - vUv.y, 0.0, 1.0), 2.2) * 0.32;
       float top = smoothstep(0.965, 1.0, vUv.y) * 0.55;
       float seam = smoothstep(0.985, 1.0, abs(vUv.x * 2.0 - 1.0)) * 0.35;
       float scan = smoothstep(0.985, 1.0, fract(vUv.y * 3.0 - uTime * 0.25)) * 0.12;
@@ -30,7 +31,7 @@ const fragment = /* glsl */ `
       float border = smoothstep(0.035, 0.0, min(e.x, e.y)) * 0.3;
       a = 0.012 + border;
     }
-    gl_FragColor = vec4(uColor, a * uStrength);
+    gl_FragColor = vec4(uColor, clamp(a * uStrength, 0.0, 1.0));
   }`;
 
 interface Column { x: number; y: number; z: number; base: number; h: number }
@@ -89,13 +90,16 @@ export class OxygenFilm {
       uv.push(0, 0, 1, 0, 1, 1, 0, 0, 1, 1, 0, 1);
       for (let i = 0; i < 6; i++) kind.push(k);
     };
+    // um pouco para dentro da coluna: no plano exato das faces dos blocos vizinhos
+    // (paredes, piso de cima) a película briga com elas na profundidade e pisca
+    const E = HALF - 0.015;
     for (const c of this.columns) {
-      const cx = c.x * CELL, cz = c.z * CELL, y0 = c.base, y1 = c.base + c.h;
+      const cx = c.x * CELL, cz = c.z * CELL, y0 = c.base, y1 = c.base + c.h - 0.02;
       // paredes nas bordas sem vizinho
-      if (!has(c.x + 1, c.y, c.z)) quad([cx + HALF, y0, cz - HALF], [cx + HALF, y0, cz + HALF], [cx + HALF, y1, cz + HALF], [cx + HALF, y1, cz - HALF], 0);
-      if (!has(c.x - 1, c.y, c.z)) quad([cx - HALF, y0, cz + HALF], [cx - HALF, y0, cz - HALF], [cx - HALF, y1, cz - HALF], [cx - HALF, y1, cz + HALF], 0);
-      if (!has(c.x, c.y, c.z + 1)) quad([cx + HALF, y0, cz + HALF], [cx - HALF, y0, cz + HALF], [cx - HALF, y1, cz + HALF], [cx + HALF, y1, cz + HALF], 0);
-      if (!has(c.x, c.y, c.z - 1)) quad([cx - HALF, y0, cz - HALF], [cx + HALF, y0, cz - HALF], [cx + HALF, y1, cz - HALF], [cx - HALF, y1, cz - HALF], 0);
+      if (!has(c.x + 1, c.y, c.z)) quad([cx + E, y0, cz - HALF], [cx + E, y0, cz + HALF], [cx + E, y1, cz + HALF], [cx + E, y1, cz - HALF], 0);
+      if (!has(c.x - 1, c.y, c.z)) quad([cx - E, y0, cz + HALF], [cx - E, y0, cz - HALF], [cx - E, y1, cz - HALF], [cx - E, y1, cz + HALF], 0);
+      if (!has(c.x, c.y, c.z + 1)) quad([cx + HALF, y0, cz + E], [cx - HALF, y0, cz + E], [cx - HALF, y1, cz + E], [cx + HALF, y1, cz + E], 0);
+      if (!has(c.x, c.y, c.z - 1)) quad([cx - HALF, y0, cz - E], [cx + HALF, y0, cz - E], [cx + HALF, y1, cz - E], [cx - HALF, y1, cz - E], 0);
       // teto
       quad([cx - HALF, y1, cz - HALF], [cx + HALF, y1, cz - HALF], [cx + HALF, y1, cz + HALF], [cx - HALF, y1, cz + HALF], 1);
     }
