@@ -14,6 +14,7 @@ import { Relics } from './Relics';
 import { detailOrigin, withDetail } from './groundDetail';
 import { config } from '../core/Settings';
 import { mergeGeometries, mergeVertices } from 'three/examples/jsm/utils/BufferGeometryUtils.js';
+import { hullPanel, hullSection, nozzle, ribs, pipe, scrapBit, crate, wreckMat, WRECK_COLORS } from './wrecks';
 
 /** Ruído de valor 2D com várias oitavas (determinístico por semente). */
 function makeNoise(seed: number) {
@@ -737,12 +738,30 @@ export class Surface implements TargetSource {
       this.scatter([[boulder(4, 0, 3), stone(0x8a8d94, 0.95, 0.35)]], { count: 2600, scale: [0.08, 0.38], minR: minR - 3, tilt: 1.5, sink: 0.3, salt: 9, stretch: true, shadow: false, vary: 0.6 });
     } else if (p.id === 'hydra') {
       const ice = mat({ color: 0xcdeeff, roughness: 0.1, emissive: 0x2a6a9a, emissiveIntensity: 0.25, transparent: true, opacity: 0.88 });
-      this.scatter([[shard(5, 6, 0.8), ice]], { count: 200, scale: [0.4, 2.2], minR, tilt: 0.5, salt: 3, solid: { r: 0.55, h: 5 } });
+      this.scatter([[shard(5, 6, 0.8), ice]], { count: 130, scale: [0.4, 2.2], minR, tilt: 0.5, salt: 3, solid: { r: 0.55, h: 5 } });
       // blocos de gelo quebrados, rocha escura saindo da neve e cascalho
       this.scatter([[boulder(5, 1, 7), withDetail(mat({ color: 0xdff1ff, roughness: 0.25, emissive: 0x16405e, emissiveIntensity: 0.2 }), p.id, 0.5)]], { count: 130, scale: [0.6, 3], minR, tilt: 0.7, sink: 0.3, salt: 4, stretch: true, solid: 'rock' });
       this.scatter([[boulder(6, 2, 6), stone(0x56697c, 0.85)]], { count: 90, scale: [0.8, 4.2], minR, tilt: 0.4, sink: 0.4, salt: 14, stretch: true, solid: 'rock' });
       const col = shard(7, 9, 1.1, 0.65);
-      this.scatter([[col, ice]], { count: 45, scale: [0.6, 1.6], minR: minR + 8, tilt: 0.25, sink: 0.5, salt: 10, stretch: true, solid: { r: 0.85, h: 8 } });
+      this.scatter([[col, ice]], { count: 28, scale: [0.6, 1.6], minR: minR + 8, tilt: 0.25, sink: 0.5, salt: 10, stretch: true, solid: { r: 0.85, h: 8 } });
+      // destroços de naves que caíram do cinturão: chapas de casco cravadas no
+      // gelo (algumas com a luz de emergência ainda acesa), costelas de estrutura,
+      // bocais de motor, contêineres, canos e sucata miúda por todo lado
+      const hull = wreckMat(WRECK_COLORS.hull), paint = wreckMat(WRECK_COLORS.paint), burnt = wreckMat(WRECK_COLORS.burnt, { roughness: 0.85 });
+      const frame = wreckMat(WRECK_COLORS.frame, { metalness: 0.4 });
+      this.scatter([[hullPanel(1), hull]], { count: 420, scale: [0.7, 2.2], minR, tilt: 0.9, salt: 21, solid: { r: 0.9, h: 2 } });
+      this.scatter([[hullPanel(2), paint]], { count: 150, scale: [0.6, 1.8], minR, tilt: 0.9, salt: 22, solid: { r: 0.9, h: 2 } });
+      const lamp = new THREE.SphereGeometry(0.11, 6, 4);
+      lamp.translate(0, 1.1, 0.12);
+      this.scatter([[hullPanel(3), burnt], [lamp, new THREE.MeshBasicMaterial({ color: 0xff3a2a })]], { count: 26, scale: [0.9, 1.6], minR: minR + 12, tilt: 0.35, salt: 23, solid: { r: 0.9, h: 2 } });
+      this.scatter([[hullSection(1), hull]], { count: 90, scale: [0.9, 2.2], minR: minR + 8, tilt: 0.35, sink: 0.25, salt: 30, solid: 'rock' });
+      this.scatter([[hullSection(2), paint]], { count: 35, scale: [0.9, 1.9], minR: minR + 8, tilt: 0.35, sink: 0.25, salt: 31, solid: 'rock' });
+      this.scatter([[ribs(1), frame]], { count: 80, scale: [0.9, 2.3], minR: minR + 10, tilt: 0.3, sink: 0.15, salt: 24 });
+      this.scatter([[nozzle(1), burnt]], { count: 55, scale: [0.8, 2.2], minR: minR + 6, tilt: 0.5, sink: 0.25, salt: 25, solid: 'rock' });
+      this.scatter([[crate(1), paint]], { count: 55, scale: [0.7, 1.2], minR, tilt: 0.6, sink: 0.2, salt: 26, solid: 'rock' });
+      this.scatter([[pipe(1), frame]], { count: 140, scale: [0.6, 1.4], minR: minR - 2, tilt: 0.3, sink: 0.05, salt: 27, shadow: false });
+      this.scatter([[scrapBit(1), hull]], { count: 1600, scale: [0.3, 1.3], minR: minR - 3, tilt: 1.4, sink: 0.05, salt: 28, shadow: false, vary: 0.5 });
+      this.scatter([[scrapBit(2), burnt]], { count: 500, scale: [0.3, 0.9], minR: minR - 3, tilt: 1.4, sink: 0.05, salt: 29, shadow: false, vary: 0.4 });
       this.scatter([[new THREE.OctahedronGeometry(0.5, 0), ice]], { count: 500, scale: [0.2, 0.6], minR: minR - 3, tilt: 1.2, sink: 0.1, salt: 11, stretch: true, shadow: false });
       this.scatter([[boulder(8, 0, 3), stone(0x9fb6c9, 0.6, 0.35)]], { count: 1500, scale: [0.08, 0.3], minR: minR - 3, tilt: 1.5, sink: 0.3, salt: 15, stretch: true, shadow: false, vary: 0.5 });
     } else {

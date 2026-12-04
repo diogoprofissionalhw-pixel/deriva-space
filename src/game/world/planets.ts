@@ -49,11 +49,11 @@ export const PLANETS: PlanetDef[] = [
     cavernas: [['ferro', 5], ['niquel', 3], ['cristal', 2]],
   },
   {
-    id: 'hydra', nome: 'Hydra', tipo: 'Mundo gelado', descricao: 'Planícies de gelo azul sob névoa fria. Água e hidrogênio em abundância.',
+    id: 'hydra', nome: 'Hydra', tipo: 'Mundo gelado', descricao: 'Planícies de gelo azul sob névoa fria, cheias de naves caídas do cinturão. Gelo, hidrogênio e sucata.',
     pos: new THREE.Vector3(8400, -1540, 5400), raio: 1500, cores: ['#dff4ff', '#8fc8e8', '#ffffff'], atmosfera: 0x9fd8ff, halo: 0x9fd8ff, haloAltura: 130,
     gravidade: 7.5, consumoO2: 0.6, temperatura: -55, ceu: 0x0b1a26, neblina: 0x2a4a5e, neblinaDensidade: 0.0034, verEstrelas: false,
     chao: [0xb6c8d6, 0x8ea4b6, 0xe0eaf2], relevo: 14,
-    recursos: [['gelo', 6], ['hidrogenio', 3]],
+    recursos: [['gelo', 5], ['hidrogenio', 3], ['sucata', 4], ['cabo', 2]],
     cavernas: [['cristal', 3], ['gelo', 2], ['niquel', 2]],
   },
   {

@@ -70,21 +70,20 @@ export function buildLandmarks(scene: THREE.Scene) {
     group.add(new THREE.Points(geo, new THREE.PointsMaterial({ color: 0xbfefff, size: 2.2, map: glowTexture('#dff6ff'), sizeAttenuation: true, transparent: true, opacity: 0.8, blending: THREE.AdditiveBlending, depthWrite: false })));
   }
 
-  // Nuvem de Meteoros: rochas grandes distantes
+  // Nuvem de Meteoros: poeira cor de ferrugem (sem rochas paradas: os
+  // asteroides do jogo são só os que passam perto da plataforma e os da chuva)
   {
     const r = REGIONS[2];
-    const geo = new THREE.IcosahedronGeometry(1, 1);
-    const mat = new THREE.MeshStandardMaterial({ color: 0x6e5a4a, roughness: 0.95, flatShading: true });
-    const inst = new THREE.InstancedMesh(geo, mat, 160);
-    const m = new THREE.Matrix4();
-    for (let i = 0; i < 160; i++) {
-      const v = new THREE.Vector3().randomDirection().multiplyScalar(rand(150, 420));
+    const n = 1400;
+    const pos = new Float32Array(n * 3);
+    for (let i = 0; i < n; i++) {
+      const v = new THREE.Vector3().randomDirection().multiplyScalar(Math.pow(Math.random(), 0.6) * 420);
       v.y *= 0.4;
-      const s = rand(3, 18);
-      m.compose(new THREE.Vector3(r.center.x + v.x, 30 + v.y, r.center.z + v.z), new THREE.Quaternion().random(), new THREE.Vector3(s, s * rand(0.6, 1), s));
-      inst.setMatrixAt(i, m);
+      pos.set([r.center.x + v.x, 30 + v.y, r.center.z + v.z], i * 3);
     }
-    group.add(inst);
+    const geo = new THREE.BufferGeometry();
+    geo.setAttribute('position', new THREE.BufferAttribute(pos, 3));
+    group.add(new THREE.Points(geo, new THREE.PointsMaterial({ color: 0xffb070, size: 2.6, map: glowTexture('#ffc89a'), sizeAttenuation: true, transparent: true, opacity: 0.55, blending: THREE.AdditiveBlending, depthWrite: false })));
   }
 
   // Cemitério de Naves: cascos gigantes

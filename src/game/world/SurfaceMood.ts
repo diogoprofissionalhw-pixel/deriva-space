@@ -1,4 +1,5 @@
 import * as THREE from 'three';
+import { buildHydraBeltArc } from './hydraBelt';
 import type { Game } from '../core/Game';
 import type { PlanetDef, PlanetId } from './planets';
 import { REGIONS } from './regions';
@@ -126,6 +127,8 @@ export class SurfaceMood {
   }));
   /** Eclipse vermelho (Vesper): disco preto com a coroa cor de sangue. */
   private eclipse: THREE.Group | null = null;
+  /** Cinturão de asteroides de Hydra cruzando o céu. */
+  private belt: ReturnType<typeof buildHydraBeltArc> | null = null;
   private saved: { light: [THREE.Color, number]; hemi: [THREE.Color, THREE.Color, number]; fill: [THREE.Color, number, THREE.Vector3] } | null = null;
   private sunDir = new THREE.Vector3();
   private time = 0;
@@ -172,7 +175,12 @@ export class SurfaceMood {
     sp.fill.position.copy(dir).multiplyScalar(100);
 
     this.dropExtras();
-    if (p.id === 'hydra') this.group.add((this.aurora = this.buildAurora(az + Math.PI * 0.8)));
+    if (p.id === 'hydra') {
+      this.group.add((this.aurora = this.buildAurora(az + Math.PI * 0.8)));
+      // o cinturão sobe do lado oposto ao sol, cruzando o céu de horizonte a horizonte
+      this.belt = buildHydraBeltArc(THREE.MathUtils.degToRad(L.sun[0]) + Math.PI * 0.85);
+      this.group.add(this.belt.mesh);
+    }
     if (p.id === 'vesper') this.group.add((this.eclipse = this.buildEclipse(this.sunDir)));
     sp.sky.add(this.group);
     sp.sky.visible = true;
@@ -215,6 +223,7 @@ export class SurfaceMood {
     }
     // através do ar o anel fica mais apagado; lá no alto (ar ralo) aparece inteiro
     this.ringMat.uniforms.uA.value = (L.ring + (1 - L.ring) * (1 - air)) * (1 - k * 0.9);
+    if (this.belt) this.belt.material.uniforms.uA.value = (0.8 + 0.2 * (1 - air)) * (1 - k * 0.9);
   }
 
   update(dt: number) {
@@ -224,9 +233,10 @@ export class SurfaceMood {
   }
 
   private dropExtras() {
-    for (const o of [this.aurora, this.eclipse]) if (o) this.group.remove(o);
+    for (const o of [this.aurora, this.eclipse, this.belt?.mesh]) if (o) this.group.remove(o);
     this.aurora?.geometry.dispose();
     this.aurora = null;
+    if (this.belt) { this.belt.mesh.geometry.dispose(); this.belt.material.dispose(); this.belt = null; }
     this.eclipse = null;
   }
 

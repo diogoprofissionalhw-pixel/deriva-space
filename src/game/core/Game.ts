@@ -787,7 +787,7 @@ export class Game {
         this.camera.position.add(new THREE.Vector3((Math.random() - 0.5) * s, (Math.random() - 0.5) * s, (Math.random() - 0.5) * s));
       }
       followCamera(this.space, this.camera);
-      this.globes.update(this.camera.position);
+      this.globes.update(this.camera.position, this.time);
       this.skyPlanets.update(this.camera.position);
       const s = this.survival;
       const cls = s.health < 35 || (!s.pressurized && s.suitO2 < 10) ? 'hurt' : s.temperature < 8 ? 'cold' : '';

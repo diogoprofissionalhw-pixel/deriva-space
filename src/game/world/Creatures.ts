@@ -151,6 +151,9 @@ export class Creatures implements TargetSource {
     const s = this.game.surface;
     const p = s.def;
     if (!p) return;
+    // Hydra fica sem bichos por enquanto: a fauna de lá (adaptada à nevasca, às
+    // chuvas de meteoros e aos destroços, e mais encouraçada) vai ser criada pela equipe
+    if (p.id === 'hydra') return;
     const R = rng(s.site * 7 + 3);
     let id = 0;
     for (const cave of s.caves.caves) {
@@ -166,7 +169,6 @@ export class Creatures implements TargetSource {
       };
       const deepest = rooms.reduce((best, r, i) => (r.depth > rooms[best].depth ? i : best), 0);
       if (p.id === 'cinza') this.add(id++, 'minhocao', cave, spot(deepest, 0.3), R);
-      if (p.id === 'hydra') { this.add(id++, 'aranha', cave, spot(0, 0.55), R); this.add(id++, 'aranha', cave, spot(rooms.length - 1, 0.5), R); }
       if (p.id === 'vesper') { this.add(id++, 'escorpiao', cave, spot(1, 0.5), R); this.add(id++, 'escorpiao', cave, spot(rooms.length - 1, 0.5), R); }
       const ores = p.cavernas.filter(([it]) => it !== 'gelo' && it !== 'cristal');
       const mimics = R() < 0.5 ? 2 : 1;

@@ -1,5 +1,7 @@
 import * as THREE from 'three';
+import { buildHydraBelt, buildHydraBeltBand, BELT_OUT } from './hydraBelt';
 import { PLANETS, type PlanetDef } from './planets';
+import { hullPanel, wreckMat, WRECK_COLORS } from './wrecks';
 
 /**
  * Planetas vistos do espaço: globos com relevo de verdade (crateras, gelo,
@@ -203,11 +205,17 @@ function kinds(p: PlanetDef): DecorKind[] {
       { parts: [[new THREE.ConeGeometry(0.5, 3, 5), mat({ color: 0x9a9da6 })]], spacing: 40, scale: [1, 3], sink: 0.2, tilt: 0.8 },
     ];
   } else if (p.id === 'hydra') {
+    const fuselage = new THREE.CylinderGeometry(2, 2.3, 10, 10, 1, true, 0.5, 5.2);
+    fuselage.rotateZ(Math.PI / 2);
     const spike = new THREE.ConeGeometry(0.8, 6, 6);
     spike.translate(0, 3, 0);
     k = [
       { parts: [[spike, mat({ color: 0xcdeeff, roughness: 0.1, emissive: 0x2a6a9a, emissiveIntensity: 0.25, transparent: true, opacity: 0.85 })]], spacing: 24, scale: [0.8, 3.2], sink: 0, tilt: 0.5 },
       { parts: [[new THREE.BoxGeometry(2, 1.4, 2), mat({ color: 0xeaf6ff, roughness: 0.3 })]], spacing: 30, scale: [1, 3], sink: 0.3, tilt: 0.9 },
+      // destroços de naves (vistos na descida): chapas cravadas e cascos caídos
+      { parts: [[hullPanel(4), wreckMat(WRECK_COLORS.hull)]], spacing: 30, scale: [2, 4.5], sink: 0, tilt: 0.9 },
+      { parts: [[hullPanel(5), wreckMat(WRECK_COLORS.paint)]], spacing: 55, scale: [2, 4], sink: 0, tilt: 0.9 },
+      { parts: [[fuselage, wreckMat(WRECK_COLORS.hull)]], spacing: 95, scale: [1, 2.4], sink: 0.8, tilt: 0.5 },
     ];
   } else {
     const trunk = new THREE.CylinderGeometry(0.25, 0.5, 9, 7);
@@ -340,26 +348,32 @@ export function buildPlanetGlobes(scene: THREE.Scene) {
     const detail = p.raio < 1200 ? 40 : p.raio < 1800 ? 50 : 58;
     g.add(new THREE.Mesh(globeGeometry(p, detail), mat));
     addHalo(p, g);
+    // Hydra: cinturão de asteroides em órbita (gira junto com o tempo)
+    const belt = p.id === 'hydra' ? buildHydraBelt() : null;
+    if (belt) g.add(belt.group);
     group.add(g);
     // chão detalhado (em metros, em volta do centro do planeta)
     const near = new THREE.Group();
     near.position.copy(p.pos);
     group.add(near);
-    return { p, g, hole, near, nearMat: groundMaterial(p), at: null as THREE.Vector3 | null };
+    return { p, g, hole, near, belt, nearMat: groundMaterial(p), at: null as THREE.Vector3 | null };
   });
   const clearNear = (it: (typeof items)[number]) => {
     for (const o of [...it.near.children]) { it.near.remove(o); if ((o as THREE.Mesh).isMesh && !(o as THREE.InstancedMesh).isInstancedMesh) (o as THREE.Mesh).geometry.dispose(); else (o as THREE.InstancedMesh).dispose?.(); }
     it.at = null;
     it.hole.uCos.value = 2;
   };
-  const MAX = 7000;
+  // impostor: o globo (e o cinturão, se houver) cabe inteiro antes do plano de corte (9000 m)
+  const maxFor = (p: PlanetDef) => (p.id === 'hydra' ? Math.min(7000, 8800 - BELT_OUT * p.raio) : 7000);
   const dir = new THREE.Vector3();
   return {
     group,
-    update(cam: THREE.Vector3) {
+    update(cam: THREE.Vector3, t = performance.now() / 1000) {
       for (const it of items) {
         const { p, g } = it;
+        it.belt?.update(t);
         const dist = cam.distanceTo(p.pos);
+        const MAX = maxFor(p);
         const k = dist > MAX ? MAX / dist : 1;
         g.position.copy(cam).lerp(p.pos, k);
         g.scale.setScalar(p.raio * k);
@@ -399,6 +413,7 @@ export function buildSkyPlanets(scene: THREE.Scene) {
     const mat = groundMaterial(p, { emissive: 0x2a2c30 });
     g.add(new THREE.Mesh(globeGeometry(p, 14), mat));
     addHalo(p, g, 1.2);
+    if (p.id === 'hydra') g.add(buildHydraBeltBand(0.55).group);
     g.traverse((o) => {
       o.renderOrder = -9;
       const m = (o as THREE.Mesh).material as (THREE.Material & { fog?: boolean }) | undefined;
