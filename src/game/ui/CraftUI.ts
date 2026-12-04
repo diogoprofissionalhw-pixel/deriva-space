@@ -74,11 +74,16 @@ export class CraftUI extends Menu {
     const q = this.game.crafting.queues[this.station];
     const el = this.el.querySelector('.queue');
     if (!el) return;
+    const c = this.game.crafting;
+    // em grupo cada um recebe o que pediu: os pedidos dos outros mostram o nome e não se cancelam daqui
+    const esc = (t: string) => t.replace(/[&<>"']/g, (ch) => `&#${ch.charCodeAt(0)};`);
     el.innerHTML = q.length === 0 ? '<span class="muted">Fila vazia</span>' : q.map((j, i) => {
       const r = RECIPE_MAP[j.recipeId];
       const pct = Math.min(100, (j.progress / r.tempo) * 100);
-      return `<div class="job" data-i="${i}" title="Clique para cancelar">${r.nome}<div class="bar"><div style="width:${pct}%"></div></div></div>`;
+      const mine = c.isMine(j);
+      const owner = mine ? '' : esc(j.who ?? this.game.net?.hostName ?? '');
+      return `<div class="job${mine ? ' mine' : ' other'}" data-i="${i}" title="${mine ? 'Clique para cancelar' : `Pedido de ${owner}`}">${r.nome}${owner ? ` <small>· ${owner}</small>` : ''}<div class="bar"><div style="width:${pct}%"></div></div></div>`;
     }).join('');
-    el.querySelectorAll('.job').forEach((j) => j.addEventListener('click', () => { this.game.crafting.cancel(this.station, Number((j as HTMLElement).dataset.i)); this.render(); }));
+    el.querySelectorAll('.job.mine').forEach((j) => j.addEventListener('click', () => { c.cancel(this.station, Number((j as HTMLElement).dataset.i)); this.render(); }));
   }
 }

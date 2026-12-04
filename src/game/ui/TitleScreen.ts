@@ -109,6 +109,7 @@ export function showTitle(game: Game) {
         <div class="ts-panel-title">Jogar junto · até 4 pessoas</div>
         <div class="lobby-row"><button id="host">Criar sala</button><span class="host-save"></span></div>
         <div class="lobby-row"><input id="code" maxlength="6" placeholder="CÓDIGO"><button id="join">Entrar na sala</button></div>
+        <div class="muted lobby-note">Cada jogador tem o próprio inventário (guardado no jogo de quem hospeda, pelo nome). Para dar itens a alguém, use um mini baú.</div>
         ${supabase ? '<div class="muted">Conexão: Supabase Realtime</div>' : `<details><summary class="muted">Servidor (opcional)</summary>
           <input id="server" placeholder="ws://seu-servidor:8787" style="width:100%">
           <div class="muted" style="margin-top:4px">Sem servidor, o jogo em grupo funciona entre abas deste navegador (para testar). Para jogar de computadores diferentes, rode <kbd>npm run server</kbd> ou publique com Supabase.</div></details>`}

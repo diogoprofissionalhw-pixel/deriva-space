@@ -9,7 +9,7 @@ import { Space, followCamera } from '../world/Space';
 import { Player } from '../player/Player';
 import { Platform, type Cell } from '../platform/Platform';
 import { Debris } from '../world/Debris';
-import { Inventory } from '../resources/Inventory';
+import { Inventory, STARTER_KIT, type Bag } from '../resources/Inventory';
 import { Tools } from '../player/Tools';
 import { HUD } from '../ui/HUD';
 import { Crafting } from '../crafting/Crafting';
@@ -69,7 +69,17 @@ export class Game {
   readonly player: Player;
   readonly platform: Platform;
   readonly debris: Debris;
-  readonly inventory = new Inventory();
+  /** Meu inventário. */
+  private ownInv = new Inventory();
+  /** Durante uma ação de outro jogador da sala, o inventário dele (ver `asPlayer`). */
+  private invOverride: Inventory | null = null;
+  /** Quem hospeda, durante a ação de um convidado: id dele (os avisos vão para a tela dele). */
+  actingPeer: string | null = null;
+  /**
+   * Quem hospeda: inventário de cada convidado, pela chave do jogador (o nome).
+   * Fica no jogo salvo: quem volta à sala com o mesmo nome recupera o seu.
+   */
+  readonly bags = new Map<string, Inventory>();
   readonly tools: Tools;
   readonly hud: HUD;
   readonly crafting: Crafting;
@@ -210,6 +220,7 @@ export class Game {
     };
     this.crafting = new Crafting(this.inventory);
     this.crafting.canWork = (s) => this.stationPowered(s);
+    this.crafting.invOf = (who) => this.bagOf(who);
     this.hud = new HUD(this);
     this.craftUI = new CraftUI(this);
     this.chestUI = new ChestUI(this);
@@ -283,7 +294,9 @@ export class Game {
 
   private onDeath(cause: string) {
     if (this.nav.piloting) this.nav.exit();
-    this.inventory.loseFraction(0.3, (id) => ITEMS[id]?.categoria === 'ferramenta');
+    // em grupo o inventário do convidado fica com quem hospeda: ela é quem tira a parte perdida
+    if (this.net?.isGuest) this.net.act({ k: 'died' });
+    else this.inventory.loseFraction(0.3, (id) => ITEMS[id]?.categoria === 'ferramenta');
     const cells = [...this.platform.cells.values()];
     const spot = cells.find((c) => c.type === 'dormitorio') ?? cells.find((c) => c.type === 'capsula')!;
     const floor = this.freeFloorNear(spot.x, spot.y - 1, spot.z);
@@ -510,6 +523,28 @@ export class Game {
     this.eco.playerName = look.name.split(' ')[0] || 'Kael';
   }
 
+  /** Inventário de quem está agindo agora: o meu ou, numa ação de outro jogador, o dele. */
+  get inventory(): Inventory { return this.invOverride ?? this.ownInv; }
+
+  /** Inventário de um convidado (cria com o equipamento inicial na primeira vez). */
+  bagOf(key: string, items?: Bag): Inventory {
+    let inv = this.bags.get(key);
+    if (!inv) {
+      inv = new Inventory();
+      inv.quiet = true;
+      inv.items = { ...(items ?? STARTER_KIT) };
+      this.bags.set(key, inv);
+    }
+    return inv;
+  }
+
+  /** Executa `fn` como se fosse o jogador dono de `inv` (null = eu): ganhos e gastos vão para ele. */
+  asPlayer<T>(inv: Inventory | null, fn: () => T): T {
+    const prev = this.invOverride;
+    this.invOverride = inv;
+    try { return fn(); } finally { this.invOverride = prev; }
+  }
+
   /** Liga o modo dupla. O convidado passa a espelhar o mundo de quem hospeda. */
   attachNet(net: NetSession) {
     this.net = net;
@@ -526,7 +561,8 @@ export class Game {
   private onMeteorCollected(m: Meteor) {
     // gancho: um item por puxada (o minério principal); a rede de captura traz a carga inteira
     const loot = m.netted ? m.loot : oneItem(m.loot);
-    for (const [id, n] of Object.entries(loot)) if (n > 0) this.inventory.add(id, n);
+    // puxado por um convidado: vai para o inventário dele
+    this.asPlayer(this.net?.ownerInv(m) ?? null, () => { for (const [id, n] of Object.entries(loot)) if (n > 0) this.inventory.add(id, n); });
     bus.emit('meteorCaptured', { type: m.type });
     if (m.type === 'nucleo') this.meteors.attraction += 1;
   }
@@ -657,13 +693,13 @@ export class Game {
     this.debris.population = region.debrisPopulation;
     this.film.update(this.time, this.survival.oxygen);
     if (this.descent.inAtmosphere) {
-      this.surface.update(dt, this.tools.hand, (loot) => { for (const [id, n] of Object.entries(loot)) this.inventory.add(id, n); });
+      this.surface.update(dt, this.tools.hand, (loot, node) => this.asPlayer(this.net?.ownerInv(node) ?? null, () => { for (const [id, n] of Object.entries(loot)) this.inventory.add(id, n); }));
       if (this.surface.active) this.creatures.update(dt);
     } else {
       this.nets.update();
       this.debris.update(dt, this.tools.hand, (p) => {
         if (this.nets.deposit(p)) return;
-        for (const [id, n] of Object.entries(p.loot)) this.inventory.add(id, n);
+        this.asPlayer(this.net?.ownerInv(p) ?? null, () => { for (const [id, n] of Object.entries(p.loot)) this.inventory.add(id, n); });
         if (p.kind === 'gravador') bus.emit('logFound', { logId: '' });
       });
       this.meteors.aimedChance = Math.min(0.05, 0.015 + this.time / 12000);

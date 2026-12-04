@@ -559,3 +559,8 @@ body.touch .pause-body button { padding: 10px 14px; }
 }
 /* tablet: tudo um pouco maior */
 @media (min-height: 600px) { .touch-ui { zoom: 1.25; } }
+
+/* fila da bancada em grupo: pedidos dos outros jogadores */
+.job small { color: var(--dim); font-size: 10px; }
+.job.other { cursor: default; opacity: 0.75; }
+.lobby-note { margin: 6px 0 4px; line-height: 1.45; max-width: 420px; }

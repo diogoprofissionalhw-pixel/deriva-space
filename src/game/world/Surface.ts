@@ -832,7 +832,7 @@ export class Surface implements TargetSource {
     this.nodes = this.nodes.filter((n) => !n.dead);
   }
 
-  update(dt: number, pullTo: THREE.Vector3, onCollected: (loot: Record<string, number>) => void) {
+  update(dt: number, pullTo: THREE.Vector3, onCollected: (loot: Record<string, number>, node: Target) => void) {
     if (this.def) { this.mood.update(dt); this.updateShadows(dt); }
     if (!this.planet) return;
     this.applyFog();
@@ -845,7 +845,7 @@ export class Surface implements TargetSource {
         n.object.position.addScaledVector(d.normalize(), Math.min(dist, (4 + dist * 1.2) * dt));
         n.object.rotation.y += dt * 3;
         if (n.occU) n.occU.value = this.lightAt(n.object.position.x, n.object.position.y, n.object.position.z);
-        if (dist < 1.4) { n.dead = true; onCollected(n.loot); }
+        if (dist < 1.4) { n.dead = true; onCollected(n.loot, n); }
       } else if (n.item === 'fruta') {
         n.object.position.y = n.baseY + Math.sin(t * 1.5 + n.baseY) * 0.12; // leve pulsar
       }

@@ -66,6 +66,9 @@ export class HUD {
   }
 
   toast(text: string, tone: 'info' | 'good' | 'warn' | 'bad' = 'info', ms = 3000) {
+    // quem hospeda fazendo a ação de um convidado: o aviso é dele
+    const peer = this.game.actingPeer;
+    if (peer && this.game.net) { this.game.net.toastTo(peer, text, tone); return; }
     const box = this.q('.toasts');
     if ([...box.children].some((c) => c.textContent === text)) return;
     const el = document.createElement('div');

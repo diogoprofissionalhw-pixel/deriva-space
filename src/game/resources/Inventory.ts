@@ -6,13 +6,19 @@ export type Bag = Record<string, number>;
 export const HOTBAR_SIZE = 10;
 export const BAG_SIZE = 30;
 
+/** O que um jogador novo na sala recebe. */
+export const STARTER_KIT: Bag = { gancho: 1, martelo: 1 };
+
 /**
  * Inventário sem limite de peso (decisão de simplicidade — ver README).
- * `items` guarda as quantidades (na dupla, quem hospeda manda nelas); `slots`
- * guarda onde cada item fica — barra (0–9) e mochila — e é de cada jogador.
+ * `items` guarda as quantidades; `slots` guarda onde cada item fica — barra
+ * (0–9) e mochila. Em grupo cada jogador tem o seu: quem hospeda guarda as
+ * quantidades de todos (`Game.bags`) e cada um arruma os próprios espaços.
  */
 export class Inventory {
   items: Bag = {};
+  /** Inventário de outro jogador (guardado por quem hospeda): sem avisos na tela de quem hospeda. */
+  quiet = false;
   /** Um item por espaço; 0–9 é a barra de itens. Cresce se a mochila lotar. */
   slots: (string | null)[] = Array(HOTBAR_SIZE + BAG_SIZE).fill(null);
   /** Sempre têm espaço, mesmo fora de `items` (o martelo de construção). */
@@ -70,7 +76,7 @@ export class Inventory {
   add(id: string, n = 1, silent = false) {
     if (n <= 0) return;
     this.items[id] = this.count(id) + n;
-    if (!silent) bus.emit('itemGained', { id, amount: n });
+    if (!silent && !this.quiet) bus.emit('itemGained', { id, amount: n });
   }
 
   remove(id: string, n = 1): boolean {

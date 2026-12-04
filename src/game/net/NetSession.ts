@@ -13,6 +13,8 @@ import type { StationId } from '../crafting/recipes';
 import type { Meteor } from '../world/Meteors';
 import type { DescentNet } from '../world/Descent';
 import { applyChestOp, decodeChest, emptyChest, encodeChest, type ChestOp } from '../platform/Chest';
+import { ITEMS } from '../resources/items';
+import type { Bag, Inventory } from '../resources/Inventory';
 
 export type Action =
   | { k: 'build'; x: number; y: number; z: number; type: ModuleId }
@@ -24,6 +26,8 @@ export type Action =
   | { k: 'craft'; r: string; n: number }
   | { k: 'cancel'; s: StationId; i: number }
   | { k: 'eat' }
+  /** O convidado morreu: perde 30% do próprio inventário (como quem hospeda). */
+  | { k: 'died' }
   | { k: 'use'; id: string }
   /** Cinto de O₂ do convidado: n > 0 tira tanques do inventário, n < 0 devolve. */
   | { k: 'belt'; n: number }
@@ -52,6 +56,8 @@ const arr = (v: THREE.Vector3) => [+v.x.toFixed(3), +v.y.toFixed(3), +v.z.toFixe
  * mundo e o envia ~8x/s; cada jogador envia sua posição ~15x/s. Ações dos
  * convidados (construir, gancho, fabricar, pilotar...) são executadas por quem
  * hospeda, que também decide quem entra (sala cheia: o convidado volta).
+ * Cada jogador tem o próprio inventário: quem hospeda guarda o de cada
+ * convidado (`Game.bags`, pelo nome) e faz as ações dele com o inventário dele.
  */
 export class NetSession {
   readonly id = Math.random().toString(36).slice(2, 10);
@@ -79,6 +85,10 @@ export class NetSession {
   private fullSince = 0;
   /** Convidado recusado (sala cheia por tempo demais): para de falar com a sala. */
   private refused = false;
+  /** Quem hospeda: chave do inventário de cada convidado (o nome; "Nome (2)" se repetir na sala). */
+  private keyOf = new Map<string, string>();
+  /** Convidado: nome de quem hospeda (para a fila da bancada). */
+  hostName = '';
 
   constructor(private game: Game, public role: 'host' | 'guest', public room: string, serverUrl: string, public look: Appearance) {
     this.transport = createTransport(serverUrl);
@@ -135,7 +145,9 @@ export class NetSession {
           if (!known && this.members.size >= MAX_PLAYERS - 1) { this.send({ t: 'full', to: m.from }); break; }
           this.members.add(m.from);
           this.joinedAt.set(m.from, performance.now());
-          this.send({ t: 'welcome', to: m.from, cells: this.cellsList(), wires: g.platform.wires.serialize(), w: this.worldSnapshot(), look: this.look });
+          if (!this.keyOf.has(m.from)) this.keyOf.set(m.from, this.freeKey((m.look as Appearance).name, m.from));
+          g.bagOf(this.keyOf.get(m.from)!);
+          this.send({ t: 'welcome', to: m.from, key: this.keyOf.get(m.from), cells: this.cellsList(), wires: g.platform.wires.serialize(), w: this.worldSnapshot(), look: this.look });
           if (!known) g.hud.toast(`${(m.look as Appearance).name} entrou na sala (${this.playerCount} de ${MAX_PLAYERS})`, 'good');
           this.status = this.roomStatus();
         }
@@ -157,6 +169,8 @@ export class NetSession {
       case 'welcome':
         if (this.isGuest && !this.refused) {
           this.hostId = m.from;
+          g.crafting.me = (m.key as string) ?? '';
+          this.hostName = (m.look as Appearance | undefined)?.name ?? '';
           if (this.fullSince) g.hud.banner('Vaga aberta', `Entrando na sala ${this.room}`);
           this.fullSince = 0;
           this.applyCells(m.cells as (string | number)[][]);
@@ -181,6 +195,7 @@ export class NetSession {
       case 'hurt': g.hurtPlayer(m.dmg as number, m.cause as string); break;
       case 'used': g.applyItem(m.id as string); break;
       case 'belt': g.survival.o2Tanks = Math.min(10, g.survival.o2Tanks + (m.n as number)); g.inventoryUI.refresh(); break;
+      case 'toast': g.hud.toast(m.text as string, m.tone as 'info' | 'good' | 'warn' | 'bad'); break;
       case 'eco': g.eco.push('ECO', m.text as string, 0, m.color as string, true); break;
       case 'bye': if (this.isHost) { this.members.delete(m.from); this.joinedAt.delete(m.from); } this.removePeer(m.from); this.status = this.roomStatus(); break;
     }
@@ -258,8 +273,48 @@ export class NetSession {
     return list.find((t) => t.id === id && !t.dead);
   }
 
+  /** Chave do inventário de um convidado: o nome dele, sem repetir com outro que está na sala agora. */
+  private freeKey(name: string, id: string) {
+    const base = name.trim().slice(0, 40) || 'Jogador';
+    const taken = new Set([...this.members].filter((o) => o !== id).map((o) => this.keyOf.get(o)));
+    let key = base;
+    for (let n = 2; taken.has(key); n++) key = `${base} (${n})`;
+    return key;
+  }
+
+  /** Inventário de quem fez a ação (null = quem hospeda). */
+  private invFor(id: string): Inventory | null {
+    if (id === this.id) return null;
+    return this.game.bagOf(this.keyOf.get(id) ?? id);
+  }
+
+  /** Objeto puxado por um convidado: o que ele traz vai para o inventário dele. */
+  ownerInv(t: Target): Inventory | null {
+    const o = this.owners.get(t);
+    return o ? this.invFor(o) : null;
+  }
+
+  /** Quem hospeda: o que cada convidado tem (vai no mundo, cada um lê o seu). */
+  private bagsSnapshot() {
+    const out: Record<string, Bag> = {};
+    for (const id of this.members) out[id] = this.game.bagOf(this.keyOf.get(id) ?? id).items;
+    return out;
+  }
+
+  /** Executa a ação de um jogador com o inventário dele. */
   private handleAct(a: Action, from: string) {
     const g = this.game;
+    const prev = g.actingPeer;
+    g.actingPeer = from === this.id ? null : from;
+    try { g.asPlayer(this.invFor(from), () => this.doAct(a, from)); } finally { g.actingPeer = prev; }
+  }
+
+  /** Aviso na tela de um convidado (o resultado de uma ação dele). */
+  toastTo(id: string, text: string, tone: string) { this.send({ t: 'toast', to: id, text, tone }); }
+
+  private doAct(a: Action, from: string) {
+    const g = this.game;
+    const who = from === this.id ? undefined : this.keyOf.get(from) ?? from;
     switch (a.k) {
       case 'build': {
         const t = { x: a.x, y: a.y, z: a.z };
@@ -300,8 +355,9 @@ export class NetSession {
       }
       case 'hit': g.creatures.hitById(a.id, Math.min(60, a.dmg), this.peerWorld(from, 'pos'), from); break;
       case 'scan': { const t = this.findTarget('d', a.id); if (t) g.scanner.complete(t); break; }
-      case 'craft': g.crafting.enqueue(a.r, a.n); break;
-      case 'cancel': g.crafting.cancel(a.s, a.i); break;
+      case 'craft': g.crafting.enqueue(a.r, Math.max(1, Math.min(10, Math.trunc(a.n))), who); break;
+      case 'cancel': g.crafting.cancel(a.s, a.i, who); break;
+      case 'died': g.inventory.loseFraction(0.3, (id) => ITEMS[id]?.categoria === 'ferramenta'); break;
       case 'eat': {
         const s = g.survival;
         let amt = 0;
@@ -347,7 +403,7 @@ export class NetSession {
       nv: [+g.nav.throttle.toFixed(2), +g.nav.steer.toFixed(2)], ap: g.nav.autopilot?.id ?? null, cr: g.nav.cruise,
       landed: g.surface.planet?.id ?? null, seed: g.surface.seed, gr: g.surface.groundState(), ds: g.descent.netState(),
       surv: [s.energy, s.energyCap, s.oxygen, s.oxygenCap, s.food, s.foodCap, s.powerRatio, s.energyIn, s.energyOut, s.capsuleHealth].map((v) => +v.toFixed(2)),
-      inv: g.inventory.items, q: g.crafting.queues,
+      iv: this.bagsSnapshot(), q: g.crafting.queues,
       unl: { r: [...g.crafting.unlockedRecipes], m: [...g.crafting.unlockedModules], s: g.crafting.scanProgress },
       deb: g.descent.inAtmosphere ? [] : g.debris.snapshot(), met: g.descent.inAtmosphere ? [] : g.meteors.snapshot(), nodes: g.surface.active ? g.surface.snapshot() : [], mob: g.surface.active ? g.creatures.snapshot() : [], we: g.weather.netState(),
       ev: [g.events.phase, +g.events.timer.toFixed(1)], eco: [g.eco.memory, g.eco.objectiveIndex],
@@ -391,8 +447,8 @@ export class NetSession {
     // plataforma
     const s = g.survival;
     [s.energy, s.energyCap, s.oxygen, s.oxygenCap, s.food, s.foodCap, s.powerRatio, s.energyIn, s.energyOut, s.capsuleHealth] = w.surv as number[];
-    // inventário compartilhado (avisa o que entrou)
-    const inv = w.inv as Record<string, number>;
+    // o meu inventário (cada jogador tem o seu; quem hospeda manda nas quantidades)
+    const inv = (w.iv as Record<string, Bag> | undefined)?.[this.id] ?? {};
     if (this.lastInv && !first) {
       for (const [k, v] of Object.entries(inv)) {
         const gain = Math.floor(v) - Math.floor(this.lastInv[k] ?? 0);

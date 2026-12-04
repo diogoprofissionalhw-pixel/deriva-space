@@ -91,7 +91,7 @@ export class PauseMenu extends Menu {
       const status = g.net
         ? `Jogo em grupo · sala <b>${g.net.room}</b> · ${g.net.playerCount} de ${MAX_PLAYERS} · o mundo continua rodando`
         : 'Jogo pausado';
-      const saveInfo = guest ? 'O jogo é salvo no computador de quem hospeda.'
+      const saveInfo = guest ? 'O jogo e o seu inventário ficam salvos no computador de quem hospeda (pelo seu nome).'
         : g.canSave ? `Salva sozinho a cada 30 s · ${ago ? `último salvamento ${ago}` : 'ainda não salvo'}` : '';
       this.el.innerHTML = `<div class="menu-head"><span class="title">Menu</span><span class="muted">${status}</span></div>
         <div class="pause-body">
