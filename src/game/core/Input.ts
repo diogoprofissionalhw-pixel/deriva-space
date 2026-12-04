@@ -1,4 +1,10 @@
-/** Entrada de teclado e mouse com pointer lock. */
+import { TOUCH, enterFullscreen } from './device';
+
+/**
+ * Entrada de teclado e mouse com pointer lock. No celular os controles da
+ * tela (`TouchControls`) alimentam as mesmas teclas e cliques, mais o
+ * joystick analógico.
+ */
 export class Input {
   private down = new Set<string>();
   private pressed = new Set<string>();
@@ -20,8 +26,15 @@ export class Input {
   private skipMoves = 0;
   /** Quando true (menus abertos), teclas de jogo são ignoradas. */
   uiCapture = false;
+  /** Celular/tablet: sem pointer lock, controles na tela. */
+  readonly touch = TOUCH;
+  /** Joystick virtual: x para a direita, y para trás (-1 = frente). */
+  private sx = 0;
+  private sy = 0;
 
   constructor(private canvas: HTMLElement) {
+    // no toque o "mouse" já está sempre livre e valendo
+    if (this.touch) { this.fallback = true; this.locked = true; }
     window.addEventListener('keydown', (e) => {
       if (e.target instanceof HTMLInputElement) return;
       if (['Space', 'Tab'].includes(e.code)) e.preventDefault();
@@ -67,6 +80,7 @@ export class Input {
   }
 
   lock() {
+    if (this.touch) { enterFullscreen(); return; }
     if (this.fallback) return;
     const c = this.canvas as HTMLCanvasElement;
     if (!c.requestPointerLock) { this.enableFallback(); return; }
@@ -91,6 +105,25 @@ export class Input {
   wasPressed(code: string) { return this.pressed.has(code); }
   mouseHeld(b = 0) { return this.locked && this.mouseDown.has(b); }
   mouseClicked(b = 0) { return this.locked && this.mousePressed.has(b); }
+
+  // ─── toque ───────────────────────────────────────────────────────
+  get stickX() { return this.uiCapture ? 0 : this.sx; }
+  get stickY() { return this.uiCapture ? 0 : this.sy; }
+  setStick(x: number, y: number) { this.sx = x; this.sy = y; }
+  /** Aperta (ou solta) uma tecla virtual, como se fosse do teclado. */
+  setKey(code: string, on: boolean) {
+    if (!on) { this.down.delete(code); return; }
+    if (!this.down.has(code) && !this.uiCapture) this.pressed.add(code);
+    this.down.add(code);
+  }
+  /** Um toque rápido numa tecla (vale neste quadro). */
+  tapKey(code: string) { if (!this.uiCapture) this.pressed.add(code); }
+  /** Botão virtual do mouse (0 = ação). */
+  setButton(b: number, on: boolean) {
+    if (on) { this.mouseDown.add(b); this.mousePressed.add(b); } else this.mouseDown.delete(b);
+  }
+  /** Arrastar o dedo para olhar (em "pixels de mouse"). */
+  addLook(dx: number, dy: number) { this.mouseDX += dx; this.mouseDY += dy; }
 
   /** Chamar ao fim de cada frame (e entre sub-passos, para não repetir cliques). */
   endFrame() {

@@ -9,6 +9,7 @@ import { settingsForm } from './SettingsPanel';
 import { itemIcon } from './icons';
 import { Ambience } from './Ambience';
 import { music } from './Music';
+import { TOUCH } from '../core/device';
 
 const FEATURES: [icon: string, title: string, text: string][] = [
   ['gancho', 'Pesque destroços', 'Lance o gancho e puxe sucata, cabos e suprimentos.'],
@@ -24,6 +25,13 @@ const CONTROLS = `
   <div><kbd>R</kbd> no leme: navegação automática</div><div><kbd>M</kbd> no leme: mapa estelar</div>
   <div><kbd>Esc</kbd> menu e configurações</div><div><kbd>Shift</kbd> correr</div>
   <div><kbd>T</kbd> ar de um tanque do cinto</div><div><kbd>Tab</kbd> arraste itens e equipe tanques</div>`;
+
+/** No celular: joystick e botões na tela. */
+const TOUCH_CONTROLS = `
+  <div><b>Joystick</b> (lado esquerdo): andar · até o fim corre</div><div><b>Arraste</b> no lado direito: olhar</div>
+  <div><b>Ação</b>: gancho, ferramenta ou construir</div><div><b>Pular</b> e <b>E</b> (usar o que está na mira)</div>
+  <div>Toque na <b>barra de itens</b> para trocar</div><div><b>Mochila</b>: inventário · <b>Construir</b>: martelo</div>
+  <div>As teclas das dicas (<kbd>Q</kbd> <kbd>R</kbd> <kbd>M</kbd>…) são tocáveis</div><div><b>☰ Menu</b>: pausa e configurações</div>`;
 
 function playTime(sec: number) {
   const m = Math.floor(sec / 60);
@@ -110,7 +118,7 @@ export function showTitle(game: Game) {
         <div class="ts-panel-title">Como jogar</div>
         <p class="muted">Fique sempre dentro da película de oxigênio e não caia da borda. Puxe destroços com o gancho,
           fabrique peças, ligue os módulos à cápsula com fios de energia e, no leme, leve a plataforma até os planetas.</p>
-        <div class="keys">${CONTROLS}</div>
+        <div class="keys">${TOUCH ? TOUCH_CONTROLS : CONTROLS}</div>
         <button class="link ts-back">voltar</button>
       </div>
     </div>

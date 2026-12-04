@@ -7,6 +7,7 @@ import { REGIONS } from '../world/regions';
 import { PLANETS, type PlanetDef } from '../world/planets';
 import { ENTRY_ALT, spaceAltitude } from '../world/Descent';
 import { MAX_PLAYERS } from '../net/NetSession';
+import { TOUCH } from '../core/device';
 
 /**
  * HUD enxuto (estilo Raft): mira, 3 barras vitais, barra de itens com
@@ -83,7 +84,10 @@ export class HUD {
     b.classList.remove('show'); void b.offsetWidth; b.classList.add('show');
   }
 
-  setHint(html: string) { const h = this.q('.hint'); if (h.innerHTML !== html) h.innerHTML = html; h.style.display = html ? 'block' : 'none'; }
+  setHint(html: string) {
+    // no toque o "clique" é o botão Ação (as teclas das dicas também são tocáveis)
+    if (TOUCH) html = html.replace(/<kbd>Clique<\/kbd>/g, '<kbd>Ação</kbd>').replace(/clique no vazio/g, 'Ação no vazio');
+    const h = this.q('.hint'); if (h.innerHTML !== html) h.innerHTML = html; h.style.display = html ? 'block' : 'none'; }
 
   update(dt: number) {
     const g = this.game;
@@ -147,7 +151,7 @@ export class HUD {
     const cur = slots[g.tools.selected];
     const nameEl = this.q('.slot-name');
     const usable = cur?.kind === 'item' && ['tanque_o2', 'kit_medico', 'sinalizador', 'bolsa_termica'].includes(cur.id);
-    nameEl.textContent = cur ? (cur.kind === 'tool' ? TOOL_INFO[cur.id as ToolId].nome : `${ITEMS[cur.id]?.nome ?? ''}${usable ? ' · clique para usar' : ''}`) : g.tools.emptyHand ? 'Mão vazia · H ou o mesmo número pega de volta' : '';
+    nameEl.textContent = cur ? (cur.kind === 'tool' ? TOOL_INFO[cur.id as ToolId].nome : `${ITEMS[cur.id]?.nome ?? ''}${usable ? (TOUCH ? ' · toque em Ação para usar' : ' · clique para usar') : ''}`) : g.tools.emptyHand ? (TOUCH ? 'Mão vazia · toque de novo no espaço para pegar' : 'Mão vazia · H ou o mesmo número pega de volta') : '';
     nameEl.style.opacity = this.slotNameT > 0 ? '1' : '0';
 
     // jogo em grupo
@@ -192,7 +196,7 @@ export class HUD {
         : d.busy ? `<b class="land">Descida automática em ${d.planet?.nome ?? ''}</b> · `
         : !nav.piloting ? (nav.autopilot ? `${near}Piloto automático → ${nav.autopilot.nome} · ` : near + auto)
         : nav.landed ? `Pousado em ${g.surface.planet!.nome} · <kbd>P</kbd> decolar · <kbd>E</kbd> soltar o leme · `
-        : `${near}${auto}<kbd>R</kbd> ${nav.cruise > 0 ? 'desligar automático' : 'automático'} · <kbd>M</kbd> mapa · <kbd>W</kbd>/<kbd>S</kbd> ${nav.cruise > 0 ? 'potência' : 'acelerar'} · <kbd>A</kbd>/<kbd>D</kbd> virar · <kbd>E</kbd> soltar · `;
+        : `${near}${auto}<kbd>R</kbd> ${nav.cruise > 0 ? 'desligar automático' : 'automático'} · <kbd>M</kbd> mapa · ${TOUCH ? `joystick: ${nav.cruise > 0 ? 'potência' : 'acelerar'} e virar` : `<kbd>W</kbd>/<kbd>S</kbd> ${nav.cruise > 0 ? 'potência' : 'acelerar'} · <kbd>A</kbd>/<kbd>D</kbd> virar`} · <kbd>E</kbd> soltar · `;
       const n = nav.thrusters();
       const total = g.platform.count('propulsor');
       const engines = nav.piloting && !nav.landed ? ` · ${n}${total > n ? `/${total}` : ''} propulsor${total === 1 ? '' : 'es'}${total > n ? ' <span class="bad">(sem fio)</span>' : ''} · máx. ${nav.maxSpeed(1, false).toFixed(1)} m/s` : '';

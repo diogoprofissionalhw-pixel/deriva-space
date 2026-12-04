@@ -1,4 +1,4 @@
-import { Menu } from './Menu';
+import { Menu, closeLabel } from './Menu';
 import type { Game } from '../core/Game';
 import { STATION_NAME, RECIPE_MAP, type StationId, type Recipe } from '../crafting/recipes';
 import { itemName } from '../resources/items';
@@ -37,7 +37,7 @@ export class CraftUI extends Menu {
     const sel = this.selected ? RECIPE_MAP[this.selected] : null;
     const working = c.canWork(this.station);
     this.el.innerHTML = `
-      <div class="menu-head"><span class="title">${STATION_NAME[this.station]}</span>${working ? '' : '<span class="warn-tag">SEM ENERGIA</span>'}<button class="close">Fechar [E]</button></div>
+      <div class="menu-head"><span class="title">${STATION_NAME[this.station]}</span>${working ? '' : '<span class="warn-tag">SEM ENERGIA</span>'}<button class="close">${closeLabel('E')}</button></div>
       <div class="menu-body">
         <div class="list">${recipes.map((r) => {
           const locked = !c.isUnlocked(r);

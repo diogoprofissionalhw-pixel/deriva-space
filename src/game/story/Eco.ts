@@ -2,12 +2,13 @@ import type { Game } from '../core/Game';
 import { bus } from '../core/EventBus';
 import { ECO_LINES, MEMORY_REVEALS, type EcoTrigger } from './dialogue';
 import { LOGS, type VoiceLog } from './logs';
+import { TOUCH } from '../core/device';
 
 interface Line { speaker: string; text: string; glitch: number; color: string }
 
 /** Objetivos do Ato 1, avaliados continuamente. */
 const OBJECTIVES: { text: string; done: (g: Game) => boolean }[] = [
-  { text: 'Mire numa sucata e clique para puxá-la com a corda', done: (g) => g.eco.flags.has('firstScrap') },
+  { text: TOUCH ? 'Mire numa sucata e toque em Lançar para puxá-la com a corda' : 'Mire numa sucata e clique para puxá-la com a corda', done: (g) => g.eco.flags.has('firstScrap') },
   { text: 'Fabrique placas no Fabricador Básico [E]', done: (g) => g.inventory.has('placa') || g.platform.cells.size > 11 },
   { text: 'Construa uma rede coletora na borda da plataforma [B → Q]', done: (g) => g.platform.count('rede') > 0 },
   { text: 'Construa um painel solar [B]', done: (g) => g.platform.count('painel_solar') > 0 },

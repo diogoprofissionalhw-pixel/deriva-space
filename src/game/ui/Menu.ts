@@ -1,4 +1,8 @@
 import type { Input } from '../core/Input';
+import { TOUCH } from '../core/device';
+
+/** Texto do botão de fechar: no celular sem a tecla. */
+export const closeLabel = (key: string) => (TOUCH ? 'Fechar' : `Fechar [${key}]`);
 
 /** Painel modal genérico: libera o mouse ao abrir e recaptura ao fechar. */
 export class Menu {

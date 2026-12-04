@@ -80,7 +80,14 @@ export const Route = createRootRouteWithContext<{ queryClient: QueryClient }>()(
     // twitter:image here: every page without its own would inherit the root's preview image.
     meta: [
       { charSet: "utf-8" },
-      { name: "viewport", content: "width=device-width, initial-scale=1" },
+      {
+        name: "viewport",
+        // jogo: sem zoom por pinça nem por toque duplo no celular
+        content: "width=device-width, initial-scale=1, maximum-scale=1, user-scalable=no",
+      },
+      { name: "theme-color", content: "#02030a" },
+      { name: "mobile-web-app-capable", content: "yes" },
+      { name: "apple-mobile-web-app-capable", content: "yes" },
       { title: "DERIVA" },
       { name: "description", content: "Jogo 3D de sobrevivência no espaço." },
       { name: "author", content: "Lovable" },

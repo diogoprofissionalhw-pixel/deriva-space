@@ -1,4 +1,5 @@
 import { Menu } from './Menu';
+import { TOUCH } from '../core/device';
 import type { Game } from '../core/Game';
 import { BUILD_ORDER, MODULES, type ModuleId } from '../platform/modules';
 import { itemIcon, moduleThumb } from './icons';
@@ -35,7 +36,7 @@ export class BuildMenu extends Menu {
         <small>leva ⚡ entre módulos</small>
         <div class="bcost">${wireCost}</div>
       </button>`;
-    this.el.innerHTML = `<div class="menu-head"><span class="title">Construção</span><span class="muted">Escolha uma peça · Q para fechar</span><button class="close">Fechar</button></div>
+    this.el.innerHTML = `<div class="menu-head"><span class="title">Construção</span><span class="muted">Escolha uma peça${TOUCH ? '' : ' · Q para fechar'}</span><button class="close">Fechar</button></div>
       <div class="bgrid">${wire}${cards}</div>`;
     this.el.querySelector('.close')!.addEventListener('click', () => this.close());
     this.el.querySelectorAll('.bcard').forEach((b) => b.addEventListener('click', () => {

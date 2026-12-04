@@ -1,3 +1,5 @@
+import { TOUCH } from './device';
+
 /** Configurações do jogador: ficam no navegador, separadas do jogo salvo. */
 const KEY = 'deriva.config.v1';
 
@@ -22,7 +24,7 @@ export interface Config {
   music: number;
 }
 
-export const DEFAULT_CONFIG: Readonly<Config> = { sensitivity: 1, invertY: false, fov: 75, brightness: 1, quality: 'alta', shake: true, opening: true, ambience: true, music: 0.6 };
+export const DEFAULT_CONFIG: Readonly<Config> = { sensitivity: 1, invertY: false, fov: 75, brightness: 1, quality: TOUCH ? 'baixa' : 'alta', shake: true, opening: true, ambience: true, music: 0.6 };
 
 /** Limites dos controles deslizantes. */
 export const RANGES = {
@@ -43,7 +45,7 @@ function load(): Config {
     invertY: typeof raw.invertY === 'boolean' ? raw.invertY : d.invertY,
     fov: clamp(raw.fov, RANGES.fov.min, RANGES.fov.max, d.fov),
     brightness: clamp(raw.brightness, RANGES.brightness.min, RANGES.brightness.max, d.brightness),
-    quality: raw.quality === 'media' || raw.quality === 'baixa' ? raw.quality : d.quality,
+    quality: raw.quality === 'alta' || raw.quality === 'media' || raw.quality === 'baixa' ? raw.quality : d.quality,
     shake: typeof raw.shake === 'boolean' ? raw.shake : d.shake,
     opening: typeof raw.opening === 'boolean' ? raw.opening : d.opening,
     ambience: typeof raw.ambience === 'boolean' ? raw.ambience : d.ambience,

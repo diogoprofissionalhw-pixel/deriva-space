@@ -1,10 +1,11 @@
-import { Menu } from './Menu';
+import { Menu, closeLabel } from './Menu';
 import type { Game } from '../core/Game';
 import type { Cell } from '../platform/Platform';
 import { ITEMS, itemName } from '../resources/items';
 import { itemIcon } from './icons';
 import { bus } from '../core/EventBus';
 import { applyChestOp, emptyChest, encodeChest, storable, usedSlots, CHEST_SLOTS, CHEST_STACK, type ChestOp } from '../platform/Chest';
+import { TOUCH } from '../core/device';
 
 /**
  * Janela do mini baú espacial: em cima os 20 espaços do baú (duas linhas como a
@@ -64,12 +65,12 @@ export class ChestUI extends Menu {
     const bagCells = bag.map(([id, n]) => slot(`<img src="${itemIcon(id)}"><span>${Math.floor(n)}</span>`, `data-item="${id}"`, `${itemName(id)} — ${ITEMS[id]?.descricao ?? ''}`)).join('')
       || '<div class="muted cempty">Nada para guardar: as ferramentas ficam sempre com você.</div>';
     const used = usedSlots(chest);
-    this.el.innerHTML = `<div class="menu-head"><span class="title">Mini baú espacial</span><span class="muted">${used}/${CHEST_SLOTS} espaços · até ${CHEST_STACK} por espaço</span><button class="close">Fechar [E]</button></div>
+    this.el.innerHTML = `<div class="menu-head"><span class="title">Mini baú espacial</span><span class="muted">${used}/${CHEST_SLOTS} espaços · até ${CHEST_STACK} por espaço</span><button class="close">${closeLabel('E')}</button></div>
       <div class="chest-body">
         <div class="label">Baú</div>
         <div class="cgrid">${chestCells}</div>
         <div class="chest-bar">
-          <span class="muted"><kbd>Clique</kbd> move a pilha inteira · <kbd>Botão direito</kbd> move 1</span>
+          <span class="muted">${TOUCH ? 'Toque num item para mover a pilha inteira' : '<kbd>Clique</kbd> move a pilha inteira · <kbd>Botão direito</kbd> move 1'}</span>
           <button data-a="takeAll"${used ? '' : ' disabled'}>Pegar tudo</button>
           <button data-a="putAll"${bag.length ? '' : ' disabled'}>Guardar tudo</button>
         </div>

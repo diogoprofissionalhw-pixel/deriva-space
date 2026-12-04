@@ -68,14 +68,17 @@ export class Player {
     const fwd = new THREE.Vector3(-Math.sin(this.yaw), 0, -Math.cos(this.yaw));
     const right = new THREE.Vector3(-fwd.z, 0, fwd.x);
     const wish = new THREE.Vector3();
-    if (this.inputEnabled) {
+    // joystick da tela: analógico, e empurrado até o fim corre
+    const stick = this.inputEnabled ? Math.min(1, Math.hypot(inp.stickX, inp.stickY)) : 0;
+    if (stick > 0) wish.addScaledVector(fwd, -inp.stickY).addScaledVector(right, inp.stickX);
+    else if (this.inputEnabled) {
       if (inp.isDown('KeyW')) wish.add(fwd);
       if (inp.isDown('KeyS')) wish.sub(fwd);
       if (inp.isDown('KeyD')) wish.add(right);
       if (inp.isDown('KeyA')) wish.sub(right);
     }
-    const speed = inp.isDown('ShiftLeft') ? RUN : WALK;
-    if (wish.lengthSq() > 0) wish.normalize().multiplyScalar(speed);
+    const speed = inp.isDown('ShiftLeft') || stick > 0.94 ? RUN : WALK;
+    if (wish.lengthSq() > 0) wish.normalize().multiplyScalar(stick > 0 ? speed * Math.max(0.35, stick) : speed);
     const control = this.grounded ? 12 : 3.5; // algum controle no ar
     const k = 1 - Math.exp(-control * dt);
     this.velocity.x += (wish.x - this.velocity.x) * k;

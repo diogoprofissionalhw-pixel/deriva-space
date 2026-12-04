@@ -45,6 +45,7 @@ import type { PlanetDef } from '../world/planets';
 import { buildPlanetGlobes, buildSkyPlanets } from '../world/Globe';
 import { Descent, aboveAtmosphere, spaceAltitude, ENTRY_ALT } from '../world/Descent';
 import { StarMap } from '../ui/StarMap';
+import { TouchControls } from '../ui/TouchControls';
 import type { Collider } from '../player/Player';
 import type { NetSession } from '../net/NetSession';
 import type { Appearance } from '../player/Avatar';
@@ -117,6 +118,8 @@ export class Game {
   private cineT = 0;
   private cineFocus: { center: THREE.Vector3; r: number } | null = null;
   readonly pause: PauseMenu;
+  /** Joystick e botões na tela (só no celular/tablet). */
+  private touch: TouchControls | null = null;
   /** Quando o jogo foi salvo pela última vez (performance.now; 0 = ainda não). */
   lastSaveAt = 0;
   private saver: ((g: Game) => boolean) | null = null;
@@ -245,6 +248,7 @@ export class Game {
     document.body.appendChild(this.pauseHint);
     bus.on('playerDied', ({ cause }) => this.onDeath(cause));
     this.pause = new PauseMenu(this);
+    if (this.input.touch) this.touch = new TouchControls(this);
 
     window.addEventListener('resize', () => this.resize());
     onConfig(() => this.applyConfig());
@@ -611,7 +615,10 @@ export class Game {
   /** Aplica as configurações de imagem (chamado ao abrir e a cada mudança). */
   applyConfig() {
     const dpr = window.devicePixelRatio || 1;
-    const ratio = config.quality === 'alta' ? Math.min(2, dpr) : config.quality === 'media' ? Math.min(1.25, dpr) : Math.min(0.75, dpr);
+    // celular: tela pequena, então a resolução mínima pode ser a nativa (1×)
+    const ratio = this.input.touch
+      ? Math.min(config.quality === 'alta' ? 2 : config.quality === 'media' ? 1.5 : 1, dpr)
+      : config.quality === 'alta' ? Math.min(2, dpr) : config.quality === 'media' ? Math.min(1.25, dpr) : Math.min(0.75, dpr);
     this.renderer.setPixelRatio(ratio);
     this.composer.setPixelRatio(ratio);
     this.bloom.enabled = config.quality !== 'baixa';
@@ -721,6 +728,7 @@ export class Game {
       }
       this.pauseHint.style.display = (!this.paused || this.pause.resumePending) && !this.input.locked && !this.input.fallback && !Menu.current ? 'block' : 'none';
       this.hud.update(frame);
+      this.touch?.update();
       this.radar.update();
       if (this.effects.shake > 0 && config.shake && !this.cinematic) {
         const s = this.effects.shake * 0.12;

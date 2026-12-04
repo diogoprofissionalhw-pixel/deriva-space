@@ -1,4 +1,4 @@
-import { Menu } from './Menu';
+import { Menu, closeLabel } from './Menu';
 import type { Game } from '../core/Game';
 import { destinations } from '../platform/Navigation';
 import { PLANETS } from '../world/planets';
@@ -41,7 +41,7 @@ export class StarMap extends Menu {
       </div>`;
     }).join('');
     this.el.innerHTML = `<div class="menu-head"><span class="title">Mapa estelar</span><span class="muted">${nav.thrusters()} propulsor(es) ligado(s)${g.platform.poweredCount('motor_ion') ? ' + motor de ionização' : ''} · cruzeiro ${cruise.toFixed(0)} m/s</span>
-      ${nav.autopilot ? '<button class="cancel">Cancelar rota</button>' : ''}<button class="close">Fechar [M]</button></div>
+      ${nav.autopilot ? '<button class="cancel">Cancelar rota</button>' : ''}<button class="close">${closeLabel('M')}</button></div>
       <div class="menu-body"><div class="smap-wrap">${svg}</div><div class="dests">${list}</div></div>`;
     this.el.querySelector('.close')!.addEventListener('click', () => this.close());
     this.el.querySelector('.cancel')?.addEventListener('click', () => { nav.setAutopilot(null); this.render(); });

@@ -5,6 +5,7 @@ import { playOpening } from './ui/Opening';
 import { config } from './core/Settings';
 import { showTitle } from './ui/TitleScreen';
 import { PLANETS } from './world/planets';
+import { setupDevice } from './core/device';
 
 function boot(app: HTMLElement) {
   const game = new Game(app);
@@ -17,6 +18,7 @@ function boot(app: HTMLElement) {
 
 /** Monta o jogo dentro de `app` (chamado no navegador, nunca no servidor). */
 export function startDeriva(app: HTMLElement) {
+  setupDevice();
   // a abertura toca enquanto os modelos 3D carregam; o jogo só monta depois dos dois
   const models = loadModels().catch(() => undefined);
   // sem abertura: ?semabertura, desligada nas configurações ou voltando do menu de pausa

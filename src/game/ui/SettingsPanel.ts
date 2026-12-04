@@ -1,4 +1,5 @@
 import { config, setConfig, DEFAULT_CONFIG, RANGES, type Config, type Quality } from '../core/Settings';
+import { TOUCH } from '../core/device';
 
 const QUALITY: { id: Quality; nome: string }[] = [
   { id: 'alta', nome: 'Alta' },
@@ -36,8 +37,8 @@ export function settingsForm(onBack: () => void): HTMLElement {
 
   el.innerHTML = `
     <div class="set-group">Controles</div>
-    ${slider('sensitivity', 'Sensibilidade do mouse')}
-    ${toggle('invertY', 'Inverter eixo vertical', 'mover o mouse para cima olha para baixo')}
+    ${slider('sensitivity', TOUCH ? 'Sensibilidade da câmera' : 'Sensibilidade do mouse')}
+    ${toggle('invertY', 'Inverter eixo vertical', TOUCH ? 'arrastar para cima olha para baixo' : 'mover o mouse para cima olha para baixo')}
     <div class="set-group">Imagem</div>
     ${slider('fov', 'Campo de visão')}
     ${slider('brightness', 'Brilho')}

@@ -1,5 +1,5 @@
 import * as THREE from 'three';
-import { Menu } from './Menu';
+import { Menu, closeLabel } from './Menu';
 import type { Game } from '../core/Game';
 import { ITEMS, itemName } from '../resources/items';
 import { HOTBAR_SIZE } from '../resources/Inventory';
@@ -10,6 +10,7 @@ import { Avatar, defaultAppearance, type Appearance } from '../player/Avatar';
 import { FRAGMENTS } from '../crafting/fragments';
 import { LOGS } from '../story/logs';
 import { itemIcon } from './icons';
+import { TOUCH } from '../core/device';
 
 /** Origem de um arrasto: um espaço do inventário ou o cinto de O₂. */
 type From = number | 'belt';
@@ -75,7 +76,7 @@ export class InventoryUI extends Menu {
     this.sig = this.signature();
     const tabs = (['itens', 'plataforma', 'diario'] as const).map((t) => `<button class="tabb ${this.tab === t ? 'on' : ''}" data-t="${t}">${t === 'itens' ? 'Itens' : t === 'plataforma' ? 'Plataforma' : 'Diário'}</button>`).join('');
     const body = this.tab === 'itens' ? this.itemsHtml() : this.tab === 'plataforma' ? this.platformHtml() : this.diaryHtml();
-    this.el.innerHTML = `<div class="menu-head"><span class="title">${g.look?.name ?? 'Kael Voss'}</span>${tabs}<button class="close">Fechar [Tab]</button></div>
+    this.el.innerHTML = `<div class="menu-head"><span class="title">${g.look?.name ?? 'Kael Voss'}</span>${tabs}<button class="close">${closeLabel('Tab')}</button></div>
       <div class="menu-body">${body}</div>`;
     this.el.querySelector('.close')!.addEventListener('click', () => this.close());
     this.el.querySelectorAll('.tabb').forEach((b) => b.addEventListener('click', () => { this.tab = (b as HTMLElement).dataset.t as typeof this.tab; this.render(); }));
@@ -126,7 +127,7 @@ export class InventoryUI extends Menu {
             <div class="eqbtns"><button data-belt="all"${spare && n < O2_BELT ? '' : ' disabled'}>Equipar</button><button data-belt="one"${n ? '' : ' disabled'}>Tirar 1</button></div>
           </div>
         </div>
-        <div class="muted eqhelp"><kbd>T</kbd> puxa o ar de um tanque do cinto (+45 s). Fora da película, quando o ar acaba, um tanque é usado sozinho.</div>
+        <div class="muted eqhelp">${TOUCH ? 'O <kbd>T</kbd> ao lado da barra de O₂' : '<kbd>T</kbd>'} puxa o ar de um tanque do cinto (+45 s). Fora da película, quando o ar acaba, um tanque é usado sozinho.</div>
       </div>
       <div class="bag-side">
         <div class="label">Mochila</div>
@@ -134,7 +135,7 @@ export class InventoryUI extends Menu {
         <div class="label">Barra de itens · o que vai na mão (1–0)</div>
         <div class="sgrid bar">${bar}</div>
         <div class="iinfo"></div>
-        <div class="muted ihelp">Arraste um item para qualquer espaço (ou clique nele e depois no destino). Com o mouse em cima, <kbd>1</kbd>–<kbd>0</kbd> leva para a barra. Botão direito num tanque de O₂ equipa no cinto.</div>
+        <div class="muted ihelp">${TOUCH ? 'Arraste um item para qualquer espaço (ou toque nele e depois no destino). Para pôr tanques de O₂ no cinto, arraste até ele ou use Equipar.' : 'Arraste um item para qualquer espaço (ou clique nele e depois no destino). Com o mouse em cima, <kbd>1</kbd>–<kbd>0</kbd> leva para a barra. Botão direito num tanque de O₂ equipa no cinto.'}</div>
       </div>
     </div>`;
   }

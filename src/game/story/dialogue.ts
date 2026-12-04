@@ -1,3 +1,4 @@
+import { TOUCH } from '../core/device';
 /**
  * Falas da ECO por nível de memória (0 = só avisos de sistema, 5 = ECO
  * lembra quem é e percebe o sinal da Arca Lumen). Cada gatilho tem uma
@@ -77,7 +78,7 @@ export const ECO_LINES: Record<EcoTrigger, string[]> = {
   ],
   tipHook: [
     'SUGESTÃO: GANCHO. SUCATA.',
-    'Dica: mire numa sucata que esteja passando e clique para lançar a corda com gancho. Ela alcança uns 40 metros.',
+    `Dica: mire numa sucata que esteja passando e ${TOUCH ? 'toque em Lançar' : 'clique'} para lançar a corda com gancho. Ela alcança uns 40 metros.`,
   ],
   tipAlgae: [
     'SUPORTE DE VIDA DA CÁPSULA: FALHANDO.',
