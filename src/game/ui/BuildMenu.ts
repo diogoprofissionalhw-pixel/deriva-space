@@ -29,7 +29,7 @@ export class BuildMenu extends Menu {
       </button>`;
     }).join('');
     const wireCost = Object.entries(WIRE_COST).map(([k, v]) => `<span class="${inv.has(k, v) ? '' : 'miss'}"><img src="${itemIcon(k)}">${v}</span>`).join('');
-    const wire = `<button class="bcard wire ${g.build.wireMode ? 'sel' : ''} ${inv.canAfford(WIRE_COST) ? '' : 'poor'}" data-id="fio" title="Leva energia da cápsula até os módulos. Clique num módulo e depois noutro para ligar (até 3 placas de distância).">
+    const wire = `<button class="bcard wire ${g.build.wireMode ? 'sel' : ''} ${inv.canAfford(WIRE_COST) ? '' : 'poor'}" data-id="fio" title="Caminho da energia: painel/gerador → cápsula (a energia fica limpa e é guardada) → máquinas. Clique num módulo e depois noutro para ligar (até 3 placas de distância).">
         <img class="thumb" src="${itemIcon('fio')}">
         <b>Fio de energia</b>
         <small>leva ⚡ entre módulos</small>

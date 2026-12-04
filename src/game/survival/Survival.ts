@@ -97,6 +97,7 @@ export class Survival {
     // 2) baterias cobrem déficit
     this.energyCap = cap;
     const net = produced - demand;
+    this.energy = Math.min(this.energy, cap);
     let ratio = 1;
     if (net >= 0) this.energy = Math.min(cap, this.energy + net * dt);
     else if (this.energy >= -net * dt) this.energy += net * dt;
@@ -109,7 +110,7 @@ export class Survival {
     let o2 = 0;
     for (const c of cells) {
       const d = MODULES[c.type];
-      if (!live.has(c)) { c.efficiency = 0; c.issue = 'sem energia — ligue um fio até a rede'; continue; }
+      if (!live.has(c)) { c.efficiency = 0; c.issue = this.platform.wires.why(c); continue; }
       const e = d.energia ?? 0;
       let eff = e < 0 ? ratio : 1;
       c.issue = e < 0 && ratio < 0.99 ? `energia insuficiente (${Math.round(ratio * 100)}%)` : '';

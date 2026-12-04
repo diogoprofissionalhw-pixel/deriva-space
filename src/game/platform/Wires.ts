@@ -16,20 +16,39 @@ export function isElectric(t: ModuleId): boolean {
   return !!(d.energia || d.armazenaEnergia) || t === 'propulsor';
 }
 
+/** Geradores (painel solar, gerador): a energia sai deles "suja" e só serve depois de passar pela cápsula. */
+export function isProducer(t: ModuleId): boolean {
+  return t !== 'capsula' && (MODULES[t].energia ?? 0) > 0;
+}
+
+/** Situação de um módulo na rede: limpa (pode usar), enviando (gerador ligado à cápsula), suja (só recebe energia suja) ou sem energia. */
+export type PowerState = 'limpa' | 'enviando' | 'suja' | 'sem';
+
 export interface Wire { a: string; b: string; mesh: THREE.Group }
 
 const wireId = (a: string, b: string) => (a < b ? `${a}|${b}` : `${b}|${a}`);
 
 /**
- * Fios de energia: a energia sai da cápsula e só chega a um módulo por
- * fios (direto ou passando por outros módulos). Módulo sem fio = desligado.
+ * Fios de energia. O caminho é sempre gerador → cápsula → máquina:
+ *  - a energia dos painéis e geradores sai suja e só conta se chegar à cápsula
+ *    (fio direto ou passando por outros geradores);
+ *  - na cápsula ela fica limpa e é guardada (60, mais os acumuladores);
+ *  - as máquinas só usam energia limpa: precisam de um caminho até a cápsula
+ *    que não passe por um gerador. Máquina ligada só num gerador = energia suja.
  */
 export class Wires {
   readonly list = new Map<string, Wire>();
-  /** Chaves das células ligadas à cápsula. */
+  /** Módulos que contam na rede: os do lado limpo e os geradores que alimentam a cápsula. */
   readonly energized = new Set<string>();
+  /** Lado limpo: a cápsula e o que recebe energia dela sem passar por gerador. */
+  readonly clean = new Set<string>();
+  /** Geradores cuja energia chega à cápsula. */
+  readonly feeding = new Set<string>();
+  /** Máquinas que só recebem energia suja (ligadas direto num gerador). */
+  readonly dirtyOnly = new Set<string>();
   private dirty = true;
   private matOn = new THREE.MeshStandardMaterial({ color: 0x1d232b, metalness: 0.3, roughness: 0.5, emissive: 0x18c8ff, emissiveIntensity: 0.9 });
+  private matDirty = new THREE.MeshStandardMaterial({ color: 0x2b2318, metalness: 0.3, roughness: 0.5, emissive: 0xff9a1a, emissiveIntensity: 0.9 });
   private matOff = new THREE.MeshStandardMaterial({ color: 0x1d232b, metalness: 0.3, roughness: 0.5, emissive: 0xff3b5c, emissiveIntensity: 0.35 });
   private plugMat = new THREE.MeshStandardMaterial({ color: 0x3b4450, metalness: 0.7, roughness: 0.35 });
   private plugGeo = new THREE.CylinderGeometry(0.07, 0.07, 0.12, 10);
@@ -83,27 +102,75 @@ export class Wires {
     return this.energized.has(c.key);
   }
 
-  /** Recalcula quem está ligado à cápsula e a cor dos fios. */
+  /** Situação do módulo na rede (para os avisos). */
+  state(c: Cell): PowerState {
+    this.refresh();
+    if (this.clean.has(c.key)) return 'limpa';
+    if (this.feeding.has(c.key)) return 'enviando';
+    if (this.dirtyOnly.has(c.key)) return 'suja';
+    return 'sem';
+  }
+
+  /** Por que o módulo não está na rede ('' = está). */
+  why(c: Cell): string {
+    if (!isElectric(c.type)) return '';
+    const st = this.state(c);
+    if (st === 'limpa' || st === 'enviando') return '';
+    if (isProducer(c.type)) return this.of(c).length ? 'energia suja sem caminho até a cápsula — ligue o fio direto nela' : 'sem fio — ligue até a cápsula para a energia ficar limpa';
+    if (st === 'suja') return 'só recebe energia suja — ligue o fio na cápsula, não no gerador';
+    return 'sem energia — ligue um fio até a cápsula';
+  }
+
+  /** Recalcula os lados limpo e sujo da rede e a cor dos fios. */
   refresh() {
     if (!this.dirty) return;
     this.dirty = false;
     this.energized.clear();
-    const root = [...this.platform.cells.values()].find((c) => c.type === 'capsula');
-    if (root) {
-      const adj = new Map<string, string[]>();
-      for (const w of this.list.values()) {
-        (adj.get(w.a) ?? adj.set(w.a, []).get(w.a)!).push(w.b);
-        (adj.get(w.b) ?? adj.set(w.b, []).get(w.b)!).push(w.a);
-      }
-      const queue = [root.key];
-      this.energized.add(root.key);
+    this.clean.clear();
+    this.feeding.clear();
+    this.dirtyOnly.clear();
+    const cells = this.platform.cells;
+    const root = [...cells.values()].find((c) => c.type === 'capsula');
+    const adj = new Map<string, string[]>();
+    for (const w of this.list.values()) {
+      (adj.get(w.a) ?? adj.set(w.a, []).get(w.a)!).push(w.b);
+      (adj.get(w.b) ?? adj.set(w.b, []).get(w.b)!).push(w.a);
+    }
+    const spread = (into: Set<string>, ok: (t: ModuleId) => boolean) => {
+      const queue = [root!.key];
+      const seen = new Set(queue);
       while (queue.length) {
         const k = queue.shift()!;
-        for (const n of adj.get(k) ?? []) if (!this.energized.has(n) && this.platform.cells.has(n)) { this.energized.add(n); queue.push(n); }
+        for (const n of adj.get(k) ?? []) {
+          const c = cells.get(n);
+          if (!c || seen.has(n) || !ok(c.type)) continue;
+          seen.add(n);
+          into.add(n);
+          queue.push(n);
+        }
+      }
+    };
+    if (root) {
+      this.clean.add(root.key);
+      // limpa: da cápsula para as máquinas, sem atravessar geradores
+      spread(this.clean, (t) => !isProducer(t));
+      // suja: dos geradores até a cápsula, só passando por outros geradores
+      spread(this.feeding, isProducer);
+    }
+    // máquina ligada num gerador sem um caminho limpo: só recebe energia suja
+    for (const w of this.list.values()) {
+      for (const [x, y] of [[w.a, w.b], [w.b, w.a]]) {
+        const cx = cells.get(x), cy = cells.get(y);
+        if (cx && cy && isProducer(cx.type) && !isProducer(cy.type) && !this.clean.has(y)) this.dirtyOnly.add(y);
       }
     }
+    for (const k of this.clean) this.energized.add(k);
+    for (const k of this.feeding) this.energized.add(k);
+    // cores: laranja = energia suja (sai de um gerador), azul = limpa (depois da cápsula), vermelho = sem energia
     for (const w of this.list.values()) {
-      const mat = this.energized.has(w.a) ? this.matOn : this.matOff;
+      const ta = cells.get(w.a)?.type, tb = cells.get(w.b)?.type;
+      const mat = (ta && isProducer(ta)) || (tb && isProducer(tb)) ? this.matDirty
+        : this.clean.has(w.a) && this.clean.has(w.b) ? this.matOn : this.matOff;
       w.mesh.traverse((o) => { if ((o as THREE.Mesh).isMesh && o.userData.cable) (o as THREE.Mesh).material = mat; });
     }
   }
@@ -164,7 +231,7 @@ export class Wires {
     for (const [id, w] of [...this.list]) if (!want.has(id)) this.remove(w);
   }
 
-  /** Saves antigos (sem fios): liga tudo pela menor rede possível a partir da cápsula. */
+  /** Saves antigos (sem fios): liga tudo pela menor rede possível a partir da cápsula (geradores por um lado, máquinas pelo outro). */
   autoWire() {
     const elec = [...this.platform.cells.values()].filter((c) => isElectric(c.type));
     const root = elec.find((c) => c.type === 'capsula');
@@ -174,6 +241,7 @@ export class Wires {
     while (rest.length) {
       let best: [Cell, Cell, number] | null = null;
       for (const r of rest) for (const l of linked) {
+        if (l !== root && isProducer(l.type) !== isProducer(r.type)) continue;
         const d = Math.hypot(r.x - l.x, r.y - l.y, r.z - l.z);
         if (!best || d < best[2]) best = [r, l, d];
       }

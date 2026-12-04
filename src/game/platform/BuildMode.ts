@@ -192,7 +192,13 @@ export class BuildMode {
     const from = this.wireFrom;
     const has = g.inventory.canAfford(WIRE_COST);
     const cost = Object.entries(WIRE_COST).map(([k, v]) => `<span class="${g.inventory.has(k, v) ? '' : 'miss'}"><img src="${itemIcon(k)}">${v}</span>`).join('');
-    const status = (c: Cell) => (isElectric(c.type) ? (W.powered(c) ? ' <span class="ok">⚡ com energia</span>' : ' <span class="bad">sem energia</span>') : '');
+    const status = (c: Cell) => {
+      if (!isElectric(c.type)) return '';
+      if (c.type === 'capsula') return ' <span class="ok">⚡ central: deixa a energia limpa</span>';
+      const st = W.state(c);
+      return st === 'limpa' ? ' <span class="ok">⚡ energia limpa</span>' : st === 'enviando' ? ' <span class="ok">⚡ mandando energia para a cápsula</span>'
+        : st === 'suja' ? ' <span class="bad">só energia suja</span>' : ' <span class="bad">sem energia</span>';
+    };
     let reason: string | null = null;
     let line: string;
     if (!from) {
@@ -214,7 +220,7 @@ export class BuildMode {
       this.wirePreview.visible = true;
     }
     const n = hc ? W.of(hc).length : 0;
-    g.hud.setHint(`<b>Fio de energia</b> <span class="hcost">${cost}</span> ${line}${reason ? ` <span class="bad">${reason}</span>` : ''}<br><small>${from ? '<kbd>Clique</kbd> no outro módulo para ligar · clique no vazio cancela' : '<kbd>Clique</kbd> começar o fio aqui'}${n ? ' · <kbd>V</kbd> remover fios deste módulo' : ''} · <kbd>Q</kbd> peças</small>`);
+    g.hud.setHint(`<b>Fio de energia</b> <span class="hcost">${cost}</span> ${line}${reason ? ` <span class="bad">${reason}</span>` : ''}<br><small>${from ? '<kbd>Clique</kbd> no outro módulo para ligar · clique no vazio cancela' : '<kbd>Clique</kbd> começar o fio aqui'}${n ? ' · <kbd>V</kbd> remover fios deste módulo' : ''} · <kbd>Q</kbd> peças</small><br><small>Gerador → <b>cápsula</b> (a energia fica limpa) → máquina</small>`);
 
     if (inp.mouseClicked(0)) {
       if (!from) {
@@ -237,6 +243,9 @@ export class BuildMode {
     for (const c of [a, b]) g.effects.burst(g.platform.cellCenter(c.x, c.y, c.z), 0x18c8ff, 14, 2, 0.5, 0.2);
     const lit = [...g.platform.cells.values()].filter((c) => isElectric(c.type) && g.platform.powered(c) && !before.has(c));
     if (lit.length) bus.emit('toast', { text: `Energia chegando: ${[...new Set(lit.map((c) => MODULES[c.type].nome))].join(', ')}`, tone: 'good' });
+    // máquina ligada direto num gerador: a energia ainda está suja
+    const dirty = [a, b].filter((c) => g.platform.wires.state(c) === 'suja');
+    if (dirty.length) bus.emit('toast', { text: `${MODULES[dirty[0].type].nome} recebe só energia suja: ligue o gerador na cápsula e a cápsula na máquina`, tone: 'warn' });
     bus.emit('wired', {});
   }
 

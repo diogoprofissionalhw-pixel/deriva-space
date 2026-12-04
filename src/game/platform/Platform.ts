@@ -73,6 +73,8 @@ export class Platform implements Collider {
   readonly pickables: THREE.Object3D[] = [];
   /** Fios de energia entre os módulos. */
   readonly wires = new Wires(this);
+  /** Fração da energia guardada (medidor da cápsula). */
+  chargeOf: () => number = () => 0;
   private mats: Record<string, THREE.Material> = {};
   private geos: Record<string, THREE.BufferGeometry> = {};
 
@@ -308,7 +310,7 @@ export class Platform implements Collider {
       const damaged = c.hp < MODULES[c.type].hp * 0.35;
       const flick = damaged ? (Math.sin(time * 14 + c.x * 3) > 0 ? 1 : 0.1) : (0.55 + 0.45 * c.efficiency) * (0.9 + 0.1 * Math.sin(time * 2 + c.z));
       c.glow.emissiveIntensity = 1.6 * flick;
-      c.mesh.userData.animate?.(time, c.efficiency);
+      c.mesh.userData.animate?.(time, c.efficiency, this.chargeOf());
     }
   }
 }

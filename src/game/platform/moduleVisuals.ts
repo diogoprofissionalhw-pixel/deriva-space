@@ -97,7 +97,19 @@ export function buildModuleVisual(type: ModuleId, glow: THREE.MeshStandardMateri
       add(mesh(new THREE.CylinderGeometry(0.02, 0.02, 0.6), dark), 0.3, 2.3, 0);
       const beacon = add(mesh(new THREE.SphereGeometry(0.06, 10, 6), std(0x330000, 0, 0.5, { emissive: 0xff2030, emissiveIntensity: 2 })), 0.3, 2.62, 0);
       for (const sx of [-1, 1]) add(mesh(new THREE.BoxGeometry(0.12, 0.5, 0.3), dark), sx * 0.8, 0.35, 0);
-      g.userData.animate = (t: number) => { (beacon.material as THREE.MeshStandardMaterial).emissiveIntensity = Math.sin(t * 4) > 0.6 ? 3 : 0.2; };
+      // medidor da energia limpa guardada (central de energia): 6 barras abaixo da janela
+      add(mesh(new RoundedBoxGeometry(0.62, 0.2, 0.06, 2, 0.02), dark), 0, 0.84, 0.69);
+      const cells: THREE.MeshStandardMaterial[] = [];
+      for (let i = 0; i < 6; i++) {
+        const m = std(0x08202a, 0.1, 0.4, { emissive: 0x2ee6ff, emissiveIntensity: 0 });
+        cells.push(m);
+        add(mesh(new THREE.BoxGeometry(0.07, 0.13, 0.02), m), -0.225 + i * 0.09, 0.84, 0.725);
+      }
+      g.userData.animate = (t: number, _eff: number, charge = 0) => {
+        (beacon.material as THREE.MeshStandardMaterial).emissiveIntensity = Math.sin(t * 4) > 0.6 ? 3 : 0.2;
+        const lit = charge * 6;
+        cells.forEach((m, i) => { const k = Math.min(1, Math.max(0, lit - i)); m.emissiveIntensity = k * 1.8 + (k > 0 && k < 1 ? Math.sin(t * 6) * 0.4 : 0); });
+      };
       break;
     }
     case 'fabricador':

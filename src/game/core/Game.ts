@@ -21,6 +21,7 @@ import { Menu } from '../ui/Menu';
 import { PauseMenu } from '../ui/PauseMenu';
 import { config, onConfig } from './Settings';
 import { MODULES } from '../platform/modules';
+import { isElectric } from '../platform/Wires';
 import type { StationId } from '../crafting/recipes';
 import { O2_BELT, Survival } from '../survival/Survival';
 import { ITEMS } from '../resources/items';
@@ -192,6 +193,7 @@ export class Game {
     this.tools.handlers.laser = (t, holding, dt) => this.useLaser(t, holding, dt);
     this.tools.handlers.rede = (t) => this.fireNet(t);
     this.survival = new Survival(this.platform, this.player, this.inventory, this.film);
+    this.platform.chargeOf = () => (this.survival.energyCap > 0 ? this.survival.energy / this.survival.energyCap : 0);
     // o ar do traje acabou fora da película: usa um tanque de O₂ se tiver
     // (primeiro os do cinto, depois os da mochila)
     this.survival.onAirOut = () => {
@@ -313,8 +315,13 @@ export class Game {
         if (c.type === 'leme') this.nav.enter();
         else this.craftUI.openStation(c.type === 'fabricador' ? 'basico' : c.type === 'fusao' ? 'fusao' : c.type === 'expedicao' ? 'expedicao' : 'avancado');
       }
+    } else if (c?.type === 'capsula') {
+      const s = this.survival;
+      this.hud.setHint(`${def!.nome} · central de energia ⚡ <b>${Math.floor(s.energy)}/${s.energyCap}</b> limpa${s.energyIn > 0 ? ` · chegando ${s.energyIn.toFixed(1)}/s` : ''}${c.issue ? ` · <span class="bad">${c.issue}</span>` : ''}`);
     } else if (c && def && c.type !== 'estrutura') {
-      this.hud.setHint(`${def.nome}${c.issue ? ` · <span class="bad">${c.issue}</span>` : ''}${c.hp < def.hp * 0.6 ? ' · <span class="bad">danificado</span>' : ''}`);
+      const st = isElectric(c.type) ? this.platform.wires.state(c) : null;
+      const tag = st === 'enviando' ? ' · <span class="ok">mandando energia suja para a cápsula</span>' : st === 'limpa' && c.type !== 'acumulador' && (def.energia ?? 0) < 0 ? ' · <span class="ok">energia limpa</span>' : '';
+      this.hud.setHint(`${def.nome}${tag}${c.issue ? ` · <span class="bad">${c.issue}</span>` : ''}${c.hp < def.hp * 0.6 ? ' · <span class="bad">danificado</span>' : ''}`);
     } else this.hud.setHint('');
   }
 

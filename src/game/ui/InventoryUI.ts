@@ -4,6 +4,8 @@ import type { Game } from '../core/Game';
 import { ITEMS, itemName } from '../resources/items';
 import { HOTBAR_SIZE } from '../resources/Inventory';
 import { O2_BELT } from '../survival/Survival';
+import { MODULES } from '../platform/modules';
+import { isProducer } from '../platform/Wires';
 import { Avatar, defaultAppearance, type Appearance } from '../player/Avatar';
 import { FRAGMENTS } from '../crafting/fragments';
 import { LOGS } from '../story/logs';
@@ -313,7 +315,20 @@ export class InventoryUI extends Menu {
       ${bar('Tanque de O₂', s.oxygen, s.oxygenCap, '#38bdf8', `${s.oxygen.toFixed(0)}/${s.oxygenCap}`)}
       ${bar('Estoque de comida', s.food, s.foodCap, '#b8ff5e', `${s.food.toFixed(0)}/${s.foodCap}`)}
       ${bar('Suporte de vida da cápsula', s.capsuleHealth, 1, '#ff9f43', `${Math.round(s.capsuleHealth * 100)}%`)}
+      ${this.dirtyHtml()}
       <div class="muted" style="margin-top:8px">Região: <b>${g.nav.region.nome}</b> · ${g.platform.cells.size} peças · ${g.platform.count('propulsor')} propulsor(es)</div></div>`;
+  }
+
+  /** Geradores cuja energia suja não chega à cápsula (desperdiçada). */
+  private dirtyHtml() {
+    const g = this.game, W = g.platform.wires;
+    let lost = 0, n = 0;
+    for (const c of g.platform.cells.values()) {
+      const e = MODULES[c.type].energia ?? 0;
+      if (isProducer(c.type) && W.state(c) !== 'enviando') { lost += e; n++; }
+    }
+    const rule = '<div class="muted" style="margin-top:8px">Caminho da energia: painel/gerador → <b>cápsula</b> (fica limpa e é guardada) → máquinas.</div>';
+    return rule + (n ? `<div class="bad" style="margin-top:4px">${n} gerador(es) sem caminho até a cápsula: ${lost.toFixed(1)}/s de energia suja desperdiçada.</div>` : '');
   }
 
   private diaryHtml() {
