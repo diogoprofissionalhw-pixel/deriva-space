@@ -1,5 +1,4 @@
 import * as THREE from 'three';
-import { mergeGeometries } from 'three/examples/jsm/utils/BufferGeometryUtils.js';
 import type { Game } from '../core/Game';
 import type { Surface } from './Surface';
 import type { PlanetDef } from './planets';
@@ -8,11 +7,8 @@ import { glowTexture } from './Space';
 import { config } from '../core/Settings';
 
 /**
- * Presenças que só quem está no planeta vê (cada jogador tem as suas):
- * - o Vigia: uma silhueta alta parada na beira da névoa, olhando. Some quando
- *   você encara ou chega perto; se ninguém olha, chega um pouco mais perto.
- * - o Colosso: um andarilho de três pernas, enorme, que contorna o horizonte
- *   devagar. Cada passo faz o chão tremer.
+ * O Colosso (só em Cinza; cada jogador vê o seu): um andarilho de três pernas,
+ * enorme, que contorna o horizonte devagar. Cada passo faz o chão tremer.
  */
 const COLOSSUS_R = 1250;
 /** Escala do colosso (corpo, pernas e passadas). */
@@ -45,16 +41,8 @@ interface Leg { hip: THREE.Vector3; foot: THREE.Vector3; from: THREE.Vector3; to
 
 export class Stalkers {
   private planet: PlanetDef | null = null;
-  // Vigia
-  private watcher: THREE.Group;
-  private watcherMat = new THREE.MeshBasicMaterial({ color: 0x000000, transparent: true });
-  private eyeMat = new THREE.SpriteMaterial({ map: glowTexture('#e8f0ff'), transparent: true, blending: THREE.AdditiveBlending, depthWrite: false, fog: false });
-  private state: 'gone' | 'standing' | 'fading' = 'gone';
-  private timer = 0;
-  private life = 0;
-  private stare = 0;
-  private unseen = 0;
-  // Colosso
+  /** O colosso anda neste planeta? (só em Cinza) */
+  private walking = false;
   /** Colosso (corpo) e as pernas, em coordenadas do mundo. */
   private colRoot = new THREE.Group();
   private colossus = new THREE.Group();
@@ -67,152 +55,25 @@ export class Stalkers {
   private time = 0;
 
   constructor(private game: Game, private surface: Surface, private sound: SurfaceSound) {
-    this.watcher = this.buildWatcher();
     this.buildColossus();
   }
 
   start(p: PlanetDef) {
     this.planet = p;
-    this.state = 'gone';
-    this.watcher.visible = false;
-    this.timer = 22 + Math.random() * 20;
-    this.game.scene.add(this.watcher, this.colRoot);
-    this.theta = Math.random() * Math.PI * 2;
-    this.placeColossus();
+    this.walking = p.id === 'cinza';
+    if (this.walking) {
+      this.game.scene.add(this.colRoot);
+      this.theta = Math.random() * Math.PI * 2;
+      this.placeColossus();
+    }
     this.sound.start(p.id);
   }
 
   stop() {
     this.planet = null;
-    this.game.scene.remove(this.watcher, this.colRoot);
+    this.walking = false;
+    this.game.scene.remove(this.colRoot);
     this.sound.stop();
-  }
-
-  // ─── Vigia ─────────────────────────────────────────────────────────
-  private buildWatcher(): THREE.Group {
-    const g = new THREE.Group();
-    const parts: THREE.BufferGeometry[] = [];
-    const put = (geo: THREE.BufferGeometry, x: number, y: number, z: number, rx = 0, rz = 0) => {
-      geo.rotateX(rx); geo.rotateZ(rz); geo.translate(x, y, z);
-      parts.push(geo.index ? geo.toNonIndexed() : geo);
-    };
-    // pernas compridas demais, tronco fino inclinado, braços até os joelhos, cabeça pequena e torta
-    put(cyl(0.13, 0.07, 3.9), -0.32, 0, 0, 0, 0.04);
-    put(cyl(0.13, 0.07, 3.9), 0.32, 0, 0, 0, -0.04);
-    put(cyl(0.2, 0.38, 2.5), 0, 3.75, 0.05, 0.12);
-    put(cyl(0.07, 0.05, 3.7), -0.62, 2.45, 0.15, -0.05, -0.08);
-    put(cyl(0.07, 0.05, 3.7), 0.62, 2.45, 0.15, -0.05, 0.08);
-    const head = new THREE.SphereGeometry(0.3, 8, 6);
-    head.scale(1, 1.75, 1.1);
-    put(head, 0.06, 6.75, 0.32, 0.25, 0.18);
-    for (const p of parts) for (const k of Object.keys(p.attributes)) if (k !== 'position') p.deleteAttribute(k);
-    const body = new THREE.Mesh(mergeGeometries(parts)!, this.watcherMat);
-    g.add(body);
-    for (const x of [-0.1, 0.2]) {
-      const e = new THREE.Sprite(this.eyeMat);
-      e.position.set(x, 6.85, 0.62);
-      e.scale.setScalar(0.55);
-      g.add(e);
-    }
-    g.scale.setScalar(1.45);
-    g.visible = false;
-    return g;
-  }
-
-  private spawnWatcher() {
-    const g = this.game, s = this.surface, cam = g.camera.position;
-    const fwd = g.player.forward;
-    const fa = Math.atan2(fwd.x, fwd.z);
-    const storm = g.weather.k > 0.5;
-    for (let tries = 0; tries < 24; tries++) {
-      // quase sempre fora da vista (do lado ou atrás); às vezes lá na frente, na beira da névoa
-      const ahead = Math.random() < 0.3;
-      const a = ahead ? fa + (Math.random() - 0.5) * 0.9 : fa + (Math.random() < 0.5 ? -1 : 1) * (1.0 + Math.random() * 1.6);
-      const d = storm ? 48 + Math.random() * 20 : ahead ? 95 + Math.random() * 30 : 68 + Math.random() * 42;
-      const x = cam.x + Math.sin(a) * d, z = cam.z + Math.cos(a) * d;
-      const cs = s.caveAt(x, z);
-      if (cs && cs.m > 0.001) continue;
-      const y = s.topAt(x, z) - 0.2;
-      if (!this.inSight(cam, x, y + 7, z)) continue;
-      this.watcher.position.set(x, y, z);
-      this.watcher.rotation.set(0, Math.atan2(cam.x - x, cam.z - z), 0);
-      this.watcher.visible = true;
-      this.watcherMat.opacity = 1;
-      this.eyeMat.opacity = 1;
-      this.state = 'standing';
-      this.life = 0;
-      this.stare = 0;
-      this.unseen = 0;
-      return;
-    }
-    this.timer = 5;
-  }
-
-  /** Nenhum morro no caminho entre a câmera e o ponto (para o vigia aparecer de verdade). */
-  private inSight(cam: THREE.Vector3, x: number, y: number, z: number) {
-    const s = this.surface;
-    for (let i = 1; i < 12; i++) {
-      const t = i / 12;
-      const px = cam.x + (x - cam.x) * t, pz = cam.z + (z - cam.z) * t;
-      if (s.topAt(px, pz) > cam.y + (y - cam.y) * t) return false;
-    }
-    return true;
-  }
-
-  private updateWatcher(dt: number) {
-    const g = this.game, s = this.surface;
-    const cam = g.camera.position;
-    if (this.state === 'gone') {
-      if (s.active && !s.insideCave(g.player.position)) this.timer -= dt * (g.weather.k > 0.5 ? 1.8 : 1);
-      if (this.timer <= 0) this.spawnWatcher();
-      return;
-    }
-    const w = this.watcher;
-    if (this.state === 'fading') {
-      this.watcherMat.opacity = Math.max(0, this.watcherMat.opacity - dt * 3.2);
-      this.eyeMat.opacity = this.watcherMat.opacity;
-      w.scale.y = 1.45 * (0.85 + 0.15 * this.watcherMat.opacity);
-      if (this.watcherMat.opacity <= 0) {
-        w.visible = false;
-        w.scale.y = 1.45;
-        this.state = 'gone';
-        this.timer = 35 + Math.random() * 55;
-      }
-      return;
-    }
-    this.life += dt;
-    const head = w.position.clone().setY(w.position.y + 8);
-    const to = head.sub(cam);
-    const dist = to.length();
-    const angle = to.angleTo(g.player.forward);
-    w.rotation.y = Math.atan2(cam.x - w.position.x, cam.z - w.position.z);
-    w.rotation.z = Math.sin(this.life * 0.7) * 0.03;
-    // encarou: some (com um susto no som); perto demais: some também
-    if (angle < 0.12 + 3 / Math.max(10, dist)) this.stare += dt; else this.stare = Math.max(0, this.stare - dt * 0.5);
-    if (this.stare > 0.5 || dist < 40 || s.insideCave(g.player.position)) {
-      this.vanish(dist);
-      return;
-    }
-    // ninguém olhando por um tempo: ele chega mais perto
-    if (angle > 1.25) this.unseen += dt; else this.unseen = 0;
-    if (this.unseen > 13) {
-      const k = Math.max(46 / dist, 0.68);
-      const x = cam.x + (w.position.x - cam.x) * k, z = cam.z + (w.position.z - cam.z) * k;
-      const cs = s.caveAt(x, z);
-      if (!cs || cs.m < 0.001) w.position.set(x, s.topAt(x, z) - 0.2, z);
-      this.unseen = 0;
-    }
-    if (this.life > 55) { this.state = 'fading'; }
-  }
-
-  private vanish(dist: number) {
-    const g = this.game;
-    this.state = 'fading';
-    this.sound.sting(0.35 + 0.65 * (1 - THREE.MathUtils.smoothstep(dist, 40, 150)));
-    if (!g.eco.flags.has('vigia')) {
-      g.eco.flags.add('vigia');
-      setTimeout(() => g.eco.push('ECO', `${g.eco.playerName}... você viu aquilo? Os sensores não registraram nada. Nada mesmo. Fique perto da plataforma.`, g.eco.glitch + 0.15, '#00e5ff'), 1400);
-    }
   }
 
   // ─── Colosso ───────────────────────────────────────────────────────
@@ -329,8 +190,7 @@ export class Stalkers {
   update(dt: number) {
     if (!this.planet || !this.surface.active) return;
     this.time += dt;
-    this.updateWatcher(dt);
-    this.updateColossus(dt);
+    if (this.walking) this.updateColossus(dt);
     this.sound.update(dt);
   }
 }

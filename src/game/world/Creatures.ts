@@ -151,7 +151,7 @@ export class Creatures implements TargetSource {
     const s = this.game.surface;
     const p = s.def;
     if (!p) return;
-    const R = rng(s.seed * 7 + 3);
+    const R = rng(s.site * 7 + 3);
     let id = 0;
     for (const cave of s.caves.caves) {
       const rooms = cave.rooms;

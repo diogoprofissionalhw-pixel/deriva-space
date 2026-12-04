@@ -35,6 +35,8 @@ interface SaveIndex { next: number; slots: SaveSlot[] }
 interface SaveData {
   version: 2;
   time: number;
+  /** Semente do mundo (o relevo e as cavernas dos planetas). */
+  world?: number;
   player: { pos: number[]; yaw: number; pitch: number };
   inventory: Record<string, number>;
   /** Onde cada item fica (barra 0–9 e mochila). Saves antigos não têm. */
@@ -134,6 +136,7 @@ export const Save = {
     const data: SaveData = {
       version: 2,
       time: g.time,
+      world: g.worldSeed,
       player: { pos: playerPos.toArray(), yaw: g.player.yaw, pitch: g.player.pitch },
       inventory: { ...g.inventory.items },
       slots: [...g.inventory.slots],
@@ -180,6 +183,8 @@ export const Save = {
     } catch { return false; }
     if (data?.version !== 2) return false;
     g.time = data.time;
+    // saves de antes da semente do mundo ficam com a sorteada agora (e passam a guardá-la)
+    if (data.world) g.worldSeed = data.world;
     let landed: ReturnType<typeof planetById> | null = null;
     let ground: SurfaceGround | null = null;
     if (data.platform) {

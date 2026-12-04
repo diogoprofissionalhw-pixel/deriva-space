@@ -109,6 +109,8 @@ export class Game {
   /** Célula da plataforma sob a mira (até 5 m). */
   aimedCell: Cell | null = null;
   time = 0;
+  /** Semente do mundo deste jogo: o relevo e as cavernas de cada planeta (outra em cada jogo novo). */
+  worldSeed = Math.floor(Math.random() * 2147483646) + 1;
   paused = false;
   /** Tela inicial: câmera de cinema girando em volta da plataforma, sem HUD nem mão. */
   cinematic = false;

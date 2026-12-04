@@ -12,8 +12,8 @@ import { SurfaceSound } from './SurfaceSound';
  * Coisas que não deveriam estar ali: um círculo de monólitos com símbolos que
  * pulsam (escaneável), o esqueleto de um bicho colossal, colunas de basalto,
  * uma criatura gigante presa no gelo e talos com olhos que seguem o jogador.
- * Tudo vem da semente e do ponto de pouso (igual para a dupla); as presenças
- * (vigias e colosso, ver `Stalkers`) são só de cada jogador.
+ * Tudo vem da semente e do ponto de pouso (igual para a dupla);
+ * o colosso de Cinza (ver `Stalkers`) é só de cada jogador.
  */
 interface Collider { x: number; z: number; r: number; top: number }
 interface Piece { x: number; z: number; r: number; cols: Collider[] }
@@ -121,7 +121,7 @@ export class Relics implements TargetSource {
     this.clear();
     const pad = this.surface.pad;
     if (!pad) return;
-    const rand = mulberry(this.surface.seed * 7919 + p.id.length * 131 + 17);
+    const rand = mulberry(this.surface.site * 7919 + p.id.length * 131 + 17);
     this.taken = [{ x: pad.x, z: pad.z, r: pad.r + 22 }];
     this.game.scene.add(this.root);
     const at = (minD: number, maxD: number, fp: number) => this.spot(rand, minD, maxD, fp);

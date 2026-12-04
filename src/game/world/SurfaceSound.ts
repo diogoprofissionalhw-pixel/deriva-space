@@ -3,7 +3,7 @@ import { config } from '../core/Settings';
 /**
  * Som dos planetas, gerado na hora com Web Audio (sem arquivos): vento (ou o
  * ronco do chão na lua sem ar), chamados de coisas ao longe, os passos do
- * colosso, o susto quando o vigia some e o zumbido grave dos monólitos.
+ * colosso e o zumbido grave dos monólitos.
  * Segue a opção "Som ambiente" das configurações.
  */
 export class SurfaceSound {

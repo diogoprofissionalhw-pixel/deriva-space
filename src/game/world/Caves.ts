@@ -4,13 +4,15 @@ import { occAttribute } from './caveLight';
 import { smoothShade, withDetail } from './groundDetail';
 
 /**
- * Cavernas dos planetas. Cada caverna é um vão escavado embaixo de um morro de
- * rocha: o chão desce (`depth`), o teto fica `room` metros acima dele e os dois
- * se encontram nas paredes, fechando a caverna. Por cima, o morro (`hill`) cobre
- * tudo, menos a boca: um túnel em rampa que sai para fora do morro.
+ * Cavernas dos planetas: vãos escavados embaixo do chão. O chão do vão desce
+ * (`depth`), o teto fica `room` metros acima dele (mas sempre `ROOF` m abaixo do
+ * chão de fora) e os dois se encontram nas paredes, fechando a caverna. Por cima
+ * não há nada além do próprio chão do planeta; a única entrada é a boca, uma
+ * rampa aberta que desce do nível do chão até a primeira sala.
  *
- * Tudo vem de formas simples (salas elípticas e túneis) e de uma semente, então
- * quem hospeda e o convidado montam as mesmas cavernas.
+ * As cavernas ficam presas a uma grade do mapa do planeta (no máximo uma por
+ * casa), sorteadas pela semente do mundo: o mesmo lugar tem sempre as mesmas
+ * cavernas, e quem hospeda e o convidado montam tudo igual.
  */
 export interface CaveShape {
   /** Sala (elipse) ou túnel (segmento). */
@@ -25,8 +27,8 @@ export interface CaveShape {
   w: number;
   /** Profundidade do chão abaixo do relevo e vão livre, no início e no fim do túnel. */
   d0: number; d1: number; h0: number; h1: number;
-  /** Tem morro de rocha por cima (a boca não tem). */
-  hill: boolean;
+  /** Tem rocha por cima (a boca não tem: é uma rampa a céu aberto). */
+  roof: boolean;
 }
 
 export interface CaveRoom { x: number; z: number; r: number; depth: number; height: number }
@@ -35,11 +37,9 @@ export interface Cave {
   id: number;
   shapes: CaveShape[];
   rooms: CaveRoom[];
-  /** Fora do morro, no começo da rampa. */
+  /** Começo da rampa, no nível do chão. */
   mouth: { x: number; z: number };
-  /** Altura do morro sobre o relevo. */
-  hill: number;
-  /** Caixa que contém a caverna e o morro (mundo). */
+  /** Caixa que contém a caverna (mundo). */
   x0: number; z0: number; x1: number; z1: number;
   /** Escuridão (1 = luz do dia) numa grade, preenchida ao montar a malha. */
   grid: { x0: number; z0: number; step: number; nx: number; occ: Float32Array } | null;
@@ -52,8 +52,35 @@ const ss = (x: number, a: number, b: number) => { const t = Math.min(1, Math.max
 export const floorK = (m: number) => ss(m, 0, 0.5);
 /** Quanto do vão (`room`) existe acima do chão (fecha nas paredes). */
 export const ceilK = (m: number) => Math.pow(ss(m, 0, 0.7), 0.6);
-/** Margem do morro além da parede (m). */
-const HILL_MARGIN = 9;
+/** Rocha mínima entre o teto do vão e o chão de fora (m). */
+const ROOF = 3;
+/** Margem além da parede onde ainda conta como "rocha por cima" (m). */
+const ROOF_MARGIN = 2.5;
+/** Lado das casas da grade de cavernas (m, no mapa do planeta). */
+const CELL = 150;
+/** Até onde (m, a partir da origem) as cavernas podem chegar: dentro da área de andar (420 m). */
+const REACH = 412;
+/** Distância mínima entre a caixa de uma caverna e o ponto de pouso (m). */
+const PAD_CLEAR = 75;
+
+/** Mistura de inteiros (semente de uma casa da grade). */
+function hash3i(a: number, b: number, c: number) {
+  let h = Math.imul(a | 0, 0x27d4eb2d) ^ Math.imul(b | 0, 0x165667b1) ^ Math.imul(c | 0, 0x9e3779b1);
+  h = Math.imul(h ^ (h >>> 15), 0x85ebca6b);
+  h = Math.imul(h ^ (h >>> 13), 0xc2b2ae35);
+  return (h ^ (h >>> 16)) >>> 0;
+}
+
+/** A mesma caverna deslocada de (dx, dz) (do mapa do planeta para o mundo). */
+function shiftCave(c: Cave, dx: number, dz: number, id: number): Cave {
+  return {
+    ...c, id,
+    shapes: c.shapes.map((s) => (s.room ? { ...s, ax: s.ax + dx, az: s.az + dz } : { ...s, ax: s.ax + dx, az: s.az + dz, bx: s.bx + dx, bz: s.bz + dz })),
+    rooms: c.rooms.map((r) => ({ ...r, x: r.x + dx, z: r.z + dz })),
+    mouth: { x: c.mouth.x + dx, z: c.mouth.z + dz },
+    x0: c.x0 + dx, z0: c.z0 + dz, x1: c.x1 + dx, z1: c.z1 + dz, grid: null,
+  };
+}
 
 function rng(seed: number) {
   let s = (seed ^ 0x5bd1e995) >>> 0 || 1;
@@ -83,66 +110,110 @@ export class CaveSystem {
 
   constructor(private noise: (x: number, z: number) => number) {}
 
-  /** Monta o desenho das cavernas em volta da origem (longe do ponto de pouso). */
-  layout(p: PlanetDef, seed: number, ox: number, oz: number) {
-    const R = rng(seed * 31 + 7);
-    const want = p.id === 'cinza' ? 5 : 4;
+  /**
+   * Monta as cavernas em volta da origem (x, z = `ox`, `oz`). O ponto (`ax`, `az`)
+   * do mapa do planeta fica na origem. Cada casa da grade do mapa pode ter uma
+   * caverna (sempre a mesma para a mesma semente); quando duas se encostariam, fica
+   * a de prioridade maior. Só entram as que cabem na área de andar, longe do pouso.
+   */
+  layout(p: PlanetDef, seed: number, ox: number, oz: number, ax = 0, az = 0) {
+    const chance = p.id === 'cinza' ? 0.42 : 0.34;
+    const memo = new Map<string, { cave: Cave; pri: number } | null>();
+    // candidata da casa (i, j), no mapa do planeta
+    const cand = (i: number, j: number) => {
+      const key = `${i},${j}`;
+      if (memo.has(key)) return memo.get(key)!;
+      const R = rng(hash3i(i, j, seed * 31 + 7));
+      let out: { cave: Cave; pri: number } | null = null;
+      if (R() < chance) {
+        const pri = R() + (i * 7 + j * 13) * 1e-9;
+        const cu = (i + 0.2 + R() * 0.6) * CELL, cv = (j + 0.2 + R() * 0.6) * CELL;
+        out = { cave: this.makeCave(0, cu, cv, R), pri };
+      }
+      memo.set(key, out);
+      return out;
+    };
+    const touch = (a: Cave, b: Cave) => a.x0 < b.x1 + 6 && b.x0 < a.x1 + 6 && a.z0 < b.z1 + 6 && b.z0 < a.z1 + 6;
     this.caves = [];
-    for (let tries = 0; this.caves.length < want && tries < 120; tries++) {
-      // a primeira fica logo ali (a boca a uns 80 m do pouso, à vista); as outras mais longe
-      const ang = R() * Math.PI * 2, dist = this.caves.length === 0 ? 122 + R() * 18 : 140 + R() * 170;
-      const cx = ox + Math.cos(ang) * dist, cz = oz + Math.sin(ang) * dist;
-      if (this.caves.some((c) => Math.hypot((c.x0 + c.x1) / 2 - cx, (c.z0 + c.z1) / 2 - cz) < 165)) continue;
-      this.caves.push(this.makeCave(this.caves.length, cx, cz, ox, oz, R));
+    const i0 = Math.floor((ax - REACH) / CELL), i1 = Math.floor((ax + REACH) / CELL);
+    const j0 = Math.floor((az - REACH) / CELL), j1 = Math.floor((az + REACH) / CELL);
+    for (let j = j0; j <= j1; j++) for (let i = i0; i <= i1; i++) {
+      const c = cand(i, j);
+      if (!c) continue;
+      let ok = true;
+      for (let dj = -2; dj <= 2 && ok; dj++) for (let di = -2; di <= 2 && ok; di++) {
+        if (!di && !dj) continue;
+        const n = cand(i + di, j + dj);
+        if (n && n.pri > c.pri && touch(c.cave, n.cave)) ok = false;
+      }
+      if (!ok) continue;
+      const cave = shiftCave(c.cave, ox - ax, oz - az, this.caves.length);
+      // inteira dentro da área de andar (um disco em volta da origem) e longe do pouso
+      const far = cave.shapes.some((s) => s.room
+        ? Math.hypot(s.ax - ox, s.az - oz) + Math.max(s.bx, s.bz) + 6 > REACH
+        : Math.max(Math.hypot(s.ax - ox, s.az - oz), Math.hypot(s.bx - ox, s.bz - oz)) + s.w + 6 > REACH);
+      if (far) continue;
+      const qx = Math.max(cave.x0 - ox, 0, ox - cave.x1), qz = Math.max(cave.z0 - oz, 0, oz - cave.z1);
+      if (Math.hypot(qx, qz) < PAD_CLEAR) continue;
+      this.caves.push(cave);
     }
   }
 
-  private makeCave(id: number, cx: number, cz: number, ox: number, oz: number, R: () => number): Cave {
+  private makeCave(id: number, cx: number, cz: number, R: () => number): Cave {
     const shapes: CaveShape[] = [];
     const rooms: CaveRoom[] = [];
     const room = (x: number, z: number, r: number, depth: number, height: number) => {
       const ratio = 0.78 + R() * 0.22;
-      shapes.push({ room: true, ax: x, az: z, bx: r, bz: r * ratio, rot: R() * Math.PI, w: 0, d0: depth, d1: depth, h0: height, h1: height, hill: true });
+      shapes.push({ room: true, ax: x, az: z, bx: r, bz: r * ratio, rot: R() * Math.PI, w: 0, d0: depth, d1: depth, h0: height, h1: height, roof: true });
       rooms.push({ x, z, r: r * ratio, depth, height });
     };
-    const tunnel = (ax: number, az: number, bx: number, bz: number, w: number, d0: number, d1: number, h0: number, h1: number, hill: boolean) =>
-      shapes.push({ room: false, ax, az, bx, bz, rot: 0, w, d0, d1, h0, h1, hill });
+    const tunnel = (ax: number, az: number, bx: number, bz: number, w: number, d0: number, d1: number, h0: number, h1: number, roof: boolean) =>
+      shapes.push({ room: false, ax, az, bx, bz, rot: 0, w, d0, d1, h0, h1, roof });
 
-    // boca virada para o ponto de pouso (dá para ver a entrada de lá)
-    const toPad = Math.atan2(oz - cz, ox - cx) + (R() - 0.5) * (id === 0 ? 0.3 : 1.1);
-    const r1 = 15 + R() * 6, d1 = 9 + R() * 3, h1 = 8.5 + R() * 3;
+    // a boca aponta para qualquer lado (nada denuncia a caverna de longe)
+    const mouthAng = R() * Math.PI * 2;
+    // salas inteiras embaixo do chão: o teto fica pelo menos `ROOF` m abaixo dele
+    const r1 = 14 + R() * 6, h1 = 7.5 + R() * 2.5, d1 = h1 + ROOF + 1 + R() * 2;
     room(cx, cz, r1, d1, h1);
     // segunda sala, mais funda, do outro lado da boca
-    const a2 = toPad + Math.PI + (R() - 0.5) * 1.6;
-    const r2 = 10 + R() * 5, d2 = d1 + 2 + R() * 2, h2 = 7.5 + R() * 2;
+    const a2 = mouthAng + Math.PI + (R() - 0.5) * 1.6;
+    const r2 = 10 + R() * 5, h2 = 6.5 + R() * 2, d2 = Math.max(d1 + 1.5 + R() * 2, h2 + ROOF + 1);
     const g2 = r1 + r2 + 9 + R() * 7;
     const x2 = cx + Math.cos(a2) * g2, z2 = cz + Math.sin(a2) * g2;
     room(x2, z2, r2, d2, h2);
-    tunnel(cx, cz, x2, z2, 4.3, d1, d2, 6.5, 6.5, true);
+    tunnel(cx, cz, x2, z2, 4.3, d1, d2, 6, 6, true);
     // às vezes uma terceira sala
     if (R() < 0.6) {
       const a3 = a2 + (R() < 0.5 ? 1 : -1) * (0.9 + R() * 0.7);
-      const r3 = 9 + R() * 4, d3 = d2 + 1 + R() * 2, h3 = 7 + R() * 2;
+      const r3 = 9 + R() * 4, h3 = 6.5 + R() * 2, d3 = Math.max(d2 + 1 + R() * 2, h3 + ROOF + 1);
       const g3 = r2 + r3 + 8 + R() * 6;
       const x3 = x2 + Math.cos(a3) * g3, z3 = z2 + Math.sin(a3) * g3;
       room(x3, z3, r3, d3, h3);
-      tunnel(x2, z2, x3, z3, 4, d2, d3, 6.2, 6.2, true);
+      tunnel(x2, z2, x3, z3, 4, d2, d3, 5.8, 5.8, true);
     }
-    // boca: rampa do meio da primeira sala até fora do morro
-    const len = r1 + HILL_MARGIN + 15;
-    const ux = Math.cos(toPad), uz = Math.sin(toPad);
+    // boca: rampa que desce do nível do chão até a primeira sala (~17°). O começo é
+    // um buraco a céu aberto; onde fica funda o bastante, a rocha fecha por cima
+    // (um túnel) até a sala.
+    const len = r1 + d1 * 2.3 + 4;
+    const ux = Math.cos(mouthAng), uz = Math.sin(mouthAng);
+    const sx = cx + ux * r1 * 0.45, sz = cz + uz * r1 * 0.45;
     const mx = cx + ux * len, mz = cz + uz * len;
-    tunnel(cx + ux * r1 * 0.45, cz + uz * r1 * 0.45, mx, mz, 3.9, d1, 0, h1, 6.2, false);
-    const hill = Math.max(...rooms.map((r) => r.height - r.depth)) + 9 + R() * 6;
+    // a rocha cobre até `w + ROOF_MARGIN` m depois do fim do túnel: ali o vão ainda
+    // tem que dar passagem (pelo menos ~3 m entre o chão e o teto)
+    const slope = d1 / Math.hypot(mx - sx, mz - sz);
+    const dp = Math.min(d1 - 0.5, ROOF + 3.2 + (3.9 + ROOF_MARGIN + 1) * slope), tp = 1 - dp / d1;
+    const px = sx + (mx - sx) * tp, pz = sz + (mz - sz) * tp;
+    tunnel(sx, sz, px, pz, 3.9, d1, dp, h1, 4.8, true);
+    tunnel(px, pz, mx, mz, 4.4, dp, 0, 4.8, 4, false);
     // caixa
     let x0 = Infinity, z0 = Infinity, x1 = -Infinity, z1 = -Infinity;
     for (const s of shapes) {
-      const pad = (s.room ? Math.max(s.bx, s.bz) : s.w) + HILL_MARGIN + 4;
+      const pad = (s.room ? Math.max(s.bx, s.bz) : s.w) + ROOF_MARGIN + 4;
       const xs = s.room ? [s.ax] : [s.ax, s.bx], zs = s.room ? [s.az] : [s.az, s.bz];
       x0 = Math.min(x0, ...xs.map((v) => v - pad)); x1 = Math.max(x1, ...xs.map((v) => v + pad));
       z0 = Math.min(z0, ...zs.map((v) => v - pad)); z1 = Math.max(z1, ...zs.map((v) => v + pad));
     }
-    return { id, shapes, rooms, mouth: { x: mx, z: mz }, hill, x0, z0, x1, z1, grid: null };
+    return { id, shapes, rooms, mouth: { x: mx, z: mz }, x0, z0, x1, z1, grid: null };
   }
 
   /** Amostra da caverna em (x, z), ou null fora de todas. */
@@ -170,7 +241,7 @@ export class CaveSystem {
         d = s.d0 + (s.d1 - s.d0) * k; h = s.h0 + (s.h1 - s.h0) * k; scale = s.w;
       }
       dn *= wob;
-      if (s.hill) hm = Math.max(hm, 1 - ss((dn - 1) * scale, -2, HILL_MARGIN));
+      if (s.roof) hm = Math.max(hm, 1 - ss((dn - 1) * scale, -2, ROOF_MARGIN));
       const t = 1 - ss(dn, 0.5, 1);
       if (t <= 0) continue;
       const w = t * t * t + 1e-4;
@@ -180,11 +251,14 @@ export class CaveSystem {
     return { cave: c, m: mMax, depth: ws ? ds / ws : 0, room: ws ? hs / ws : 0, hm };
   }
 
-  /** Topo do morro (y do mundo) sobre o relevo `base`. */
-  hillTop(c: Cave, x: number, z: number, base: number, hm: number) {
-    if (hm <= 0.001) return base - 0.4;
-    const bump = this.noise(x / 9 + 70, z / 9 - 40);
-    return base + c.hill * ss(hm, 0, 1) * (0.8 + 0.25 * bump) + 1.6 * hm * this.noise(x / 3.5 + 11, z / 3.5 + 5) - 0.4 * (1 - ss(hm, 0, 0.15));
+  /**
+   * Teto do vão sobre o chão `floor` (o relevo de fora em `base`): a abóbada da sala,
+   * mas, onde há rocha por cima, nunca mais alto que `ROOF` m abaixo do chão de fora
+   * (perto das paredes o teto desce até o chão e fecha o vão).
+   */
+  ceilAt(s: CaveSample, floor: number, base: number) {
+    const c = floor + s.room * ceilK(s.m);
+    return s.hm > 0.001 ? Math.max(floor, Math.min(c, base - ROOF)) : c;
   }
 
   /** Escuridão (1 = dia) dentro do vão, interpolada da grade. */
@@ -202,7 +276,7 @@ export class CaveSystem {
 
   /**
    * Malhas de uma caverna: chão fino (no lugar da malha principal dentro da caixa
-   * `rect`, alinhada à grade dela), rocha (topo do morro e teto) e decoração.
+   * `rect`, alinhada à grade dela, com o chão de fora por cima do vão), teto e decoração.
    */
   build(c: Cave, host: CaveHost, rect: { x0: number; z0: number; x1: number; z1: number; coarse: number }): THREE.Group {
     const group = new THREE.Group();
@@ -211,7 +285,7 @@ export class CaveSystem {
     const step = rect.coarse / 2;
     const nx = Math.round((rect.x1 - rect.x0) / step), nz = Math.round((rect.z1 - rect.z0) / step);
     const W = nx + 1, N = W * (nz + 1);
-    const F = new Float32Array(N), C = new Float32Array(N), T = new Float32Array(N), M = new Float32Array(N), HM = new Float32Array(N);
+    const F = new Float32Array(N), C = new Float32Array(N), T = new Float32Array(N), M = new Float32Array(N);
     const covered = new Uint8Array(N), air = new Uint8Array(N);
     for (let j = 0; j <= nz; j++) for (let i = 0; i <= nx; i++) {
       const k = j * W + i;
@@ -230,12 +304,12 @@ export class CaveSystem {
         f = h0 + (h1 - h0) * t;
       }
       F[k] = f;
-      C[k] = f + s.room * ceilK(s.m);
-      T[k] = this.hillTop(c, x, z, base, s.hm);
+      C[k] = this.ceilAt(s, f, base);
+      // por cima do vão, só o chão de fora (nenhum morro)
+      T[k] = base;
       M[k] = s.m;
-      HM[k] = s.hm;
       air[k] = s.m > 0.02 ? 1 : 0;
-      covered[k] = s.hm > 0.001 && C[k] < T[k] - 0.01 ? 1 : 0;
+      covered[k] = air[k] && s.hm > 0.001 && C[k] < T[k] - 0.01 ? 1 : 0;
     }
     // escuridão: distância (só pelo ar) até o ar livre da boca
     const dist = new Float32Array(N).fill(1e9);
@@ -269,7 +343,7 @@ export class CaveSystem {
     const wall = new Float32Array(occ);
     for (let j = 0; j <= nz; j++) for (let i = 0; i <= nx; i++) {
       const k = j * W + i;
-      if (air[k] || !covered[k] && HM[k] <= 0.001) continue;
+      if (air[k]) continue;
       let best = -1;
       for (let dj = -1; dj <= 1; dj++) for (let di = -1; di <= 1; di++) {
         const ii = i + di, jj = j + dj;
@@ -282,64 +356,79 @@ export class CaveSystem {
     c.grid = { x0: rect.x0, z0: rect.z0, step, nx, occ: wall };
 
     // ── malhas ──
+    // rocha: casas com rocha por cima em algum canto e nenhum canto aberto para o céu.
+    // Nelas: o chão de fora por cima, o teto por baixo e o chão do vão (só onde há vão).
     const fl = new Mesher(), rk = new Mesher();
-    const tmp = new THREE.Color(), cA = new THREE.Color(), cB = new THREE.Color();
+    const cA = new THREE.Color(), cB = new THREE.Color();
     const caveFloor = new THREE.Color(col.floor), caveWall = new THREE.Color(col.wall), rockCol = new THREE.Color(col.rock);
     const P = (i: number, j: number) => [rect.x0 + i * step, rect.z0 + j * step] as const;
     const rockCell = new Uint8Array(nx * nz);
+    const gap = (k: number) => C[k] - F[k] > 0.05;
     for (let j = 0; j < nz; j++) for (let i = 0; i < nx; i++) {
       const a = j * W + i, b = (j + 1) * W + i, cc = (j + 1) * W + i + 1, d = j * W + i + 1;
+      const corners = [a, b, cc, d];
+      const isRock = corners.some((k) => covered[k]) && corners.every((k) => covered[k] || !air[k]);
+      if (isRock) rockCell[j * nx + i] = 1;
       const [x0, z0] = P(i, j), [x1, z1] = P(i + 1, j + 1);
-      const cm = Math.max(M[a], M[b], M[cc], M[d]);
-      const allRock = [a, b, cc, d].every((k) => HM[k] > 0.25 && M[k] < 0.002);
-      // chão (esconde o que fica embaixo do morro e fora do vão)
-      if (!allRock) {
-        const tri = (k0: number, k1: number, k2: number, xs: number[], zs: number[]) => {
-          const ys = [F[k0], F[k1], F[k2]];
-          const cxm = (xs[0] + xs[1] + xs[2]) / 3, czm = (zs[0] + zs[1] + zs[2]) / 3, cy = (ys[0] + ys[1] + ys[2]) / 3;
-          const slope = triSlope(xs, ys, zs);
-          const mm = (M[k0] + M[k1] + M[k2]) / 3;
-          host.groundColor(cxm, czm, cy, slope, cA);
-          if (mm > 0.01) {
-            cB.copy(caveFloor).lerp(caveWall, Math.min(1, slope * 0.8)).offsetHSL(0, 0, this.noise(cxm / 3 + 9, czm / 3) * 0.04);
-            cA.lerp(cB, Math.min(1, mm * 3));
-          }
-          fl.tri(xs, ys, zs, cA, [occAtNode(wall, k0), occAtNode(wall, k1), occAtNode(wall, k2)]);
-        };
+      // chão (o chão de fora, a rampa aberta e o fundo do vão)
+      const tri = (k0: number, k1: number, k2: number, xs: number[], zs: number[]) => {
+        // embaixo da rocha, sem vão nenhum: fica escondido (e brigaria com o chão de cima)
+        if (isRock && !gap(k0) && !gap(k1) && !gap(k2)) return;
+        const ys = [F[k0], F[k1], F[k2]];
+        const cxm = (xs[0] + xs[1] + xs[2]) / 3, czm = (zs[0] + zs[1] + zs[2]) / 3, cy = (ys[0] + ys[1] + ys[2]) / 3;
+        const slope = triSlope(xs, ys, zs);
+        const mm = (M[k0] + M[k1] + M[k2]) / 3;
+        host.groundColor(cxm, czm, cy, slope, cA);
+        if (mm > 0.01) {
+          cB.copy(caveFloor).lerp(caveWall, Math.min(1, slope * 0.8)).offsetHSL(0, 0, this.noise(cxm / 3 + 9, czm / 3) * 0.04);
+          cA.lerp(cB, Math.min(1, mm * 3));
+        }
+        // fora da rocha o chão sólido fica no claro (a escuridão das paredes é só lá dentro)
+        const o = (k: number) => (isRock || air[k] ? wall[k] : 1);
+        fl.tri(xs, ys, zs, cA, [o(k0), o(k1), o(k2)]);
+      };
+      if (isRock) {
+        // a mesma diagonal do teto (os dois se encontram nas paredes)
+        tri(a, b, d, [x0, x0, x1], [z0, z1, z0]);
+        tri(b, cc, d, [x0, x1, x1], [z1, z1, z0]);
+        continue;
+      }
+      // fora da rocha: a diagonal que acompanha o relevo (sem dentes nas paredes da rampa)
+      if (Math.abs(F[a] - F[cc]) < Math.abs(F[b] - F[d])) {
+        tri(a, b, cc, [x0, x0, x1], [z0, z1, z1]);
+        tri(a, cc, d, [x0, x1, x1], [z0, z1, z0]);
+      } else {
         tri(a, b, d, [x0, x0, x1], [z0, z1, z0]);
         tri(b, cc, d, [x0, x1, x1], [z1, z1, z0]);
       }
-      // rocha só onde os quatro cantos estão embaixo dela (nada de laje sobre a rampa aberta)
-      const rockAll = [a, b, cc, d].every((k) => covered[k] || (HM[k] > 0.001 && !air[k]));
-      if (!rockAll) continue;
-      rockCell[j * nx + i] = 1;
-      // topo do morro
+    }
+    for (let j = 0; j < nz; j++) for (let i = 0; i < nx; i++) {
+      if (!rockCell[j * nx + i]) continue;
+      const a = j * W + i, b = (j + 1) * W + i, cc = (j + 1) * W + i + 1, d = j * W + i + 1;
+      const [x0, z0] = P(i, j), [x1, z1] = P(i + 1, j + 1);
+      // por cima: o chão de fora, igual ao resto do planeta
       const topTri = (k0: number, k1: number, k2: number, xs: number[], zs: number[]) => {
         const ys = [T[k0], T[k1], T[k2]];
         const slope = triSlope(xs, ys, zs);
         const cxm = (xs[0] + xs[1] + xs[2]) / 3, czm = (zs[0] + zs[1] + zs[2]) / 3;
         host.groundColor(cxm, czm, (ys[0] + ys[1] + ys[2]) / 3, slope, cA);
-        tmp.copy(rockCol).offsetHSL(0, 0, this.noise(cxm / 4, czm / 4 + 3) * 0.05);
-        cA.lerp(tmp, Math.min(1, 0.25 + slope * 0.7));
-        rk.tri(xs, ys, zs, cA, [1, 1, 1]);
+        fl.tri(xs, ys, zs, cA, [1, 1, 1]);
       };
       topTri(a, b, d, [x0, x0, x1], [z0, z1, z0]);
       topTri(b, cc, d, [x0, x1, x1], [z1, z1, z0]);
       // teto (virado para baixo), só onde há vão
-      if (cm > 0.002) {
-        const cy = (k: number) => Math.min(C[k], T[k]);
-        const ceilTri = (k0: number, k1: number, k2: number, xs: number[], zs: number[]) => {
-          const ys = [cy(k0), cy(k1), cy(k2)];
-          const cxm = (xs[0] + xs[1] + xs[2]) / 3, czm = (zs[0] + zs[1] + zs[2]) / 3;
-          cA.copy(caveWall).lerp(rockCol, 0.25 + 0.25 * this.noise(cxm / 5 + 2, czm / 5 - 8)).offsetHSL(0, 0, this.noise(cxm / 2.5, czm / 2.5 + 40) * 0.05);
-          rk.tri(xs, ys, zs, cA, [occAtNode(wall, k0), occAtNode(wall, k1), occAtNode(wall, k2)]);
-        };
-        // ordem invertida: a face olha para baixo
-        ceilTri(a, d, b, [x0, x1, x0], [z0, z0, z1]);
-        ceilTri(b, d, cc, [x0, x1, x1], [z1, z0, z1]);
-      }
+      const ceilTri = (k0: number, k1: number, k2: number, xs: number[], zs: number[]) => {
+        if (!gap(k0) && !gap(k1) && !gap(k2)) return;
+        const ys = [C[k0], C[k1], C[k2]];
+        const cxm = (xs[0] + xs[1] + xs[2]) / 3, czm = (zs[0] + zs[1] + zs[2]) / 3;
+        cA.copy(caveWall).lerp(rockCol, 0.25 + 0.25 * this.noise(cxm / 5 + 2, czm / 5 - 8)).offsetHSL(0, 0, this.noise(cxm / 2.5, czm / 2.5 + 40) * 0.05);
+        rk.tri(xs, ys, zs, cA, [occAtNode(wall, k0), occAtNode(wall, k1), occAtNode(wall, k2)]);
+      };
+      // ordem invertida: a face olha para baixo
+      ceilTri(a, d, b, [x0, x1, x0], [z0, z0, z1]);
+      ceilTri(b, d, cc, [x0, x1, x1], [z1, z0, z1]);
     }
-    // borda da rocha (a boca): uma face de pé entre o topo e o teto, para a rocha ter espessura
+    // beirada da boca: uma face de pé entre o chão de fora e o teto (a rocha tem espessura)
     const edge = (k0: number, k1: number, x0: number, z0: number, x1: number, z1: number) => {
       const c0 = Math.min(C[k0], T[k0]), c1 = Math.min(C[k1], T[k1]);
       if (T[k0] - c0 < 0.05 && T[k1] - c1 < 0.05) return;
@@ -368,37 +457,7 @@ export class CaveSystem {
     floor.receiveShadow = rock.receiveShadow = rock.castShadow = true;
     group.add(floor, rock);
     this.decorate(c, group, col, F, C, M, wall, rect.x0, rect.z0, step, nx, nz, p);
-    this.markMouth(c, group, col, host);
     return group;
-  }
-
-  /**
-   * Cristais grandes que brilham dos dois lados da boca: dá para ver a entrada
-   * de longe, mesmo na neblina.
-   */
-  private markMouth(c: Cave, group: THREE.Group, col: (typeof CAVE_COLORS)[string], host: CaveHost) {
-    const R = rng(c.id * 313 + 11);
-    const room = c.rooms[0];
-    const ux = c.mouth.x - room.x, uz = c.mouth.z - room.z, ul = Math.hypot(ux, uz) || 1;
-    const dx = ux / ul, dz = uz / ul, px = -dz, pz = dx;
-    const mats: THREE.Matrix4[] = [];
-    const q = new THREE.Quaternion(), e = new THREE.Euler(), v = new THREE.Vector3(), sc = new THREE.Vector3();
-    for (const side of [-1, 1]) for (let n = 0; n < 4; n++) {
-      const back = 1 + R() * 3, off = 5 + R() * 2.5;
-      const x = c.mouth.x - dx * back + px * side * off, z = c.mouth.z - dz * back + pz * side * off;
-      const y = host.coarse(x, z);
-      e.set((R() - 0.5) * 0.7, R() * 6.3, side * (0.15 + R() * 0.35)); q.setFromEuler(e);
-      const s = 0.7 + R() * 0.9;
-      mats.push(new THREE.Matrix4().compose(v.set(x, y - 0.3, z), q, sc.set(s, s * (2.2 + R() * 1.6), s)));
-    }
-    const geo = new THREE.OctahedronGeometry(0.5, 0);
-    geo.scale(0.6, 1, 0.6);
-    geo.translate(0, 0.45, 0);
-    geo.setAttribute('occ', new THREE.InstancedBufferAttribute(new Float32Array(mats.length).fill(1), 1));
-    const mat = occAttribute(new THREE.MeshStandardMaterial({ color: 0x101018, emissive: col.glow, emissiveIntensity: 2.6, flatShading: true, roughness: 0.3 }));
-    const inst = new THREE.InstancedMesh(geo, mat, mats.length);
-    mats.forEach((m, i) => inst.setMatrixAt(i, m));
-    group.add(inst);
   }
 
   /** Estalactites, estalagmites e cristais que brilham no escuro. */

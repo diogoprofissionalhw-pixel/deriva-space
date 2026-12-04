@@ -6,7 +6,7 @@ import type { Target, TargetSource } from './targets';
 import type { PlanetDef } from './planets';
 import { buildItemModel } from '../resources/itemModels';
 import { itemName } from '../resources/items';
-import { CaveSystem, ceilK, floorK, type Cave, type CaveSample } from './Caves';
+import { CaveSystem, floorK, type Cave, type CaveSample } from './Caves';
 import { shadeObject } from './caveLight';
 import { HeightFog } from './heightFog';
 import { SurfaceMood } from './SurfaceMood';
@@ -36,7 +36,16 @@ function makeNoise(seed: number) {
   };
 }
 
-export interface SurfaceGround { seed: number; o: [number, number]; gy: number; pad: [number, number, number] }
+/** Chão montado: semente do planeta, origem, nível, ponto de pouso e ponto do mapa do planeta na origem (`a`). */
+export interface SurfaceGround { seed: number; o: [number, number]; gy: number; pad: [number, number, number]; a?: [number, number] }
+
+/** Semente de um lugar do planeta (mistura a do planeta e o ponto do mapa). */
+function siteSeed(seed: number, ax: number, az: number) {
+  if (!ax && !az) return seed;
+  let h = Math.imul(seed | 0, 0x9e3779b1) ^ Math.imul(Math.round(ax) | 0, 0x85ebca6b) ^ Math.imul(Math.round(az) | 0, 0xc2b2ae35);
+  h = Math.imul(h ^ (h >>> 15), 0x27d4eb2d);
+  return ((h ^ (h >>> 13)) >>> 0) % 999983 + 1;
+}
 
 interface Node extends Target { item: string; baseY: number; cave: boolean; occU: { value: number } | null }
 
@@ -106,8 +115,15 @@ export class Surface implements TargetSource {
   /** Área plana sob a plataforma pousada. */
   pad: { x: number; z: number; level: number; r: number } | null = null;
   private noise = makeNoise(1);
-  /** Semente do terreno/recursos (compartilhada em rede). */
+  /** Semente do planeta neste jogo: relevo e cavernas (compartilhada em rede). */
   seed = 1;
+  /**
+   * Ponto do mapa do planeta que fica na origem (depende de onde a plataforma desceu):
+   * descer no mesmo lugar dá o mesmo chão e as mesmas cavernas.
+   */
+  anchor = { x: 0, z: 0 };
+  /** Semente do lugar de pouso: recursos, estruturas e bichos. */
+  get site() { return siteSeed(this.seed, this.anchor.x, this.anchor.z); }
   private rs = 1;
   private rand = () => { this.rs = (this.rs * 16807) % 2147483647; return this.rs / 2147483647; };
   private saved: { bg: THREE.Color | THREE.Texture | null; fog: THREE.Fog | THREE.FogExp2 | null } | null = null;
@@ -115,20 +131,18 @@ export class Surface implements TargetSource {
   private fog = new HeightFog();
   /** Luz, céu e névoa de cada planeta. */
   readonly mood: SurfaceMood;
-  /** Monólitos, fósseis, vigias e o colosso (ver `Relics`). */
+  /** Monólitos, fósseis e o colosso de Cinza (ver `Relics`). */
   readonly relics: Relics;
   /** Ar do lugar (0 = alto da atmosfera, 1 = chão), para a neblina. */
   private air = 1;
   /** Cavernas do lugar (vêm da semente e da origem, iguais para a dupla). */
-  readonly caves = new CaveSystem((x, z) => this.noise(x, z));
+  readonly caves = new CaveSystem((x, z) => this.noise(x - this.origin.x + this.anchor.x, z - this.origin.z + this.anchor.z));
   /** Caixas das cavernas alinhadas à grade da malha principal (furos nela). */
   private caveRects: { x0: number; z0: number; x1: number; z1: number; coarse: number }[] = [];
   private palette: THREE.Color[] = [];
   private rockColor = new THREE.Color();
   /** Colisões das pedras, troncos e colunas, numa grade de `SOLID_CELL` m. */
   private solids = new Map<number, Solid[]>();
-  /** Tempo até o ECO avisar das cavernas (depois do pouso). */
-  private caveHintT = -1;
   /** Tempo até remarcar o que projeta sombra (peças novas, bichos). */
   private shadowT = 0;
   /** Tempestade (ver `Weather`): mistura a cor e a densidade da neblina. */
@@ -153,24 +167,26 @@ export class Surface implements TargetSource {
     const p = this.def;
     if (!p) return -Infinity;
     const dx = x - this.origin.x, dz = z - this.origin.z;
-    let h = this.noise(dx / 90, dz / 90) * p.relevo + this.noise(dx / 18 + 50, dz / 18) * p.relevo * 0.18;
+    // (u, v): o ponto no mapa do planeta
+    const u = dx + this.anchor.x, v = dz + this.anchor.z;
+    let h = this.noise(u / 90, v / 90) * p.relevo + this.noise(u / 18 + 50, v / 18) * p.relevo * 0.18;
     if (p.id === 'cinza') {
       // crateras rasas do ruído e crateras de impacto com borda levantada
-      const cr = this.noise(dx / 45 + 9, dz / 45 - 4);
+      const cr = this.noise(u / 45 + 9, v / 45 - 4);
       h -= Math.max(0, cr - 0.35) * 18;
-      h += this.craters(dx, dz);
+      h += this.craters(u, v);
     } else if (p.id === 'hydra') {
       // cristas de pressão do gelo
-      const r = 1 - Math.abs(this.noise(dx / 140 + 7, dz / 140 - 3));
+      const r = 1 - Math.abs(this.noise(u / 140 + 7, v / 140 - 3));
       h += r * r * r * 9;
     }
     // relevo miúdo: montinhos e covas; em Hydra, dunas de neve alongadas pelo vento
     const mic = MICRO[p.id] ?? 0.45;
-    h += p.id === 'hydra' ? this.noise(dx / 26 + 61, dz / 7 - 13) * mic * 1.3 : this.noise(dx / 9 + 211, dz / 9 - 87) * mic;
+    h += p.id === 'hydra' ? this.noise(u / 26 + 61, v / 7 - 13) * mic * 1.3 : this.noise(u / 9 + 211, v / 9 - 87) * mic;
     // montanhas no horizonte (longe de onde dá para andar)
     const dist = Math.hypot(dx, dz);
     if (dist > 460) {
-      const n = 1 - Math.abs(this.noise(dx / 420 + 3, dz / 420 - 9));
+      const n = 1 - Math.abs(this.noise(u / 420 + 3, v / 420 - 9));
       h += ss(dist, 480, 1500) * n * n * (MOUNT[p.id] ?? 80);
     }
     return this.groundY + h;
@@ -196,14 +212,14 @@ export class Surface implements TargetSource {
   /** Caverna em (x, z), se houver. */
   caveAt(x: number, z: number): CaveSample | null { return this.caves.caves.length ? this.caves.at(x, z) : null; }
 
-  /** Teto (C) e topo do morro (T) da caverna; `covered` = há rocha por cima. */
+  /** Teto (C) da caverna e o chão de fora por cima dela (T); `covered` = há rocha por cima. */
   private rock(s: CaveSample, x: number, z: number, floor: number) {
-    const T = this.caves.hillTop(s.cave, x, z, this.baseHeight(x, z), s.hm);
-    const C = floor + s.room * ceilK(s.m);
-    return { C, T, covered: s.hm > 0.001 && C < T - 0.01 };
+    const T = this.baseHeight(x, z);
+    const C = this.caves.ceilAt(s, floor, T);
+    return { C, T, covered: s.m > 0.02 && s.hm > 0.001 && C < T - 0.01 };
   }
 
-  /** Superfície de cima (topo do morro sobre as cavernas; senão o chão). */
+  /** Superfície de cima (o chão de fora sobre as cavernas; senão o chão). */
   topAt(x: number, z: number): number {
     const f = this.heightAt(x, z);
     const s = this.caveAt(x, z);
@@ -303,18 +319,6 @@ export class Surface implements TargetSource {
     light.target.updateMatrixWorld();
   }
 
-  /** Primeira vez em cada planeta: um aviso aponta a caverna mais perto (marcada no radar). */
-  private caveHint() {
-    const g = this.game, p = this.planet;
-    if (!p || !this.caves.caves.length) return;
-    const flag = `cavernas:${p.id}`;
-    if (g.eco.flags.has(flag)) return;
-    g.eco.flags.add(flag);
-    const P = g.player.position;
-    const bd = Math.min(...this.caves.caves.map((c) => Math.hypot(c.mouth.x - P.x, c.mouth.z - P.z)));
-    g.hud.toast(`${this.caves.caves.length} cavernas marcadas no radar (∩) — a mais perto fica a ${Math.round(bd)} m, onde brilham os cristais. Os minérios estão lá dentro.`, 'info', 9000);
-  }
-
   private solidKey(i: number, j: number) { return (i + 4096) * 8192 + (j + 4096); }
 
   private addSolid(sd: Solid) {
@@ -362,7 +366,7 @@ export class Surface implements TargetSource {
   }
 
   /**
-   * Colisão perto de uma caverna: em cima do morro, o topo dele é o chão; no vão,
+   * Colisão perto de uma caverna: por cima da rocha, o chão de fora; no vão,
    * chão e teto, e paredes (teto baixo ou chão íngreme demais) empurram para dentro.
    */
   private resolveCave(s: CaveSample, pos: THREE.Vector3, radius: number, vel: THREE.Vector3): number {
@@ -416,12 +420,13 @@ export class Surface implements TargetSource {
    * O globo virou chão (ver `Descent`): monta o relevo com o nível de referência em `groundY`
    * (bem abaixo da plataforma) em volta de `origin`, e troca o céu.
    */
-  prepare(planet: PlanetDef, seed: number, groundY: number, origin: THREE.Vector3, exact = false) {
+  prepare(planet: PlanetDef, seed: number, groundY: number, origin: THREE.Vector3, exact = false, anchor?: [number, number] | null) {
     const g = this.game;
     if (this.def) this.clear();
     this.def = planet;
     this.seed = seed;
-    this.rs = seed;
+    this.anchor = { x: anchor?.[0] ?? 0, z: anchor?.[1] ?? 0 };
+    this.rs = this.site;
     this.noise = makeNoise(seed);
     this.origin.set(origin.x, 0, origin.z);
     this.center.copy(this.origin);
@@ -431,7 +436,7 @@ export class Surface implements TargetSource {
     this.pad = null;
     this.palette = planet.chao.map((h) => new THREE.Color(h));
     this.rockColor.setHex(ROCK[planet.id] ?? 0x45484e);
-    this.caves.layout(planet, seed, origin.x, origin.z);
+    this.caves.layout(planet, seed, origin.x, origin.z, this.anchor.x, this.anchor.z);
     this.rebuild();
     g.scene.add(this.group);
     this.saved ??= { bg: g.scene.background as THREE.Color, fog: g.scene.fog };
@@ -494,7 +499,7 @@ export class Surface implements TargetSource {
     }
     this.pad = { x, z, level, r };
     this.center.set(x, 0, z);
-    this.rs = this.seed;
+    this.rs = this.site;
     this.rebuild();
     this.spawnNodes(this.def!);
     this.game.creatures.populate();
@@ -508,13 +513,12 @@ export class Surface implements TargetSource {
     g.player.gravity = this.planet!.gravidade;
     g.eco.flags.add('landed');
     this.setAir(1);
-    this.caveHintT = 4;
   }
 
   /** Chão montado (semente, origem do relevo, nível e ponto de pouso), para salvar e para a dupla. */
   groundState(): SurfaceGround | null {
     if (!this.def || !this.pad) return null;
-    return { seed: this.seed, o: [this.origin.x, this.origin.z], gy: this.groundY, pad: [this.pad.x, this.pad.z, this.pad.level] };
+    return { seed: this.seed, o: [this.origin.x, this.origin.z], gy: this.groundY, pad: [this.pad.x, this.pad.z, this.pad.level], a: [this.anchor.x, this.anchor.z] };
   }
 
   /**
@@ -523,7 +527,7 @@ export class Surface implements TargetSource {
    */
   land(planet: PlanetDef, seed = Math.floor(this.rand() * 1e6) + 1, ground?: SurfaceGround | null) {
     if (ground) {
-      this.prepare(planet, ground.seed, ground.gy, new THREE.Vector3(ground.o[0], 0, ground.o[1]));
+      this.prepare(planet, ground.seed, ground.gy, new THREE.Vector3(ground.o[0], 0, ground.o[1]), false, ground.a);
       this.settle(ground.pad[0], ground.pad[1], ground.pad[2]);
       this.activate();
       return;
@@ -683,7 +687,8 @@ export class Surface implements TargetSource {
     const count = Math.round(o.count * decorK());
     const tilt = o.tilt ?? 0.15, sink = o.sink ?? 0, salt = o.salt ?? 1;
     const cell = Math.sqrt((Math.PI * LIMIT * LIMIT) / count);
-    const ox = this.origin.x, oz = this.origin.z;
+    // grade presa ao mapa do planeta (mesmo lugar, mesmas pedras)
+    const ox = this.origin.x - this.anchor.x, oz = this.origin.z - this.anchor.z;
     const mats: THREE.Matrix4[] = [];
     const tints: number[] = [];
     const q = new THREE.Quaternion();
@@ -832,7 +837,6 @@ export class Surface implements TargetSource {
     if (!this.planet) return;
     this.applyFog();
     this.relics.update(dt);
-    if (this.caveHintT > 0 && (this.caveHintT -= dt) <= 0) this.caveHint();
     const t = this.game.time;
     for (const n of this.nodes) {
       if (n.hooked) {

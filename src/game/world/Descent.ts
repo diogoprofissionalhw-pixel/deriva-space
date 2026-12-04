@@ -27,8 +27,8 @@ export interface DescentNet {
   ph: DescentPhase;
   id: string;
   seed: number;
-  /** Relevo desta descida [origem x, origem z, nível], depois da troca. */
-  pr: [number, number, number] | null;
+  /** Relevo desta descida [origem x, origem z, nível, ponto do mapa x, z], depois da troca. */
+  pr: number[] | null;
   /** Ponto de pouso [x, z, nível], depois de escolhido. */
   pad: [number, number, number] | null;
   /** Onde a plataforma volta ao decolar. */
@@ -42,6 +42,27 @@ export const spaceAltitude = surfaceAltitude;
  * Ponto de volta ao espaço: no plano de voo, do lado em que a plataforma está,
  * a uns `RETURN_ALT` m do chão do globo.
  */
+/** Semente de um planeta num jogo (a semente do mundo e o nome do planeta). */
+export function planetSeed(world: number, id: string) {
+  let h = Math.imul(world | 0, 0x9e3779b1);
+  for (let i = 0; i < id.length; i++) h = Math.imul(h ^ id.charCodeAt(i), 0x01000193);
+  h = Math.imul(h ^ (h >>> 15), 0x85ebca6b);
+  // pequena, como as sementes de antes (os ruídos do relevo multiplicam por números grandes)
+  return ((h ^ (h >>> 13)) >>> 0) % 999983 + 1;
+}
+
+/** Raio (m) do círculo do mapa do planeta percorrido ao descer por lados diferentes do globo. */
+const MAP_RING = 2600;
+
+/**
+ * Ponto do mapa do planeta embaixo de `pos`: o lado do globo por onde a plataforma
+ * desce vira um lugar do mapa (lados vizinhos dão lugares vizinhos, que se cruzam).
+ */
+export function mapPoint(p: PlanetDef, pos: THREE.Vector3): [number, number] {
+  const a = Math.atan2(pos.z - p.pos.z, pos.x - p.pos.x);
+  return [Math.round(Math.cos(a) * MAP_RING), Math.round(Math.sin(a) * MAP_RING)];
+}
+
 export function aboveAtmosphere(p: PlanetDef, pos: THREE.Vector3) {
   const dir = new THREE.Vector3(pos.x - p.pos.x, 0, pos.z - p.pos.z);
   if (dir.lengthSq() < 1) dir.set(1, 0, 0);
@@ -90,8 +111,10 @@ export class Descent {
   private t = 0;
   private swapped = false;
   private seed = 1;
-  /** Relevo desta descida (origem e nível), para o convidado. */
-  private prep: { o: [number, number]; gy: number } | null = null;
+  /** Ponto do mapa do planeta embaixo da plataforma (depende do lado por onde ela desceu). */
+  private anchor: [number, number] = [0, 0];
+  /** Relevo desta descida (origem, nível e ponto do mapa), para o convidado. */
+  private prep: { o: [number, number]; gy: number; a: [number, number] } | null = null;
   /** Velocidade ao chegar no planeta e deriva horizontal no pouso. */
   private approach = new THREE.Vector3();
   private drift = new THREE.Vector3();
@@ -122,7 +145,10 @@ export class Descent {
     this.t = 0;
     this.swapped = false;
     this.prep = null;
-    this.seed = Math.floor(Math.random() * 1e6) + 1;
+    // o planeta é o mesmo mundo o jogo inteiro (outro em cada jogo novo); o lugar
+    // depende de por qual lado do globo a plataforma desceu
+    this.seed = planetSeed(g.worldSeed, p.id);
+    this.anchor = mapPoint(p, gp);
     this.spacePos = aboveAtmosphere(p, gp);
     this.approach.copy(g.nav.velocity);
     this.drift.copy(g.nav.velocity).setY(0);
@@ -202,8 +228,8 @@ export class Descent {
     const gp = g.platform.group.position;
     const alt = Math.max(20, this.groundAlt());
     g.enterAtmosphere();
-    g.surface.prepare(p, this.seed, g.platform.lowestY() - alt, gp, true);
-    this.prep = { o: [gp.x, gp.z], gy: g.surface.level };
+    g.surface.prepare(p, this.seed, g.platform.lowestY() - alt, gp, true, this.anchor);
+    this.prep = { o: [gp.x, gp.z], gy: g.surface.level, a: this.anchor };
     this.swapped = true;
     this.buildClouds();
     this.startLanding();
@@ -268,7 +294,7 @@ export class Descent {
     if (this.phase === 'none' && !s.active) return null;
     return {
       ph: this.phase, id: this.planet?.id ?? s.planet?.id ?? '', seed: this.seed,
-      pr: this.prep ? [this.prep.o[0], this.prep.o[1], this.prep.gy] : null,
+      pr: this.prep ? [this.prep.o[0], this.prep.o[1], this.prep.gy, this.prep.a[0], this.prep.a[1]] : null,
       pad: s.pad ? [s.pad.x, s.pad.z, s.pad.level] : null, sp: this.spacePos?.toArray() ?? null,
     };
   }
@@ -288,7 +314,7 @@ export class Descent {
     }
     this.phase = s.ph;
     this.seed = s.seed;
-    if (s.pr) this.prep = { o: [s.pr[0], s.pr[1]], gy: s.pr[2] };
+    if (s.pr) this.prep = { o: [s.pr[0], s.pr[1]], gy: s.pr[2], a: [s.pr[3] ?? 0, s.pr[4] ?? 0] };
     if (!this.swapped && this.prep && this.fx >= COVER) this.guestSwap();
     if (s.pad && this.swapped && !g.surface.pad) g.surface.settle(s.pad[0], s.pad[1], s.pad[2]);
   }
@@ -310,7 +336,7 @@ export class Descent {
     const s = this.prep;
     if (!s || !this.planet) return;
     this.game.enterAtmosphere();
-    this.game.surface.prepare(this.planet, this.seed, s.gy, new THREE.Vector3(s.o[0], 0, s.o[1]));
+    this.game.surface.prepare(this.planet, this.seed, s.gy, new THREE.Vector3(s.o[0], 0, s.o[1]), false, s.a);
     this.swapped = true;
     this.buildClouds();
   }
