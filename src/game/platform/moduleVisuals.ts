@@ -10,7 +10,7 @@ const BASE = -CELL / 2; // módulos ficam apoiados no piso da célula de baixo
 /** Caixa de colisão dos módulos: largura (x/z) e altura a partir do piso. */
 export const MODULE_BOX: Record<Exclude<ModuleId, 'estrutura'>, { w: number; h: number }> = {
   rede: { w: CELL, h: 0.3 }, bau: { w: 1.1, h: 0.85 },
-  capsula: { w: 1.7, h: 2.3 }, fabricador: { w: 1.7, h: 1.25 }, painel_solar: { w: 0.5, h: 1.6 },
+  capsula: { w: 1.7, h: 2.3 }, fabricador: { w: 1.8, h: 1.25 }, painel_solar: { w: 0.5, h: 1.6 },
   gerador: { w: 1.5, h: 2.1 }, coletor_h: { w: 1.2, h: 2.2 }, tanque_algas: { w: 1.5, h: 2.1 },
   acumulador: { w: 1.6, h: 1.3 }, dormitorio: { w: 2.0, h: 2.0 }, estufa: { w: 2.0, h: 2.0 },
   oficina: { w: 1.8, h: 1.8 }, fabricador_av: { w: 1.9, h: 1.4 }, fusao: { w: 1.6, h: 2.2 }, expedicao: { w: 1.8, h: 1.6 }, motor_ion: { w: 2.0, h: 2.2 },
@@ -113,6 +113,8 @@ export function buildModuleVisual(type: ModuleId, glow: THREE.MeshStandardMateri
       break;
     }
     case 'fabricador':
+      labBench(g, glow);
+      break;
     case 'fabricador_av': {
       const adv = type === 'fabricador_av';
       add(mesh(new RoundedBoxGeometry(adv ? 1.8 : 1.6, 0.9, 1.0, 3, 0.08), body), 0, 0.57, -0.1);
@@ -404,4 +406,155 @@ export function buildNetVisual(glow: THREE.MeshStandardMaterial): THREE.Group {
     core.scale.setScalar(0.8 + 0.3 * Math.abs(Math.sin(t * 3)));
   };
   return g;
+}
+
+/** Brilho radial branco (as auréolas da bancada; a cor vem do material do sprite). */
+let haloTex: THREE.Texture | null = null;
+function haloTexture() {
+  if (haloTex) return haloTex;
+  const c = document.createElement('canvas');
+  c.width = c.height = 64;
+  const g = c.getContext('2d')!;
+  const grad = g.createRadialGradient(32, 32, 0, 32, 32, 32);
+  grad.addColorStop(0, 'rgba(255,255,255,1)');
+  grad.addColorStop(0.25, 'rgba(255,255,255,0.45)');
+  grad.addColorStop(1, 'rgba(255,255,255,0)');
+  g.fillStyle = grad;
+  g.fillRect(0, 0, 64, 64);
+  haloTex = new THREE.CanvasTexture(c);
+  return haloTex;
+}
+
+/**
+ * Fabricador Básico: bancada de laboratório branca (tampo arredondado, duas
+ * gavetas e uma porta na frente +z, pés curtos), com um cristal de energia num
+ * pedestal, um projetor com holograma girando e um painel de ferramentas atrás.
+ * A cor da energia é a do módulo (`glow`); sem energia o brilho quase some.
+ */
+function labBench(g: THREE.Group, glow: THREE.MeshStandardMaterial) {
+  const S = 0.9; // o modelo tem 2 m de tampo; na célula fica com 1,8 m
+  const root = new THREE.Group();
+  root.scale.setScalar(S);
+  root.position.y = BASE + 0.12; // em cima do pedestal comum dos módulos
+  g.add(root);
+  const accent = glow.emissive.clone();
+  const mat = (color: number, rough: number, metal = 0) => new THREE.MeshStandardMaterial({ color, roughness: rough, metalness: metal });
+  const M = {
+    shell: mat(0xe4e7ea, 0.5), top: mat(0xf0f2f4, 0.35), trim: mat(0xc8cdd4, 0.55), groove: mat(0xa3aab4, 0.7),
+    dark: mat(0x48515c, 0.6), glass: mat(0x1c232c, 0.22, 0.4), cream: mat(0xe9e3d6, 0.45), metal: mat(0xb8c0c8, 0.3, 0.5),
+    blue: mat(0x2e5fbf, 0.35), wrench: mat(0x2ba898, 0.4, 0.2),
+  };
+  // fosco o bastante para o sol forte do espaço não estourar um reflexo branco nas faces
+  const crystal = new THREE.MeshStandardMaterial({ color: accent, emissive: accent, emissiveIntensity: 0.55, roughness: 0.45, transparent: true, opacity: 0.9, flatShading: true });
+  const holoMat = new THREE.MeshBasicMaterial({ color: accent, transparent: true, opacity: 0.22, blending: THREE.AdditiveBlending, depthWrite: false, side: THREE.DoubleSide });
+  const holoLine = new THREE.LineBasicMaterial({ color: accent, transparent: true, opacity: 0.9, blending: THREE.AdditiveBlending, depthWrite: false });
+  const beamMat = new THREE.MeshBasicMaterial({ color: accent, transparent: true, opacity: 0.12, blending: THREE.AdditiveBlending, depthWrite: false, side: THREE.DoubleSide });
+  const put = <T extends THREE.Object3D>(o: T, x: number, y: number, z: number, parent: THREE.Object3D = root): T => { o.position.set(x, y, z); parent.add(o); return o; };
+  const m = (geo: THREE.BufferGeometry, material: THREE.Material, x: number, y: number, z: number, parent: THREE.Object3D = root) => put(new THREE.Mesh(geo, material), x, y, z, parent);
+  const rb = (w: number, h: number, d: number, r: number) => new RoundedBoxGeometry(w, h, d, 2, Math.min(r, Math.min(w, h, d) / 2 - 0.0005));
+  const box = (w: number, h: number, d: number) => new THREE.BoxGeometry(w, h, d);
+
+  // pés
+  for (const [x, z] of [[-0.8, 0.34], [0.8, 0.34], [-0.8, -0.34], [0.8, -0.34]]) {
+    m(rb(0.15, 0.2, 0.15, 0.035), M.trim, x, 0.17, z);
+    m(rb(0.16, 0.075, 0.16, 0.03), M.dark, x, 0.0375, z);
+  }
+  // corpo, faixa e tampo
+  m(rb(1.86, 0.66, 0.86, 0.07), M.shell, 0, 0.58, 0);
+  m(rb(1.9, 0.05, 0.9, 0.02), M.trim, 0, 0.915, 0);
+  m(rb(2.0, 0.1, 1.0, 0.045), M.top, 0, 0.98, 0);
+  m(box(0.006, 0.003, 0.94), M.groove, -0.42, 1.031, 0);
+  // frisos nas laterais
+  for (const sx of [-1, 1]) {
+    m(box(0.004, 0.52, 0.006), M.groove, sx * 0.931, 0.59, 0.05);
+    m(box(0.004, 0.006, 0.38), M.groove, sx * 0.931, 0.62, -0.14);
+  }
+  // duas gavetas à esquerda e a porta à direita, com puxadores
+  for (const y of [0.73, 0.44]) {
+    m(rb(0.7, 0.26, 0.04, 0.03), M.shell, -0.5, y, 0.445);
+    m(rb(0.22, 0.034, 0.03, 0.012), M.dark, -0.5, y + 0.07, 0.47);
+  }
+  m(rb(0.9, 0.55, 0.04, 0.03), M.shell, 0.32, 0.585, 0.445);
+  m(rb(0.26, 0.034, 0.03, 0.012), M.dark, 0.32, 0.785, 0.47);
+  // faixas de luz na borda do tampo
+  m(rb(0.18, 0.024, 0.01, 0.004), glow, 0.62, 0.98, 0.502);
+  m(rb(0.01, 0.024, 0.16, 0.004), glow, 1.002, 0.98, 0.2);
+
+  // cristal de energia: prismas hexagonais com ponta num pedestal com anel aceso
+  const prism = (r: number, h: number, tip: number) => {
+    const p = new THREE.Group();
+    m(new THREE.CylinderGeometry(r, r * 0.92, h, 6), crystal, 0, h / 2, 0, p);
+    m(new THREE.ConeGeometry(r, tip, 6), crystal, 0, h + tip / 2, 0, p);
+    return p;
+  };
+  const ped = put(new THREE.Group(), -0.6, 1.03, -0.02);
+  m(new THREE.CylinderGeometry(0.2, 0.21, 0.06, 32), M.cream, 0, 0.03, 0, ped);
+  m(new THREE.CylinderGeometry(0.15, 0.15, 0.02, 32), M.dark, 0, 0.065, 0, ped);
+  m(new THREE.TorusGeometry(0.175, 0.008, 8, 48), glow, 0, 0.062, 0, ped).rotation.x = Math.PI / 2;
+  const cluster = put(new THREE.Group(), 0, 0.07, 0, ped);
+  [[0, 0, 0.06, 0.22, 0.12], [0.06, 0.03, 0.045, 0.15, 0.09], [-0.065, 0.01, 0.042, 0.14, 0.08], [0.01, -0.07, 0.04, 0.12, 0.08],
+    [-0.03, 0.07, 0.035, 0.1, 0.07], [0.075, -0.05, 0.03, 0.08, 0.06], [-0.07, -0.06, 0.028, 0.07, 0.05]].forEach(([x, z, r, h, tip], i) => {
+    const p = put(prism(r, h, tip), x, 0, z, cluster);
+    p.rotation.set(z * 6, i * 0.7, -x * 6);
+  });
+
+  // projetor holográfico: caixa com visor e lente, feixe e um losango de luz girando em cima
+  const proj = put(new THREE.Group(), 0.36, 1.03, 0.14);
+  proj.rotation.y = -0.15;
+  m(rb(0.38, 0.035, 0.27, 0.015), M.trim, 0, 0.0175, 0, proj);
+  m(rb(0.36, 0.14, 0.26, 0.045), M.shell, 0, 0.1, 0, proj);
+  m(rb(0.24, 0.07, 0.012, 0.006), M.glass, -0.03, 0.095, 0.131, proj);
+  m(new THREE.CylinderGeometry(0.03, 0.03, 0.02, 20), glow, 0.12, 0.095, 0.132, proj).rotation.x = Math.PI / 2;
+  m(new THREE.CylinderGeometry(0.06, 0.065, 0.012, 24), M.dark, 0, 0.176, 0, proj);
+  m(new THREE.CylinderGeometry(0.04, 0.04, 0.008, 24), glow, 0, 0.184, 0, proj);
+  m(new THREE.CylinderGeometry(0.13, 0.035, 0.25, 24, 1, true), beamMat, 0, 0.315, 0, proj);
+  const holo = put(new THREE.Group(), 0, 0.62, 0, proj);
+  const oct = new THREE.OctahedronGeometry(0.15, 0);
+  m(oct, holoMat, 0, 0, 0, holo).scale.set(0.8, 1.35, 0.8);
+  put(new THREE.LineSegments(new THREE.EdgesGeometry(oct), holoLine), 0, 0, 0, holo).scale.set(0.8, 1.35, 0.8);
+  m(new THREE.OctahedronGeometry(0.045, 0), glow, 0, 0, 0, holo).scale.set(1, 1.4, 1);
+
+  // painel de ferramentas atrás: chave inglesa e chave de fenda atrás do vidro
+  const tp = put(new THREE.Group(), 0.72, 1.03, -0.33);
+  tp.rotation.y = -0.3;
+  m(rb(0.42, 0.04, 0.16, 0.015), M.trim, 0, 0.02, 0, tp);
+  m(rb(0.4, 0.6, 0.11, 0.07), M.shell, 0, 0.33, 0, tp);
+  m(rb(0.3, 0.4, 0.02, 0.02), M.glass, 0, 0.31, 0.05, tp);
+  m(rb(0.26, 0.016, 0.016, 0.006), M.metal, 0, 0.47, 0.066, tp);
+  const wr = put(new THREE.Group(), -0.06, 0.3, 0.068, tp);
+  m(rb(0.026, 0.2, 0.012, 0.005), M.wrench, 0, -0.01, 0, wr);
+  m(new THREE.TorusGeometry(0.032, 0.011, 8, 20, Math.PI * 1.5), M.wrench, 0, 0.105, 0, wr).rotation.z = Math.PI * 0.75;
+  m(new THREE.TorusGeometry(0.022, 0.009, 8, 20), M.wrench, 0, -0.125, 0, wr);
+  const sd = put(new THREE.Group(), 0.07, 0.3, 0.075, tp);
+  m(new THREE.CylinderGeometry(0.02, 0.022, 0.11, 12), M.blue, 0, 0.09, 0, sd);
+  m(new THREE.CylinderGeometry(0.012, 0.012, 0.02, 12), M.metal, 0, 0.025, 0, sd);
+  m(new THREE.CylinderGeometry(0.005, 0.005, 0.15, 8), M.metal, 0, -0.06, 0, sd);
+  m(box(0.012, 0.012, 0.004), M.metal, 0, -0.138, 0, sd);
+
+  // auréolas de brilho
+  const halos: THREE.Sprite[] = [];
+  const halo = (parent: THREE.Object3D, x: number, y: number, z: number, s: number, op: number) => {
+    const sp = put(new THREE.Sprite(new THREE.SpriteMaterial({ map: haloTexture(), color: accent, transparent: true, blending: THREE.AdditiveBlending, depthWrite: false, opacity: op })), x, y, z, parent);
+    sp.scale.set(s, s, 1);
+    sp.userData.base = op;
+    halos.push(sp);
+  };
+  halo(ped, 0, 0.18, 0, 0.75, 0.5);
+  halo(holo, 0, 0, 0, 0.7, 0.45);
+  halo(proj, 0, 0.2, 0, 0.25, 0.6);
+  halo(proj, 0.12, 0.095, 0.16, 0.14, 0.7);
+  halo(root, 0.62, 0.98, 0.52, 0.3, 0.45);
+  halo(root, 1.02, 0.98, 0.2, 0.25, 0.4);
+
+  g.userData.animate = (t: number, e: number) => {
+    holo.rotation.y = t * 0.8;
+    holo.position.y = 0.62 + Math.sin(t * 1.6) * 0.02;
+    // sem energia (e = 0) fica só um resto de brilho
+    const k = (0.2 + 0.8 * e) * (0.85 + 0.15 * Math.sin(t * 2.2));
+    crystal.emissiveIntensity = 0.12 + 0.5 * k;
+    beamMat.opacity = 0.13 * k;
+    holoMat.opacity = 0.05 + 0.17 * k;
+    holoLine.opacity = 0.25 + 0.65 * k;
+    for (const sp of halos) sp.material.opacity = sp.userData.base * k;
+  };
 }
