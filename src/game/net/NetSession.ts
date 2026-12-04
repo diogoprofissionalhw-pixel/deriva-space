@@ -41,13 +41,17 @@ interface Peer {
   yaw: number; pitch: number; held: string; spd: number; gr: boolean; pilot: boolean; seen: number;
 }
 
+/** Jogadores numa sala (quem hospeda + convidados). */
+export const MAX_PLAYERS = 4;
+
 const v3 = (a: number[]) => new THREE.Vector3(a[0], a[1], a[2]);
 const arr = (v: THREE.Vector3) => [+v.x.toFixed(3), +v.y.toFixed(3), +v.z.toFixed(3)];
 
 /**
- * Sessão de jogo em dupla. Quem cria a sala hospeda o mundo e o envia
- * ~8x/s; cada jogador envia sua posição ~15x/s. Ações do convidado
- * (construir, gancho, fabricar, pilotar...) são executadas por quem hospeda.
+ * Sessão de jogo em grupo (até `MAX_PLAYERS`). Quem cria a sala hospeda o
+ * mundo e o envia ~8x/s; cada jogador envia sua posição ~15x/s. Ações dos
+ * convidados (construir, gancho, fabricar, pilotar...) são executadas por quem
+ * hospeda, que também decide quem entra (sala cheia: o convidado volta).
  */
 export class NetSession {
   readonly id = Math.random().toString(36).slice(2, 10);
@@ -62,7 +66,19 @@ export class NetSession {
   private owners = new Map<Target, string>();
   private plat = { pos: new THREE.Vector3(), rot: 0, vel: new THREE.Vector3(), yr: 0, t: 0, has: false };
   private lastInv: Record<string, number> | null = null;
-  private helloTimer = 0;
+  /** Convidado: pedidos de entrada a cada 1 s (2 s com a sala cheia), pelo relógio (não pelos quadros). */
+  private helloLoop = 0;
+  private helloTick = 0;
+  /** Quem hospeda: convidados aceitos na sala. Convidado: os outros jogadores aceitos. */
+  private members = new Set<string>();
+  /** Convidado: id de quem hospeda. */
+  private hostId = '';
+  /** Quem hospeda: quando cada convidado foi aceito (para soltar a vaga de quem caiu sem avisar). */
+  private joinedAt = new Map<string, number>();
+  /** Convidado com a sala cheia: desde quando (tenta de novo por um tempo, alguém pode sair). */
+  private fullSince = 0;
+  /** Convidado recusado (sala cheia por tempo demais): para de falar com a sala. */
+  private refused = false;
 
   constructor(private game: Game, public role: 'host' | 'guest', public room: string, serverUrl: string, public look: Appearance) {
     this.transport = createTransport(serverUrl);
@@ -76,7 +92,7 @@ export class NetSession {
     this.transport.onMessage((m) => this.onMessage(m));
     await this.transport.connect(this.room);
     window.addEventListener('beforeunload', () => this.send({ t: 'bye' }));
-    if (this.isHost) { this.connected = true; this.status = 'aguardando a dupla'; return; }
+    if (this.isHost) { this.connected = true; this.status = this.roomStatus(); return; }
     // convidado: o mundo vem de quem hospeda
     const g = this.game;
     for (const p of g.debris.pieces) { p.dead = true; g.scene.remove(p.object); }
@@ -84,9 +100,22 @@ export class NetSession {
     for (const m of g.meteors.list) { m.dead = true; g.scene.remove(m.object); }
     g.meteors.list = [];
     this.send({ t: 'hello', look: this.look });
+    this.helloLoop = window.setInterval(() => {
+      if (this.connected || this.refused) { clearInterval(this.helloLoop); return; }
+      if (this.fullSince && ++this.helloTick % 2) return;
+      this.send({ t: 'hello', look: this.look });
+    }, 1000);
   }
 
-  send(m: Omit<NetMessage, 'from'>) { this.transport.send({ ...m, from: this.id } as NetMessage); }
+  send(m: Omit<NetMessage, 'from'>) { if (!this.refused) this.transport.send({ ...m, from: this.id } as NetMessage); }
+
+  /** Quantos jogadores na sala (com você). */
+  get playerCount() { return 1 + (this.isHost ? this.members.size : this.peers.size); }
+
+  private roomStatus() {
+    const n = this.playerCount;
+    return n <= 1 ? `aguardando jogadores (até ${MAX_PLAYERS})` : `${n} de ${MAX_PLAYERS} na sala`;
+  }
 
   /** Executa (quem hospeda) ou envia (convidado) uma ação sobre o mundo. */
   act(a: Action) {
@@ -101,19 +130,44 @@ export class NetSession {
     switch (m.t) {
       case 'hello':
         if (this.isHost) {
+          const known = this.members.has(m.from);
+          if (!known) this.dropSilent();
+          if (!known && this.members.size >= MAX_PLAYERS - 1) { this.send({ t: 'full', to: m.from }); break; }
+          this.members.add(m.from);
+          this.joinedAt.set(m.from, performance.now());
           this.send({ t: 'welcome', to: m.from, cells: this.cellsList(), wires: g.platform.wires.serialize(), w: this.worldSnapshot(), look: this.look });
-          g.hud.toast(`${(m.look as Appearance).name} entrou na sala`, 'good');
+          if (!known) g.hud.toast(`${(m.look as Appearance).name} entrou na sala (${this.playerCount} de ${MAX_PLAYERS})`, 'good');
+          this.status = this.roomStatus();
+        }
+        break;
+      case 'full':
+        if (this.isGuest && !this.connected && !this.refused) {
+          const now = performance.now();
+          if (!this.fullSince) {
+            this.fullSince = now;
+            this.status = 'sala cheia';
+            g.hud.banner('Sala cheia', `Já há ${MAX_PLAYERS} jogadores na sala ${this.room}. Esperando uma vaga…`);
+          } else if (now - this.fullSince > 15000) {
+            this.refused = true;
+            g.hud.banner('Sala cheia', 'Nenhuma vaga abriu. Voltando à tela inicial…');
+            setTimeout(() => g.exitToMenu(false), 4000);
+          }
         }
         break;
       case 'welcome':
-        if (this.isGuest) {
+        if (this.isGuest && !this.refused) {
+          this.hostId = m.from;
+          if (this.fullSince) g.hud.banner('Vaga aberta', `Entrando na sala ${this.room}`);
+          this.fullSince = 0;
           this.applyCells(m.cells as (string | number)[][]);
           g.platform.wires.apply((m.wires as number[][]) ?? []);
           this.applyWorld(m.w as Record<string, unknown>, true);
           this.connected = true;
           this.status = 'conectado';
           g.hud.toast(`Conectado à sala ${this.room}`, 'good');
-          const sp = g.freeFloorNear(0, 0, 1);
+          // cada convidado aparece num canto perto da cápsula (não um em cima do outro)
+          const k = Math.floor(Math.random() * 4), off = [[1, 1], [-1, 1], [1, -1], [-1, -1]][k];
+          const sp = g.freeFloorNear(off[0], 0, off[1]) ?? g.freeFloorNear(0, 0, 1);
           if (sp) g.player.placeAt(g.platform.floorTop(sp));
         }
         break;
@@ -122,17 +176,34 @@ export class NetSession {
       case 'cells':
         if (this.isGuest && this.connected) { this.applyCells(m.cells as (string | number)[][]); g.platform.wires.apply((m.wires as number[][]) ?? []); }
         break;
-      case 'act': if (this.isHost) this.handleAct(m.a as Action, m.from); break;
+      case 'act': if (this.isHost && this.members.has(m.from)) this.handleAct(m.a as Action, m.from); break;
       case 'ate': g.survival.satiety = Math.min(100, g.survival.satiety + (m.amt as number)); if ((m.amt as number) > 0) bus.emit('toast', { text: 'Você comeu', tone: 'good' }); else bus.emit('toast', { text: 'Nada para comer', tone: 'warn' }); break;
       case 'hurt': g.hurtPlayer(m.dmg as number, m.cause as string); break;
       case 'used': g.applyItem(m.id as string); break;
       case 'belt': g.survival.o2Tanks = Math.min(10, g.survival.o2Tanks + (m.n as number)); g.inventoryUI.refresh(); break;
       case 'eco': g.eco.push('ECO', m.text as string, 0, m.color as string, true); break;
-      case 'bye': this.removePeer(m.from); break;
+      case 'bye': if (this.isHost) { this.members.delete(m.from); this.joinedAt.delete(m.from); } this.removePeer(m.from); this.status = this.roomStatus(); break;
     }
   }
 
+  /** Quem hospeda: solta a vaga de quem caiu sem avisar (nada dele há 6 s). */
+  private dropSilent() {
+    const now = performance.now();
+    for (const id of [...this.members]) {
+      const p = this.peers.get(id);
+      const last = p ? p.seen : this.joinedAt.get(id) ?? 0;
+      if (now - last > 6000) { this.members.delete(id); this.joinedAt.delete(id); if (p) this.removePeer(id); }
+    }
+  }
+
+  /** Quem está na sala: quem hospeda aceita os convidados; o convidado segue a lista dela. */
+  private admitted(id: string) {
+    if (this.isHost) return this.members.has(id);
+    return this.connected && (id === this.hostId || this.members.has(id));
+  }
+
   private onPlayer(m: NetMessage) {
+    if (!this.admitted(m.from)) return;
     let p = this.peers.get(m.from);
     const look = m.look as Appearance;
     if (!p) {
@@ -142,7 +213,7 @@ export class NetSession {
       this.game.scene.add(holder);
       p = { id: m.from, look, avatar, holder, local: v3(m.l as number[]), cur: v3(m.l as number[]), hand: v3(m.h as number[]), yaw: 0, pitch: 0, held: '', spd: 0, gr: true, pilot: false, seen: 0 };
       this.peers.set(m.from, p);
-      if (this.isHost) this.status = `${look.name} conectado(a)`;
+      this.status = this.roomStatus();
     }
     p.local.copy(v3(m.l as number[]));
     p.hand.copy(v3(m.h as number[]));
@@ -160,8 +231,9 @@ export class NetSession {
     if (!p) return;
     this.game.scene.remove(p.holder);
     this.peers.delete(id);
+    if (this.isHost) { this.members.delete(id); this.joinedAt.delete(id); }
     this.game.hud.toast(`${p.look.name} saiu da sala`, 'warn');
-    if (this.isHost) this.status = 'aguardando a dupla';
+    this.status = this.roomStatus();
   }
 
   // ─── Quem hospeda: ações do convidado ───────────────────────────────
@@ -279,6 +351,7 @@ export class NetSession {
       unl: { r: [...g.crafting.unlockedRecipes], m: [...g.crafting.unlockedModules], s: g.crafting.scanProgress },
       deb: g.descent.inAtmosphere ? [] : g.debris.snapshot(), met: g.descent.inAtmosphere ? [] : g.meteors.snapshot(), nodes: g.surface.active ? g.surface.snapshot() : [], mob: g.surface.active ? g.creatures.snapshot() : [], we: g.weather.netState(),
       ev: [g.events.phase, +g.events.timer.toFixed(1)], eco: [g.eco.memory, g.eco.objectiveIndex],
+      pl: [...this.members],
     };
   }
 
@@ -343,9 +416,12 @@ export class NetSession {
     const eco = w.eco as number[];
     g.eco.memory = eco[0];
     g.eco.objectiveIndex = eco[1];
+    // quem está na sala (avatares de fora da lista somem)
+    this.members = new Set(((w.pl as string[] | undefined) ?? []).filter((id) => id !== this.id));
+    for (const id of [...this.peers.keys()]) if (id !== this.hostId && !this.members.has(id)) this.removePeer(id);
   }
 
-  /** Repasse das falas da ECO para o convidado. */
+  /** Repasse das falas da ECO para os convidados. */
   shareEco(text: string, color: string) { if (this.isHost && this.peers.size) this.send({ t: 'eco', text, color }); }
 
   // ─── Por quadro ─────────────────────────────────────────────────────
@@ -354,10 +430,7 @@ export class NetSession {
     const now = performance.now();
     const gp = g.platform.group;
 
-    if (this.isGuest && !this.connected) {
-      this.helloTimer -= dt;
-      if (this.helloTimer <= 0) { this.helloTimer = 1; this.send({ t: 'hello', look: this.look }); }
-    }
+    if (this.refused) return;
 
     // convidado: plataforma segue quem hospeda (com previsão) e carrega o jogador
     if (this.isGuest && this.plat.has) {
@@ -379,7 +452,7 @@ export class NetSession {
       if (!g.descent.inAtmosphere) g.meteors.extrapolate(dt);
     }
 
-    // quem hospeda: objetos puxados pelo convidado vão até a mão dele
+    // quem hospeda: objetos puxados por um convidado vão até a mão dele
     if (this.isHost) {
       for (const [t, owner] of this.owners) {
         if (t.dead || !t.hooked) { t.pullTo = undefined; this.owners.delete(t); continue; }
@@ -408,7 +481,7 @@ export class NetSession {
       if (sig !== this.cellsSig || this.accC > 2) { this.cellsSig = sig; this.accC = 0; this.send({ t: 'cells', cells: this.cellsList(), wires: g.platform.wires.serialize() }); }
     }
 
-    // avatares da dupla
+    // avatares dos outros jogadores
     for (const p of this.peers.values()) {
       if (now - p.seen > 6000) { this.removePeer(p.id); continue; }
       p.cur.lerp(p.local, Math.min(1, dt * 12));

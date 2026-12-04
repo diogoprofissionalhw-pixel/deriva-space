@@ -55,7 +55,7 @@ function saveRow(s: SaveSlot, latest: boolean) {
   return `<div class="sv-row" data-id="${esc(s.id)}">
     <button class="sv-thumb" data-sv="play" title="Jogar">${thumb}</button>
     <div class="sv-info">
-      <div class="sv-name"><b>${esc(s.name)}</b>${latest ? '<i class="sv-tag">último</i>' : ''}${s.duo ? '<i class="sv-tag">em dupla</i>' : ''}</div>
+      <div class="sv-name"><b>${esc(s.name)}</b>${latest ? '<i class="sv-tag">último</i>' : ''}${s.duo ? '<i class="sv-tag">em grupo</i>' : ''}</div>
       <small>${playTime(s.time)} · ${pieces(s.pieces)}${s.planet ? ` · em ${esc(s.planet)}` : ''}</small>
       <small>salvo ${savedAt(s.updated)}</small>
     </div>
@@ -90,7 +90,7 @@ export function showTitle(game: Game) {
       <h1 class="ts-logo">${[...'DERIVA'].map((c, i) => `<span style="--i:${i}">${c}</span>`).join('')}</h1>
       <p class="ts-tag">A Estação Aurora caiu. Você acordou numa cápsula presa a uma plataforma em ruínas,
         no meio do nada. Puxe destroços, construa, navegue entre planetas e descubra o que aconteceu,
-        <b>sozinho ou em dupla</b>.</p>
+        <b>sozinho ou com até 3 amigos</b>.</p>
       <nav class="ts-menu"></nav>
       <div class="ts-panel saves" hidden>
         <div class="ts-panel-title">Jogos salvos</div>
@@ -98,12 +98,12 @@ export function showTitle(game: Game) {
         <div class="sv-foot"><button class="link ts-back">voltar</button><span class="muted">guardados neste navegador</span><button class="sv-new">+ Novo jogo</button></div>
       </div>
       <div class="ts-panel lobby" hidden>
-        <div class="ts-panel-title">Jogar em dupla</div>
+        <div class="ts-panel-title">Jogar junto · até 4 pessoas</div>
         <div class="lobby-row"><button id="host">Criar sala</button><span class="host-save"></span></div>
         <div class="lobby-row"><input id="code" maxlength="6" placeholder="CÓDIGO"><button id="join">Entrar na sala</button></div>
         ${supabase ? '<div class="muted">Conexão: Supabase Realtime</div>' : `<details><summary class="muted">Servidor (opcional)</summary>
           <input id="server" placeholder="ws://seu-servidor:8787" style="width:100%">
-          <div class="muted" style="margin-top:4px">Sem servidor, a dupla funciona entre abas deste navegador (para testar). Para jogar de computadores diferentes, rode <kbd>npm run server</kbd> ou publique com Supabase.</div></details>`}
+          <div class="muted" style="margin-top:4px">Sem servidor, o jogo em grupo funciona entre abas deste navegador (para testar). Para jogar de computadores diferentes, rode <kbd>npm run server</kbd> ou publique com Supabase.</div></details>`}
         <button class="link ts-back">voltar</button>
       </div>
       <div class="ts-panel howto" hidden>
@@ -145,7 +145,7 @@ export function showTitle(game: Game) {
       ${last ? `<button id="continue" class="primary"><b>Continuar</b><small>${esc(last.name)} · ${playTime(last.time)} · ${pieces(last.pieces)}</small></button>
         <button id="saves"><b>Jogos salvos</b><small>${saves.length} ${saves.length === 1 ? 'jogo' : 'jogos'} · carregar, renomear ou apagar</small></button>` : ''}
       <button id="new"${last ? '' : ' class="primary"'}><b>${last ? 'Novo jogo' : 'Jogar sozinho'}</b><small>acorde na cápsula 7${last ? ' · os outros jogos ficam guardados' : ''}</small></button>
-      <button id="duo"><b>Jogar em dupla</b><small>crie uma sala ou entre com um código</small></button>
+      <button id="duo"><b>Jogar junto</b><small>até 4 pessoas no mesmo mundo · crie uma sala ou entre com um código</small></button>
       <button id="config"><b>Configurações</b></button>
       <button id="howto"><b>Como jogar</b></button>
       <button id="replay"><b>Ver a abertura</b></button>`;
@@ -314,7 +314,7 @@ export function showTitle(game: Game) {
   $('#host').addEventListener('click', async () => {
     const room = roomCode();
     const slot = (document.getElementById('hostSave') as HTMLSelectElement | null)?.value || null;
-    const look = await character(`Sala <b>${room}</b> — passe este código para a sua dupla`);
+    const look = await character(`Sala <b>${room}</b> — passe este código para até 3 amigos`);
     void begin({ slot, look, net: { role: 'host', room } });
   });
   $('#join').addEventListener('click', async () => {

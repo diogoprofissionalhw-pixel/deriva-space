@@ -1,6 +1,7 @@
 import type { Game } from '../core/Game';
 import { Menu } from './Menu';
 import { settingsForm } from './SettingsPanel';
+import { MAX_PLAYERS } from '../net/NetSession';
 
 type View = 'main' | 'settings' | 'confirm';
 
@@ -88,7 +89,7 @@ export class PauseMenu extends Menu {
         </div>`;
     } else {
       const status = g.net
-        ? `Jogo em dupla · sala <b>${g.net.room}</b> · o mundo continua rodando`
+        ? `Jogo em grupo · sala <b>${g.net.room}</b> · ${g.net.playerCount} de ${MAX_PLAYERS} · o mundo continua rodando`
         : 'Jogo pausado';
       const saveInfo = guest ? 'O jogo é salvo no computador de quem hospeda.'
         : g.canSave ? `Salva sozinho a cada 30 s · ${ago ? `último salvamento ${ago}` : 'ainda não salvo'}` : '';

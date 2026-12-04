@@ -6,6 +6,7 @@ import { TOOL_INFO, type ToolId } from '../player/Tools';
 import { REGIONS } from '../world/regions';
 import { PLANETS, type PlanetDef } from '../world/planets';
 import { ENTRY_ALT, spaceAltitude } from '../world/Descent';
+import { MAX_PLAYERS } from '../net/NetSession';
 
 /**
  * HUD enxuto (estilo Raft): mira, 3 barras vitais, barra de itens com
@@ -149,11 +150,11 @@ export class HUD {
     nameEl.textContent = cur ? (cur.kind === 'tool' ? TOOL_INFO[cur.id as ToolId].nome : `${ITEMS[cur.id]?.nome ?? ''}${usable ? ' · clique para usar' : ''}`) : g.tools.emptyHand ? 'Mão vazia · H ou o mesmo número pega de volta' : '';
     nameEl.style.opacity = this.slotNameT > 0 ? '1' : '0';
 
-    // modo dupla
+    // jogo em grupo
     const party = this.q('.party');
     if (g.net) {
       const peers = [...g.net.peers.values()].map((p) => `<span style="color:#${p.look.suit.toString(16).padStart(6, '0')}">●</span> ${p.look.name}${p.pilot ? ' (no leme)' : ''}`).join(' · ');
-      party.innerHTML = `<b>Sala ${g.net.room}</b> · ${g.net.isHost ? 'você hospeda' : 'convidado'}${peers ? ' · ' + peers : ` · ${g.net.status}`}`;
+      party.innerHTML = `<b>Sala ${g.net.room}</b> · ${g.net.playerCount}/${MAX_PLAYERS} · ${g.net.isHost ? 'você hospeda' : 'convidado'}${peers ? ' · ' + peers : ` · ${g.net.status}`}`;
       party.style.display = 'block';
     } else party.style.display = 'none';
 
