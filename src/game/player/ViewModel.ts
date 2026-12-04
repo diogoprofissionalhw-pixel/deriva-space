@@ -17,7 +17,12 @@ export class ViewModel {
   readonly scene = new THREE.Scene();
   readonly camera = new THREE.PerspectiveCamera(60, 1, 0.01, 10);
   private root = new THREE.Group();
+  /** Cotovelo (fora da tela): os golpes giram o braço inteiro em volta dele. */
+  private elbow = new THREE.Group();
+  /** Antebraço + mão, na pose de repouso. */
   private arm = new THREE.Group();
+  /** Punho e o que ele segura: o pulso vira sem levar o antebraço junto. */
+  private hand = new THREE.Group();
   private holders: Record<string, THREE.Group> = {};
   private tools: Record<string, ToolModel> = {};
   /** Inclinação de repouso do braço: ferramenta de pé, topo um pouco para a esquerda. */
@@ -42,7 +47,9 @@ export class ViewModel {
     key.position.set(1, 2, 1);
     this.scene.add(key);
     this.scene.add(this.root);
-    this.root.add(this.arm);
+    this.root.add(this.elbow);
+    this.elbow.add(this.arm);
+    this.arm.add(this.hand);
 
     // Pegada no estilo do Raft: o punho fechado fica na origem de `arm`, no canto inferior
     // direito da tela; o cabo de cada ferramenta passa na vertical (eixo y) por dentro dele e
@@ -62,13 +69,18 @@ export class ViewModel {
     forearm.add(band);
     // luva do traje fechada em volta do cabo (punho no eixo y, na origem do braço)
     const glove = std(0xd3dae3, 0.05, 0.7);
-    this.arm.add(buildFist(glove, std(0x8f99a6, 0.1, 0.8)));
+    this.hand.add(buildFist(glove, std(0x8f99a6, 0.1, 0.8)));
     const wrist = new THREE.Mesh(new THREE.CylinderGeometry(0.046, 0.056, 0.16, 14), glove);
     wrist.rotation.x = Math.PI / 2;
     wrist.position.set(0.045, 0, 0.12);
     forearm.add(wrist);
     this.arm.position.set(0.39, -0.315, -0.62);
     this.arm.rotation.copy(this.armRest);
+    // cotovelo = ponta de trás da manga, em coordenadas do `root`
+    this.root.updateMatrixWorld(true);
+    const e = forearm.localToWorld(new THREE.Vector3(0.04, 0, 0.72));
+    this.elbow.position.copy(e);
+    this.arm.position.sub(e);
 
     // ferramentas (modelos em resources/toolModels): cabo no punho, frente para -z.
     // Pose de cada uma na mão: as de pistola giram para mirar no centro da tela.
@@ -88,9 +100,9 @@ export class ViewModel {
     // recurso selecionado na barra: o próprio modelo 3D do item, seguro em cima do punho
     this.itemHolder.position.set(-0.01, 0.11, -0.02);
 
-    for (const h of Object.values(this.holders)) { h.visible = false; this.arm.add(h); }
+    for (const h of Object.values(this.holders)) { h.visible = false; this.hand.add(h); }
     this.itemHolder.visible = false;
-    this.arm.add(this.itemHolder);
+    this.hand.add(this.itemHolder);
     this.show(this.current);
   }
 
@@ -165,25 +177,30 @@ export class ViewModel {
     // animação de ação
     this.action = Math.max(0, this.action - dt * (this.actionKind === 'fire' ? 8 : this.actionKind === 'slash' ? 2.4 : 3.2));
     const a = this.action;
-    let ax = 0, ay = 0, az = 0, rx = 0, rz = 0;
-    if (this.actionKind === 'throw') { const k = a > 0.6 ? (1 - a) / 0.4 : a / 0.6; az = -0.18 * k; rx = -0.5 * k; }
-    if (this.actionKind === 'swing') { const k = Math.sin(a * Math.PI); rx = -0.9 * k; az = -0.06 * k; }
+    // ex/ey/ez: braço girando no cotovelo (o antebraço acompanha, sem entrar na frente da câmera);
+    // wx/wz: só o pulso (a ferramenta vira, a manga fica onde está)
+    let ax = 0, ay = 0, az = 0, ex = 0, ey = 0, ez = 0, wx = 0, wz = 0;
+    if (this.actionKind === 'throw') { const k = a > 0.6 ? (1 - a) / 0.4 : a / 0.6; az = -0.16 * k; ex = 0.12 * k; wx = -0.45 * k; }
+    if (this.actionKind === 'swing') { const k = Math.sin(a * Math.PI); ex = -0.22 * k; wx = -0.75 * k; az = -0.05 * k; }
     if (this.actionKind === 'slash' && a > 0) {
-      // golpe na diagonal: puxa para trás e para a direita, corta para baixo e para a esquerda, volta
+      // golpe na diagonal: puxa para cima e para a direita, corta para baixo e para a esquerda, volta
       const p = 1 - a;
       const sm = (t: number) => { t = Math.min(1, Math.max(0, t)); return t * t * (3 - 2 * t); };
       const w = sm(p / 0.18), st = sm((p - 0.18) / 0.32), back = sm((p - 0.55) / 0.45);
       const k = 1 - back;
-      rx = (0.4 * w - 1.7 * st) * k;
-      rz = (-0.45 * w + 1.35 * st) * k;
-      ax = (0.05 * w - 0.26 * st) * k;
-      ay = (0.04 * w - 0.08 * st) * k;
-      az = -0.08 * st * k;
+      ex = (0.25 * w - 0.27 * st) * k;
+      ey = (-0.12 * w + 0.72 * st) * k;
+      ez = (-0.08 * w + 0.26 * st) * k;
+      wx = (0.35 * w - 0.75 * st) * k;
+      wz = (-0.3 * w + 0.8 * st) * k;
+      ay = 0.03 * st * k;
+      az = -0.05 * st * k;
     }
     if (this.firing) { ax = (Math.random() - 0.5) * 0.004; az = 0.01 + (Math.random() - 0.5) * 0.004; }
 
     this.root.position.set(bx + this.sway.x + ax, by - lower + this.sway.y + ay, az);
-    this.arm.rotation.set(this.armRest.x + rx, this.armRest.y, this.armRest.z - rx * 0.15 + rz);
+    this.elbow.rotation.set(ex, ey, ez);
+    this.hand.rotation.set(wx, 0, wz);
     this.tools[this.current]?.update({ time: opts.time, dt, firing: this.firing, hookOut: !this.hookInHand });
   }
 
