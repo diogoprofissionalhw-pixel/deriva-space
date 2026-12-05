@@ -43,6 +43,7 @@ export const RECIPES: Recipe[] = [
   { id: 'kit_medico', nome: 'Kit médico', estacao: 'expedicao', custo: { agua: 1, cabo: 2, sucata: 1 }, produz: { kit_medico: 1 }, tempo: 5, descricao: 'Curativos e estimulante: +40 de saúde.' },
   { id: 'sinalizador', nome: 'Sinalizador (×3)', estacao: 'expedicao', custo: { sucata: 2, cabo: 1, cristal: 1 }, produz: { sinalizador: 3 }, tempo: 5, descricao: 'Luz de arremesso que queima por 60 s. Ilumina cavernas e espanta o escuro.' },
   { id: 'bolsa_termica', nome: 'Bolsa térmica', estacao: 'expedicao', custo: { placa: 1, fiacao: 1, hidrogenio: 1 }, produz: { bolsa_termica: 1 }, tempo: 5, descricao: 'Reação química que aquece o traje por 2 minutos (contra a hipotermia).' },
+  { id: 'bota_abafadora', nome: 'Bota Abafadora', estacao: 'expedicao', custo: { timpano: 1, placa: 2, fiacao: 1 }, produz: { bota_abafadora: 1 }, tempo: 10, unica: true, descricao: 'Couro e tímpano de uma Minhoca da Morte sobre a bota do traje: passos quase sem barulho em Cinza. Só com o tímpano de uma minhoca abatida. Vista no personagem [Tab].' },
   { id: 'racao', nome: 'Ração de campanha (×2)', estacao: 'expedicao', custo: { fruta: 1, agua: 1 }, produz: { racao: 2 }, tempo: 4, descricao: 'Fruto de Vesper desidratado e embalado. Coma com [F].' },
 
   // ── Fabricador Avançado ───────────────────────────────────────────

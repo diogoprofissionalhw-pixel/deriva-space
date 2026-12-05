@@ -21,6 +21,8 @@ export class HUD {
   private lastSlotKey = '';
   private slotNameT = 0;
   private lastBelt = -1;
+  /** Sismógrafo (Cinza): traço do tremor e medidor do meu barulho. */
+  private sz: { el: HTMLElement; cv: HTMLCanvasElement; ctx: CanvasRenderingContext2D; arrow: HTMLElement; bar: HTMLElement; txt: HTMLElement; trace: Float32Array; head: number; acc: number; noise: number; on: boolean; key: string } | null = null;
 
   constructor(private game: Game) {
     this.root.className = 'hud';
@@ -42,10 +44,82 @@ export class HUD {
       <div class="altimeter"><small>Altitude</small><b></b><div class="alt-bar"><i></i><em class="m100"></em></div><span></span></div>
       <div class="banner"><b></b><span></span></div>
       <div class="toasts"></div>
-      <div class="party"></div>`;
+      <div class="party"></div>
+      <div class="seismo"><div class="sz-top"><span>SISMÓGRAFO</span><i class="sz-dir"><b></b></i></div><canvas width="200" height="44"></canvas>
+        <div class="sz-noise"><span>SEU BARULHO</span><div class="sz-bar"><b></b></div><small></small></div></div>`;
     document.body.appendChild(this.root);
     bus.on('toast', ({ text, tone }) => this.toast(text, tone));
     bus.on('itemGained', ({ id, amount }) => this.pickup(id, amount));
+  }
+
+  /**
+   * Sismógrafo de Cinza: o traço treme quando uma minhoca se move perto (mais
+   * forte = mais perto ou caçando), a seta aponta de onde vem o tremor e a barra
+   * mostra o barulho que eu faço agora — é por ele que elas me acham.
+   */
+  private seismo(dt: number) {
+    const g = this.game;
+    const on = !!g.worms?.active && g.surface.active;
+    if (!this.sz) {
+      const el = this.q('.seismo');
+      const cv = el.querySelector('canvas') as HTMLCanvasElement;
+      this.sz = { el, cv, ctx: cv.getContext('2d')!, arrow: el.querySelector('.sz-dir') as HTMLElement, bar: el.querySelector('.sz-bar b') as HTMLElement, txt: el.querySelector('.sz-noise small') as HTMLElement, trace: new Float32Array(100), head: 0, acc: 0, noise: 0, on: false, key: '' };
+    }
+    const z = this.sz;
+    if (on !== z.on) { z.on = on; z.el.classList.toggle('on', on); document.body.classList.toggle('seismo-on', on); if (!on) { z.trace.fill(0); z.noise = 0; } }
+    if (!on) return;
+    const w = g.worms;
+    const vib = w.vib;
+    // uma amostra a cada 1/30 s: tremor com ruído (e um fundo bem fraco)
+    z.acc += dt;
+    let fresh = false;
+    while (z.acc > 1 / 30) {
+      z.acc -= 1 / 30;
+      const base = (Math.random() - 0.5) * 0.06;
+      const shake = vib > 0.01 ? (Math.random() - 0.5) * 2 * Math.min(1.4, vib) * (0.55 + 0.45 * Math.sin(performance.now() * 0.02)) : 0;
+      z.trace[z.head] = base + shake;
+      z.head = (z.head + 1) % z.trace.length;
+      fresh = true;
+    }
+    if (fresh) {
+      const c = z.ctx, W = z.cv.width, H = z.cv.height, n = z.trace.length;
+      c.clearRect(0, 0, W, H);
+      c.strokeStyle = 'rgba(255,255,255,0.08)';
+      c.lineWidth = 1;
+      c.beginPath();
+      for (let x = 0; x <= W; x += 25) { c.moveTo(x + 0.5, 0); c.lineTo(x + 0.5, H); }
+      c.moveTo(0, H / 2 + 0.5); c.lineTo(W, H / 2 + 0.5);
+      c.stroke();
+      c.strokeStyle = vib > 0.7 ? '#ff4d5e' : vib > 0.3 ? '#ffb84d' : '#7dffb0';
+      c.lineWidth = 1.6;
+      c.shadowColor = c.strokeStyle;
+      c.shadowBlur = vib > 0.3 ? 6 : 2;
+      c.beginPath();
+      for (let i = 0; i < n; i++) {
+        const v = z.trace[(z.head + i) % n];
+        const x = (i / (n - 1)) * W, y = H / 2 - v * H * 0.42;
+        if (i) c.lineTo(x, y); else c.moveTo(x, y);
+      }
+      c.stroke();
+      c.shadowBlur = 0;
+    }
+    // de onde vem (relativo para onde olho: em cima = na frente)
+    const show = vib > 0.06 && w.nearDist < 170;
+    z.arrow.style.opacity = show ? String(Math.min(1, vib * 3)) : '0';
+    if (show) z.arrow.style.transform = `rotate(${-(w.nearYaw - (g.player.yaw + Math.PI))}rad)`;
+    // medidor de barulho: sobe na hora, desce devagar
+    z.noise = Math.max(w.level, z.noise - dt * 0.9);
+    const n = z.noise;
+    z.bar.style.width = `${Math.min(100, (n / 1.1) * 100)}%`;
+    const tone = n >= 0.6 ? 'loud' : n >= 0.2 ? 'mid' : 'low';
+    const boots = g.gear('botas') === 'bota_abafadora';
+    const label = n <= 0.01 ? 'silêncio' : n < 0.2 ? 'abafado' : n < 0.6 ? 'passos — elas ouvem de perto' : 'ALTO — elas ouvem de longe';
+    const key = `${tone}|${label}|${g.player.sneak}|${boots}`;
+    if (key !== z.key) {
+      z.key = key;
+      z.el.dataset.tone = tone;
+      z.txt.innerHTML = `${label}${g.player.sneak ? ' · <b>agachado</b>' : ' · <kbd>C</kbd> agachar'}${boots ? ' · <b class="bt">bota abafadora</b>' : ''}`;
+    }
   }
 
   /** Aviso "+N item" empilhável à direita (como no Raft). */
@@ -98,6 +172,8 @@ export class HUD {
     const t = g.tools.aimed;
     this.q('.crosshair').classList.toggle('target', !!t);
     this.q('.target-label').textContent = t ? t.label : '';
+
+    this.seismo(dt);
 
     // avisos de coleta somem sozinhos
     for (const [id, p] of this.pickups) {

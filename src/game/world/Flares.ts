@@ -17,6 +17,9 @@ export class Flares {
   private stickMat = new THREE.MeshStandardMaterial({ color: 0x6a1a08, emissive: 0xff5a1a, emissiveIntensity: 2.5 });
   private glowMat = new THREE.SpriteMaterial({ map: glowTexture('#ff8a3d'), transparent: true, blending: THREE.AdditiveBlending, depthWrite: false });
 
+  /** O sinalizador bateu no chão (barulho: isca para as minhocas de Cinza). */
+  onImpact: ((pos: THREE.Vector3) => void) | null = null;
+
   constructor(private scene: THREE.Scene, private collide: (pos: THREE.Vector3, r: number, vel: THREE.Vector3) => number, private gravity: () => number) {
     for (let i = 0; i < MAX; i++) {
       const light = new THREE.PointLight(0xff7a30, 0, 26, 1.4);
@@ -43,6 +46,11 @@ export class Flares {
     f.mesh.visible = true;
   }
 
+  /** Sinalizadores queimando parados no chão (chiam: as minhocas ouvem). */
+  burning(): THREE.Vector3[] {
+    return this.list.filter((f) => f.life > 5 && f.resting).map((f) => f.mesh.position);
+  }
+
   update(dt: number, time: number) {
     for (const f of this.list) {
       if (f.life <= 0) { f.light.intensity = 0; f.mesh.visible = false; continue; }
@@ -53,6 +61,7 @@ export class Flares {
         f.mesh.rotation.x += dt * 9;
         const v = f.vel.clone();
         if (this.collide(f.mesh.position, 0.12, f.vel) > 0) {
+          if (v.length() > 4) this.onImpact?.(f.mesh.position);
           // quica e perde força até parar deitado no chão
           f.vel.set(v.x * 0.35, Math.abs(v.y) * 0.25, v.z * 0.35);
           if (f.vel.length() < 1.2) { f.resting = true; f.mesh.rotation.set(Math.PI / 2, 0, Math.random() * 6); }

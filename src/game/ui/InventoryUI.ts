@@ -12,8 +12,14 @@ import { LOGS } from '../story/logs';
 import { itemIcon } from './icons';
 import { TOUCH } from '../core/device';
 
-/** Origem de um arrasto: um espaço do inventário ou o cinto de O₂. */
-type From = number | 'belt';
+/** Origem de um arrasto: um espaço do inventário, o cinto de O₂ ou um espaço de equipamento (`g:botas`). */
+type From = number | 'belt' | `g:${string}`;
+
+/** Espaços de equipamento (armaduras que vão por cima do traje). */
+const GEAR_SLOTS: [string, string][] = [['capacete', 'Capacete'], ['peitoral', 'Peitoral'], ['pernas', 'Pernas'], ['botas', 'Botas']];
+/** Em que espaço cada equipamento veste. */
+const GEAR_OF: Record<string, string> = { bota_abafadora: 'botas' };
+const isGear = (f: From | null): f is `g:${string}` => typeof f === 'string' && f.startsWith('g:');
 
 /**
  * Inventário [Tab]: o personagem (com o cinto de tanques de O₂) e os espaços
@@ -68,7 +74,7 @@ export class InventoryUI extends Menu {
 
   private signature() {
     const g = this.game;
-    return g.inventory.layout().map((id) => (id ? `${id}:${Math.floor(g.inventory.count(id))}` : '')).join(',') + `|${g.survival.o2Tanks}|${g.tools.selected}|${this.held}`;
+    return g.inventory.layout().map((id) => (id ? `${id}:${Math.floor(g.inventory.count(id))}` : '')).join(',') + `|${g.survival.o2Tanks}|${g.tools.selected}|${this.held}|${GEAR_SLOTS.map(([k]) => g.inventory.gear[k] ?? '').join(',')}`;
   }
 
   render() {
@@ -95,6 +101,10 @@ export class InventoryUI extends Menu {
     const eq = this.el.querySelector<HTMLElement>('.eqslot');
     eq?.addEventListener('pointerenter', () => this.info('tanque_o2', true));
     eq?.addEventListener('pointerleave', () => this.info(''));
+    this.el.querySelectorAll<HTMLElement>('.gslot').forEach((sl) => {
+      sl.addEventListener('pointerenter', () => this.gearInfo(sl.dataset.g!));
+      sl.addEventListener('pointerleave', () => this.info(''));
+    });
   }
 
   // ─── Aba de itens ─────────────────────────────────────────────────
@@ -127,6 +137,12 @@ export class InventoryUI extends Menu {
             <div class="eqbtns"><button data-belt="all"${spare && n < O2_BELT ? '' : ' disabled'}>Equipar</button><button data-belt="one"${n ? '' : ' disabled'}>Tirar 1</button></div>
           </div>
         </div>
+        <div class="label glabel">Equipamento</div>
+        <div class="gear">${GEAR_SLOTS.map(([k, name]) => {
+          const id = g.inventory.gear[k];
+          const cls = `gslot${id ? '' : ' empty'}${this.held === `g:${k}` ? ' held' : ''}`;
+          return `<div class="${cls}" data-g="${k}">${id ? `<img src="${itemIcon(id)}" alt="">` : ''}<small>${name}</small></div>`;
+        }).join('')}</div>
         <div class="muted eqhelp">${TOUCH ? 'O <kbd>T</kbd> ao lado da barra de O₂' : '<kbd>T</kbd>'} puxa o ar de um tanque do cinto (+45 s). Fora da película, quando o ar acaba, um tanque é usado sozinho.</div>
       </div>
       <div class="bag-side">
@@ -135,9 +151,19 @@ export class InventoryUI extends Menu {
         <div class="label">Barra de itens · o que vai na mão (1–0)</div>
         <div class="sgrid bar">${bar}</div>
         <div class="iinfo"></div>
-        <div class="muted ihelp">${TOUCH ? 'Arraste um item para qualquer espaço (ou toque nele e depois no destino). Para pôr tanques de O₂ no cinto, arraste até ele ou use Equipar.' : 'Arraste um item para qualquer espaço (ou clique nele e depois no destino). Com o mouse em cima, <kbd>1</kbd>–<kbd>0</kbd> leva para a barra. Botão direito num tanque de O₂ equipa no cinto.'}</div>
+        <div class="muted ihelp">${TOUCH ? 'Arraste um item para qualquer espaço (ou toque nele e depois no destino). Para pôr tanques de O₂ no cinto, arraste até ele ou use Equipar.' : 'Arraste um item para qualquer espaço (ou clique nele e depois no destino). Com o mouse em cima, <kbd>1</kbd>–<kbd>0</kbd> leva para a barra. Botão direito num tanque de O₂ equipa no cinto; numa armadura, veste.'}</div>
       </div>
     </div>`;
+  }
+
+  private gearInfo(slot: string) {
+    const el = this.el.querySelector('.iinfo');
+    if (!el) return;
+    const id = this.game.inventory.gear[slot];
+    const name = GEAR_SLOTS.find(([k]) => k === slot)?.[1] ?? slot;
+    el.innerHTML = id
+      ? `<b>${itemName(id)}</b> (vestida) — ${ITEMS[id]?.descricao ?? ''} Arraste para a mochila para tirar.`
+      : `<b>${name}</b> — espaço de armadura, vai por cima do traje. ${slot === 'botas' ? 'A Bota Abafadora (feita com o tímpano de uma minhoca da morte) vai aqui.' : 'Nenhuma armadura deste tipo ainda.'}`;
   }
 
   private info(id: string, belt = false) {
@@ -148,12 +174,17 @@ export class InventoryUI extends Menu {
 
   // ─── Arrastar e soltar ────────────────────────────────────────────
   private fromEl(t: EventTarget | null): From | null {
-    const el = (t as HTMLElement | null)?.closest?.('.sslot, .eqslot') as HTMLElement | null;
+    const el = (t as HTMLElement | null)?.closest?.('.sslot, .eqslot, .gslot') as HTMLElement | null;
     if (!el || !this.el.contains(el)) return null;
+    if (el.classList.contains('gslot')) return `g:${el.dataset.g}`;
     return el.classList.contains('eqslot') ? 'belt' : Number(el.dataset.i);
   }
 
-  private idAt(f: From) { return f === 'belt' ? (this.game.survival.o2Tanks > 0 ? 'tanque_o2' : '') : this.game.inventory.layout()[f] ?? ''; }
+  private idAt(f: From) {
+    if (f === 'belt') return this.game.survival.o2Tanks > 0 ? 'tanque_o2' : '';
+    if (isGear(f)) return this.game.inventory.gear[f.slice(2)] ?? '';
+    return this.game.inventory.layout()[f] ?? '';
+  }
 
   private onDown(e: PointerEvent) {
     if (!this.open || this.tab !== 'itens') return;
@@ -170,6 +201,8 @@ export class InventoryUI extends Menu {
     if (e.button === 2) {
       if (id === 'tanque_o2' && f !== 'belt') { this.game.equipTanks(O2_BELT); this.render(); }
       else if (f === 'belt') { this.game.unequipTanks(1); this.render(); }
+      else if (isGear(f)) { if (id) this.unwear(f.slice(2)); this.render(); }
+      else if (id && GEAR_OF[id]) { this.wear(GEAR_OF[id], id); this.render(); }
       return;
     }
     if (e.button !== 0) return;
@@ -227,14 +260,21 @@ export class InventoryUI extends Menu {
   }
 
   private slotEl(f: From) {
-    return this.el.querySelector<HTMLElement>(f === 'belt' ? '.eqslot' : `.sslot[data-i="${f}"]`);
+    return this.el.querySelector<HTMLElement>(f === 'belt' ? '.eqslot' : isGear(f) ? `.gslot[data-g="${f.slice(2)}"]` : `.sslot[data-i="${f}"]`);
   }
 
   /** Solta o que veio de `from` em `to`: troca de espaço, equipa ou tira do cinto. */
   private drop(from: From, to: From) {
     const g = this.game;
     if (from === to) { this.render(); return; }
-    if (to === 'belt') {
+    if (isGear(to)) {
+      const id = this.idAt(from);
+      if (from === 'belt' || isGear(from) || !id) { /* nada */ }
+      else if (GEAR_OF[id] === to.slice(2)) this.wear(to.slice(2), id);
+      else g.hud.toast(GEAR_OF[id] ? `Isso vai no espaço ${GEAR_SLOTS.find(([k]) => k === GEAR_OF[id])?.[1]}` : 'Isso não é uma armadura', 'info');
+    } else if (isGear(from)) {
+      if (to !== 'belt') this.unwear(from.slice(2), to);
+    } else if (to === 'belt') {
       if (this.idAt(from) === 'tanque_o2') g.equipTanks(O2_BELT);
       else g.hud.toast('No cinto só vão tanques de O₂', 'info');
     } else if (from === 'belt') {
@@ -243,6 +283,21 @@ export class InventoryUI extends Menu {
       g.inventory.move(from, to);
     }
     this.render();
+  }
+
+  private wear(slot: string, id: string) {
+    this.game.inventory.wear(slot, id);
+    this.game.hud.toast(`${itemName(id)} vestida`, 'good');
+  }
+
+  /** Tira a armadura do espaço e põe na mochila (no espaço `to`, se der). */
+  private unwear(slot: string, to?: number) {
+    const inv = this.game.inventory;
+    const id = inv.gear[slot];
+    if (!id) return;
+    inv.wear(slot, null);
+    const at = inv.layout().indexOf(id);
+    if (to !== undefined && at >= 0 && at !== to) inv.move(at, to);
   }
 
   private onKey(e: KeyboardEvent) {
@@ -298,6 +353,7 @@ export class InventoryUI extends Menu {
     if (!this.spin) v.yaw += 0.004;
     v.avatar.group.rotation.y = v.yaw;
     v.avatar.setBelt(this.game.survival.o2Tanks);
+    v.avatar.setGear(Object.values(this.game.inventory.gear).filter((x): x is string => !!x));
     const cur = this.game.tools.slots[this.game.tools.selected];
     v.avatar.setHeld(cur?.id ?? '');
     v.avatar.animate(0.016, 0, true, 0);

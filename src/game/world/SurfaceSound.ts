@@ -11,6 +11,7 @@ export class SurfaceSound {
   private master: GainNode | null = null;
   private verb: DelayNode | null = null;
   private humGain: GainNode | null = null;
+  private quakeGain: GainNode | null = null;
   private noise: AudioBuffer | null = null;
   private planet = '';
   private callTimer = 0;
@@ -95,6 +96,30 @@ export class SurfaceSound {
     hum.connect(master);
     hum.connect(verb);
     this.humGain = hum;
+
+    // tremor do chão (minhocas embaixo da terra): ronco grave que pulsa
+    const quake = ctx.createGain();
+    quake.gain.value = 0;
+    const qs = ctx.createBufferSource();
+    qs.buffer = buf;
+    qs.loop = true;
+    const ql = ctx.createBiquadFilter();
+    ql.type = 'lowpass'; ql.frequency.value = 75; ql.Q.value = 1.4;
+    const qn = ctx.createGain();
+    qn.gain.value = 1.4;
+    qs.connect(ql).connect(qn).connect(quake);
+    qs.start();
+    const qo = ctx.createOscillator();
+    qo.type = 'sine'; qo.frequency.value = 31;
+    const qog = ctx.createGain();
+    qog.gain.value = 0.35;
+    const qlfo = ctx.createOscillator(), qlg = ctx.createGain();
+    qlfo.frequency.value = 2.3; qlg.gain.value = 0.25;
+    qlfo.connect(qlg).connect(qog.gain);
+    qo.connect(qog).connect(quake);
+    qo.start(); qlfo.start();
+    quake.connect(master);
+    this.quakeGain = quake;
     this.callTimer = 6 + Math.random() * 8;
     if (ctx.state === 'suspended') {
       const go = () => { void ctx.resume(); window.removeEventListener('pointerdown', go, true); window.removeEventListener('keydown', go, true); };
@@ -109,7 +134,7 @@ export class SurfaceSound {
     if (!ctx) return;
     this.ctx = null;
     const m = this.master;
-    this.master = this.verb = this.humGain = null;
+    this.master = this.verb = this.humGain = this.quakeGain = null;
     if (m) {
       m.gain.cancelScheduledValues(ctx.currentTime);
       m.gain.setValueAtTime(m.gain.value, ctx.currentTime);
@@ -260,6 +285,93 @@ export class SurfaceSound {
       o.connect(e).connect(out);
       o.start(t); o.stop(t + 1.8);
     }
+  }
+
+  /** Tremor das minhocas por baixo da terra: 0 nada, ~1,5 em cima. */
+  quake(k: number) {
+    const ctx = this.ctx;
+    if (!ctx || !this.quakeGain) return;
+    this.quakeGain.gain.setTargetAtTime(Math.min(1.5, k) * 0.45, ctx.currentTime, 0.25);
+  }
+
+  /** Rugido da minhoca da morte (a rei é mais grave); `dying` = o último, descendo. */
+  roar(vol: number, king: boolean, dying = false) {
+    const ctx = this.ctx;
+    if (!ctx || vol <= 0.01) return;
+    const t = ctx.currentTime;
+    const out = this.out((Math.random() - 0.5) * 0.5, vol);
+    if (!out) return;
+    const len = dying ? 3.6 : 2.6;
+    // garganta: serras graves com tremor molhado
+    const lp = ctx.createBiquadFilter();
+    lp.type = 'lowpass'; lp.Q.value = 6;
+    lp.frequency.setValueAtTime(260, t);
+    lp.frequency.exponentialRampToValueAtTime(1300, t + 0.45);
+    lp.frequency.exponentialRampToValueAtTime(dying ? 180 : 420, t + len);
+    const trem = ctx.createGain();
+    const tl = ctx.createOscillator(), tg = ctx.createGain();
+    tl.frequency.value = king ? 17 : 23; tg.gain.value = 0.45;
+    trem.gain.value = 0.6;
+    tl.connect(tg).connect(trem.gain);
+    const e = ctx.createGain();
+    e.gain.setValueAtTime(0.0001, t);
+    e.gain.exponentialRampToValueAtTime(0.55, t + 0.25);
+    e.gain.setValueAtTime(0.55, t + len * 0.55);
+    e.gain.exponentialRampToValueAtTime(0.0001, t + len);
+    const base = king ? 38 : 52;
+    for (const k of [1, 1.06, 1.51, 2.02]) {
+      const o = ctx.createOscillator();
+      o.type = 'sawtooth';
+      o.frequency.setValueAtTime(base * k, t);
+      o.frequency.linearRampToValueAtTime(base * k * (dying ? 0.55 : 0.82), t + len);
+      o.connect(lp);
+      o.start(t); o.stop(t + len + 0.1);
+    }
+    tl.start(t); tl.stop(t + len + 0.1);
+    lp.connect(trem).connect(e).connect(out);
+    // chiado agudo por cima (ar passando pelos dentes)
+    const n = ctx.createBufferSource();
+    n.buffer = this.noise;
+    const bp = ctx.createBiquadFilter();
+    bp.type = 'bandpass'; bp.Q.value = 3;
+    bp.frequency.setValueAtTime(king ? 1400 : 2100, t);
+    bp.frequency.exponentialRampToValueAtTime(king ? 700 : 1100, t + len);
+    const ne = ctx.createGain();
+    ne.gain.setValueAtTime(0.0001, t);
+    ne.gain.exponentialRampToValueAtTime(0.22, t + 0.15);
+    ne.gain.exponentialRampToValueAtTime(0.0001, t + len * 0.9);
+    n.connect(bp).connect(ne).connect(out);
+    n.start(t, Math.random(), len);
+  }
+
+  /** O chão estourando (a minhoca saindo ou entrando): pancada e terra caindo. */
+  erupt(vol: number, king: boolean) {
+    const ctx = this.ctx;
+    if (!ctx || vol <= 0.01) return;
+    const t = ctx.currentTime;
+    const out = this.out((Math.random() - 0.5) * 0.4, vol);
+    if (!out) return;
+    const o = ctx.createOscillator();
+    o.type = 'sine';
+    o.frequency.setValueAtTime(king ? 48 : 62, t);
+    o.frequency.exponentialRampToValueAtTime(22, t + 1.4);
+    const e = ctx.createGain();
+    e.gain.setValueAtTime(0.0001, t);
+    e.gain.exponentialRampToValueAtTime(0.9, t + 0.03);
+    e.gain.exponentialRampToValueAtTime(0.0001, t + 1.8);
+    o.connect(e).connect(out);
+    o.start(t); o.stop(t + 1.9);
+    const s = ctx.createBufferSource();
+    s.buffer = this.noise;
+    const lp = ctx.createBiquadFilter();
+    lp.type = 'lowpass';
+    lp.frequency.setValueAtTime(900, t);
+    lp.frequency.exponentialRampToValueAtTime(140, t + 2.5);
+    const ne = ctx.createGain();
+    ne.gain.setValueAtTime(0.7, t);
+    ne.gain.exponentialRampToValueAtTime(0.0001, t + 2.8);
+    s.connect(lp).connect(ne).connect(out);
+    s.start(t, 0, 2.9);
   }
 
   /** Zumbido dos monólitos: 0 longe, 1 colado. */

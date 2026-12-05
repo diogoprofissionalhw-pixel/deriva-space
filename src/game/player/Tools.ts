@@ -58,6 +58,8 @@ export class Tools {
   onRelease: ((t: Target) => void) | null = null;
   /** O gancho bateu em algo sólido (chão, rocha, módulo) e está voltando. */
   onHookHit: ((pos: THREE.Vector3) => void) | null = null;
+  /** O gancho saiu da mão (barulho). */
+  onHookThrow: (() => void) | null = null;
   readonly viewModel = new ViewModel();
   hook: { state: HookState; pos: THREE.Vector3; vel: THREE.Vector3; target: Target | null; traveled: number } =
     { state: 'idle', pos: new THREE.Vector3(), vel: new THREE.Vector3(), target: null, traveled: 0 };
@@ -247,6 +249,7 @@ export class Tools {
   }
 
   private throwHook() {
+    this.onHookThrow?.();
     this.hook.state = 'flying';
     this.hook.pos.copy(this.hand);
     this.hook.vel.copy(this.player.forward).multiplyScalar(48);

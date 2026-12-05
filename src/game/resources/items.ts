@@ -31,6 +31,9 @@ export const ITEMS: Record<string, ItemDef> = Object.fromEntries([
   I('kit_medico', 'Kit médico', '#ff6b7a', 'especial', 'Recupera 40 de saúde. Clique com ele na mão.'),
   I('sinalizador', 'Sinalizador', '#ff8a3d', 'especial', 'Arremessa uma luz que queima por 60 s. Ótimo para cavernas. Clique com ele na mão.'),
   I('bolsa_termica', 'Bolsa térmica', '#ffb020', 'especial', 'Mantém o corpo aquecido por 2 minutos no frio. Clique com ela na mão.'),
+  // das Minhocas da Morte de Cinza
+  I('timpano', 'Tímpano de Minhoca', '#c49058', 'especial', 'A membrana com que a Minhoca da Morte ouve os passos. Só sai de uma minhoca abatida. Vira a Bota Abafadora na Bancada de Expedição.'),
+  I('bota_abafadora', 'Bota Abafadora', '#7a6a5a', 'especial', 'Equipamento (pés): sola com almofadas de tímpano. Passos 70% mais silenciosos e pulos bem mais abafados — as minhocas quase não ouvem. Vista no personagem [Tab].'),
   // processados
   I('placa', 'Placa de metal', '#b8c4d0', 'processado', 'Estrutura básica.'),
   I('fiacao', 'Fiação', '#ffb86b', 'processado', 'Cabos trançados e isolados.'),

@@ -402,6 +402,11 @@ export class Relics implements TargetSource {
     g.add(stem.mesh(std({ color: 0x2c1438, roughness: 0.7, emissive: 0x12051c, emissiveIntensity: 0.6 })));
   }
 
+  /** Alguma estrutura (monólitos, ossada, colunas, naves) a menos de `margin` m de (x, z)? */
+  near(x: number, z: number, margin: number) {
+    return this.pieces.some((p) => Math.hypot(x - p.x, z - p.z) < p.r + margin);
+  }
+
   /** O ponto cai dentro de uma nave caída (a decoração e os recursos do chão desviam)? */
   blocked(x: number, z: number, pad = 0) {
     for (const p of this.pieces) {

@@ -40,6 +40,7 @@ import { buildLandmarks } from '../world/regions';
 import type { Target } from '../world/targets';
 import { Surface, type SurfaceGround } from '../world/Surface';
 import { Creatures } from '../world/Creatures';
+import { Worms } from '../world/Worms';
 import { Weather } from '../world/Weather';
 import { Flares } from '../world/Flares';
 import type { PlanetDef } from '../world/planets';
@@ -101,6 +102,8 @@ export class Game {
   readonly surface: Surface;
   /** Bichos das cavernas do planeta onde a plataforma pousou. */
   readonly creatures: Creatures;
+  /** Minhocas da Morte de Cinza (caçam pelo barulho). */
+  readonly worms: Worms;
   /** Tempestades na superfície. */
   readonly weather: Weather;
   /** Sinalizadores arremessados (Bancada de Expedição). */
@@ -207,7 +210,11 @@ export class Game {
     this.meteors = new Meteors(this.scene, this.platform, this.effects);
     this.tools = new Tools(this.input, this.player, this.inventory, this.camera, this.scene);
     // gancho que bate em algo sólido: poeira no chão do planeta, faíscas no metal
-    this.tools.onHookHit = (p) => this.effects.burst(p, this.surface?.ready ? 0xb9c2cc : 0xffc070, 10, 3, 0.45, 0.16);
+    this.tools.onHookHit = (p) => {
+      this.effects.burst(p, this.surface?.ready ? 0xb9c2cc : 0xffc070, 10, 3, 0.45, 0.16);
+      this.worms?.noiseAt(p.x, p.z, 0.45, 0.4);
+    };
+    this.tools.onHookThrow = () => this.worms?.bump(0.35);
     this.tools.addSource(this.debris);
     this.tools.addSource(this.meteors);
     this.tools.handlers.laser = (t, holding, dt) => this.useLaser(t, holding, dt);
@@ -236,8 +243,12 @@ export class Game {
     this.tools.addSource(this.surface);
     this.tools.addSource(this.surface.relics);
     this.creatures = new Creatures(this);
+    this.worms = new Worms(this);
     this.weather = new Weather(this);
     this.tools.addSource(this.creatures);
+    this.tools.addSource(this.worms);
+    // sinalizador batendo no chão e queimando: isca para as minhocas
+    this.flares.onImpact = (p) => this.worms.noiseAt(p.x, p.z, 1.4, 0.8);
     this.tools.handlers.adaga = (t) => this.swingSword(t);
     this.tools.onUseItem = (id) => this.useItem(id);
     this.starMap = new StarMap(this);
@@ -490,6 +501,14 @@ export class Game {
 
   /** Golpe de adaga: curto e rápido; acerta o bicho na mira, se estiver ao alcance. */
   private swingSword(target: Target | null) {
+    if (this.surface.active) this.worms.bump(0.55);
+    if (this.worms.has(target)) {
+      if (target.object.position.distanceTo(this.player.position) - target.radius > 3.2) return;
+      if (this.net?.isGuest) { this.net.act({ k: 'whit', id: target.id!, dmg: 26 }); this.effects.burst(target.object.position, 0xd9a04a, 14, 4, 0.5, 0.32); }
+      else this.worms.damage(target, 26, this.player.position);
+      this.effects.shake = Math.max(this.effects.shake, 0.3);
+      return;
+    }
     const t = this.creatures.has(target) ? target : null;
     if (!t || t.object.position.distanceTo(this.player.position) - t.radius > 3.2) return;
     const dmg = 26;
@@ -503,7 +522,14 @@ export class Game {
 
   private useLaser(target: Target | null, holding: boolean, dt: number) {
     if (!holding) return;
+    if (this.surface.active) this.worms.bump(0.45);
     if (this.net?.isGuest) {
+      if (this.worms.has(target)) {
+        this.tools.drawBeam(target.object.position, 0xff5078, 0.1);
+        this.mineAcc += dt;
+        if (this.mineAcc > 0.1) { this.net.act({ k: 'whit', id: target.id!, dmg: 30 * this.mineAcc }); this.mineAcc = 0; }
+        return;
+      }
       this.tools.drawBeam(target ? target.object.position : this.player.position.clone().addScaledVector(this.player.forward, 30), 0xff5078, 0.1);
       this.mineAcc += dt;
       if (target?.mineable && target.id !== undefined && this.mineAcc > 0.1) { this.net.act({ k: 'mine', id: target.id, dt: this.mineAcc }); this.mineAcc = 0; }
@@ -515,6 +541,7 @@ export class Game {
     const end = target ? target.object.position : this.player.position.clone().addScaledVector(this.player.forward, 30);
     this.tools.drawBeam(end, 0xff5078, powered ? 0.1 : 0.6);
     if (this.creatures.has(target)) { this.creatures.damage(target, (powered ? 30 : 12) * dt, this.player.position); return; }
+    if (this.worms.has(target)) { this.worms.damage(target, (powered ? 30 : 12) * dt, this.player.position); return; }
     if (!target?.mineable) return;
     this.meteors.mine(target as Meteor, dt, powered ? 1 : 0.25, this.player.position, (d) => this.hurtPlayer(d), (id, n) => this.inventory.add(id, n));
   }
@@ -545,6 +572,12 @@ export class Game {
     this.tools.viewModel.setSuit(look.suit);
     this.eco.playerName = look.name.split(' ')[0] || 'Kael';
   }
+
+  /** O que estou vestindo num espaço de equipamento (`botas`, `capacete`...). */
+  gear(slot: string): string | null { return this.ownInv.gear[slot] ?? null; }
+
+  /** Meu inventário (mesmo durante a ação de outro jogador). */
+  get ownInventory(): Inventory { return this.ownInv; }
 
   /** Inventário de quem está agindo agora: o meu ou, numa ação de outro jogador, o dele. */
   get inventory(): Inventory { return this.invOverride ?? this.ownInv; }
@@ -607,7 +640,7 @@ export class Game {
     let k = this.events.phase === 'shower' ? 0.75 : this.events.phase === 'warning' ? 0.3 : 0;
     if (!s.pressurized) k = Math.max(k, s.suitO2 < 15 ? 1 : 0.35);
     if (s.health < 35) k = Math.max(k, 0.9);
-    if (this.surface.active) k = Math.max(k, this.creatures.threat, this.weather.k * this.weather.exposure * 0.6);
+    if (this.surface.active) k = Math.max(k, this.creatures.threat, this.worms.threat, this.weather.k * this.weather.exposure * 0.6);
     return k;
   }
 
@@ -710,6 +743,7 @@ export class Game {
     this.camera.aspect = w / h;
     this.camera.updateProjectionMatrix();
     this.tools.setResolution(w, h);
+    this.worms?.dust.setScreen(h * r);
   }
 
   step(dt: number) {
@@ -729,7 +763,7 @@ export class Game {
     this.film.update(this.time, this.survival.oxygen);
     if (this.descent.inAtmosphere) {
       this.surface.update(dt, this.tools.hand, (loot, node) => this.asPlayer(this.net?.ownerInv(node) ?? null, () => { for (const [id, n] of Object.entries(loot)) this.inventory.add(id, n); }));
-      if (this.surface.active) this.creatures.update(dt);
+      if (this.surface.active) { this.creatures.update(dt); this.worms.update(dt); }
     } else {
       this.nets.update();
       this.debris.update(dt, this.tools.hand, (p) => {
@@ -771,7 +805,7 @@ export class Game {
     this.build.update();
     this.survival.update(dt);
     this.film.update(this.time, this.survival.oxygen);
-    if (this.surface.active) { this.surface.update(dt, this.tools.hand, () => {}); this.creatures.guestUpdate(dt); }
+    if (this.surface.active) { this.surface.update(dt, this.tools.hand, () => {}); this.creatures.guestUpdate(dt); this.worms.guestUpdate(dt); }
     this.weather.guestUpdate(dt);
     this.flares.update(dt, this.time);
     this.effects.update(dt);

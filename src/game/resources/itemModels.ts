@@ -1,6 +1,7 @@
 import * as THREE from 'three';
 import { toolDisplayModel, type ToolKind } from './toolModels';
 import { RoundedBoxGeometry } from 'three/examples/jsm/geometries/RoundedBoxGeometry.js';
+import { muffleBootsItem, wormDrumItem } from './gearModels';
 
 /**
  * Modelos 3D simples de cada item. O mesmo modelo é usado no ícone do
@@ -315,6 +316,8 @@ export function buildItemModel(id: string): THREE.Group {
       g.add(M(new THREE.BoxGeometry(0.5, 0.06, 0.06), orange, 0, 0.2, 0.1));
       break;
     }
+    case 'bota_abafadora': g.add(muffleBootsItem()); break;
+    case 'timpano': g.add(wormDrumItem()); break;
     default:
       g.add(M(rockGeo(41), std('generic', 0x9aa7b4, 0.3, 0.6, { flatShading: true })));
   }

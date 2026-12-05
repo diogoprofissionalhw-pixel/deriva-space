@@ -20,6 +20,8 @@ const EYE = 1.6;       // altura dos olhos acima dos pés
 const R = 0.38;        // raio das esferas do corpo
 const WALK = 4.2;
 const RUN = 6.8;
+/** Andando agachado [C]: devagar e quase sem barulho (as minhocas de Cinza). */
+const SNEAK = 1.9;
 const JUMP = 7.6;     // ~3,8 m de altura
 
 /**
@@ -37,6 +39,9 @@ export class Player {
   /** Andando / correndo neste quadro (para o braço em 1ª pessoa). */
   moving = false;
   running = false;
+  /** Agachado [C] (liga e desliga; correr desliga). */
+  sneak = false;
+  private crouch = 0;
   /** Desliga WASD/pulo (ex.: pilotando no leme). */
   inputEnabled = true;
   /** Gravidade atual: fraca na plataforma (pulos altos), varia em cada planeta. */
@@ -77,7 +82,10 @@ export class Player {
       if (inp.isDown('KeyD')) wish.add(right);
       if (inp.isDown('KeyA')) wish.sub(right);
     }
-    const speed = inp.isDown('ShiftLeft') || stick > 0.94 ? RUN : WALK;
+    if (this.inputEnabled && inp.wasPressed('KeyC')) this.sneak = !this.sneak;
+    const run = inp.isDown('ShiftLeft') || stick > 0.94;
+    if (run && wish.lengthSq() > 0) this.sneak = false;
+    const speed = run ? RUN : this.sneak ? SNEAK : WALK;
     if (wish.lengthSq() > 0) wish.normalize().multiplyScalar(stick > 0 ? speed * Math.max(0.35, stick) : speed);
     const control = this.grounded ? 12 : 3.5; // algum controle no ar
     const k = 1 - Math.exp(-control * dt);
@@ -111,9 +119,10 @@ export class Player {
     const moving = this.grounded && wish.lengthSq() > 0;
     this.moving = moving;
     this.running = moving && speed > WALK;
-    this.bob += moving ? dt * (speed > WALK ? 13 : 9) : 0;
-    const bobY = moving ? Math.sin(this.bob) * 0.04 : 0;
+    this.bob += moving ? dt * (speed > WALK ? 13 : speed < WALK ? 5 : 9) : 0;
+    const bobY = moving ? Math.sin(this.bob) * (this.sneak ? 0.02 : 0.04) : 0;
+    this.crouch += ((this.sneak ? 1 : 0) - this.crouch) * Math.min(1, dt * 8);
     this.camera.quaternion.setFromEuler(new THREE.Euler(this.pitch, this.yaw, 0, 'YXZ'));
-    this.camera.position.copy(this.position).add(new THREE.Vector3(0, bobY, 0));
+    this.camera.position.copy(this.position).add(new THREE.Vector3(0, bobY - this.crouch * 0.45, 0));
   }
 }

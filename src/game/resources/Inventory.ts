@@ -25,6 +25,12 @@ export class Inventory {
   pinned = new Set<string>();
   /** Ordem para quem chega sem lugar (ferramentas primeiro). */
   rank: (id: string) => number = () => 0;
+  /**
+   * Equipamento vestido (por cima do traje): espaço → item. O item continua
+   * contando em `items` (quem hospeda manda nas quantidades), mas sai da barra e
+   * da mochila. Se acabar (morte), o espaço esvazia sozinho.
+   */
+  gear: Record<string, string | null> = {};
   /** Último espaço de cada item que acabou: volta para lá quando reaparece. */
   private home: Record<string, number> = {};
 
@@ -34,6 +40,12 @@ export class Inventory {
   layout(): (string | null)[] {
     const s = this.slots;
     const seen = new Set<string>();
+    for (const k in this.gear) {
+      const id = this.gear[k];
+      if (!id) continue;
+      if (this.count(id) >= 1) seen.add(id);
+      else this.gear[k] = null;
+    }
     for (let i = 0; i < s.length; i++) {
       const id = s[i];
       if (!id) continue;
@@ -53,6 +65,16 @@ export class Inventory {
       delete this.home[id];
     }
     return s;
+  }
+
+  /** Veste `id` no espaço `slot` (o que estava lá volta para a mochila). null = tira. */
+  wear(slot: string, id: string | null) {
+    if (id && this.count(id) < 1) return;
+    for (const k in this.gear) if (id && this.gear[k] === id) this.gear[k] = null;
+    const i = id ? this.slots.indexOf(id) : -1;
+    if (i >= 0) this.slots[i] = null;
+    this.gear[slot] = id;
+    this.layout();
   }
 
   /** Troca o conteúdo de dois espaços (arrastar e soltar). */

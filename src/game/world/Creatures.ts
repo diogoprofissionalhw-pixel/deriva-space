@@ -11,8 +11,8 @@ import { itemName } from '../resources/items';
  * Bichos das cavernas. Quem hospeda simula (sentir, perseguir, atacar, desistir);
  * o convidado só espelha o estado recebido e anima os modelos.
  *
- *  - Minhocão (Cinza): mora embaixo da terra na sala mais funda; sente quem anda
- *    na caverna, cava até perto e sai do chão para morder.
+ *  - Minhocão: o antigo bicho de Cinza (cava e morde na caverna). Não nasce
+ *    mais — Cinza agora tem as minhocas da morte (`Worms.ts`), na superfície.
  *  - Mímico (todos): parece um minério; o gancho, o scanner, um golpe ou chegar
  *    perto demais fazem ele mostrar as patas e atacar.
  *  - Aranha-de-gelo (Hydra): pendurada no teto, cai em cima de quem passa embaixo.
@@ -167,8 +167,6 @@ export class Creatures implements TargetSource {
         }
         return new THREE.Vector3(room.x, s.heightAt(room.x, room.z), room.z);
       };
-      const deepest = rooms.reduce((best, r, i) => (r.depth > rooms[best].depth ? i : best), 0);
-      if (p.id === 'cinza') this.add(id++, 'minhocao', cave, spot(deepest, 0.3), R);
       if (p.id === 'vesper') { this.add(id++, 'escorpiao', cave, spot(1, 0.5), R); this.add(id++, 'escorpiao', cave, spot(rooms.length - 1, 0.5), R); }
       const ores = p.cavernas.filter(([it]) => it !== 'gelo' && it !== 'cristal');
       const mimics = R() < 0.5 ? 2 : 1;

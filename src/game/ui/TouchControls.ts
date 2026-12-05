@@ -15,6 +15,7 @@ const SVG = {
   bag: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><rect x="3" y="3" width="7" height="7" rx="1.5"/><rect x="14" y="3" width="7" height="7" rx="1.5"/><rect x="3" y="14" width="7" height="7" rx="1.5"/><rect x="14" y="14" width="7" height="7" rx="1.5"/></svg>',
   full: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"><path d="M4 9V4h5M20 9V4h-5M4 15v5h5M20 15v5h-5"/></svg>',
   close: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.6" stroke-linecap="round"><path d="M6 6l12 12M18 6L6 18"/></svg>',
+  sneak: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"><path d="M12 3v10"/><path d="M7.5 9l4.5 4.5L16.5 9"/><path d="M4 19h16"/></svg>',
   pieces: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linejoin="round"><path d="M12 3l8 4.5v9L12 21l-8-4.5v-9z"/><path d="M12 12l8-4.5M12 12v9M12 12L4 7.5"/></svg>',
 };
 
@@ -45,7 +46,7 @@ export class TouchControls {
   private actId: number | null = null;
   private actP = { x: 0, y: 0 };
   private keys = new Set<string>();
-  private b: Record<'act' | 'jump' | 'use' | 'bag' | 'build' | 'pieces' | 'eat' | 'full' | 'close', HTMLButtonElement>;
+  private b: Record<'act' | 'jump' | 'use' | 'bag' | 'build' | 'pieces' | 'eat' | 'sneak' | 'full' | 'close', HTMLButtonElement>;
   private hint: HTMLElement | null = null;
   private compass: HTMLElement | null = null;
   private last = '';
@@ -73,6 +74,7 @@ export class TouchControls {
       bag: btn('tc-side tc-bag', `${SVG.bag}<span>Mochila</span>`),
       build: btn('tc-side tc-build', '<img alt=""><span></span>'),
       eat: btn('tc-side tc-eat', `<img alt="" src="${itemIcon('racao')}"><span>Comer</span>`),
+      sneak: btn('tc-side tc-sneak', `${SVG.sneak}<span>Agachar</span>`),
       full: btn('tc-full', SVG.full),
       close: btn('tc-close', `${SVG.close}<span>Fechar</span>`),
     };
@@ -169,6 +171,7 @@ export class TouchControls {
     tap(this.b.build, 'KeyB');
     tap(this.b.pieces, 'KeyQ');
     tap(this.b.eat, 'KeyF');
+    tap(this.b.sneak, 'KeyC');
     this.b.full.addEventListener('click', () => enterFullscreen());
     this.b.close.addEventListener('click', () => Menu.current?.close());
 
@@ -263,7 +266,8 @@ export class TouchControls {
     const src = `${this.hint?.style.display !== 'none' ? this.hint?.innerHTML ?? '' : ''}|${this.compass?.style.display !== 'none' ? this.compass?.innerHTML ?? '' : ''}`;
     const m = /<kbd>E<\/kbd>\s*([^<·|]*)/.exec(src);
     const useLabel = m ? m[1].trim().replace(/^o leme$/, 'leme') : '';
-    const key = [live, needClose, build, g.nav.piloting, useLabel, isFullscreen(), g.tools.current].join('|');
+    const ground = g.surface.active && !g.nav.piloting;
+    const key = [live, needClose, build, g.nav.piloting, useLabel, isFullscreen(), g.tools.current, ground, g.player.sneak].join('|');
     if (key === this.last) return;
     this.last = key;
     this.root.classList.toggle('off', !live);
@@ -272,6 +276,9 @@ export class TouchControls {
     (this.b.use.querySelector('span') as HTMLElement).textContent = useLabel.length > 16 ? `${useLabel.slice(0, 15)}…` : useLabel || 'Usar';
     this.b.pieces.style.display = build ? '' : 'none';
     this.b.jump.style.display = g.nav.piloting ? 'none' : '';
+    // agachar: passos quase sem barulho (as minhocas de Cinza caçam pelo som)
+    this.b.sneak.style.display = ground ? '' : 'none';
+    this.b.sneak.classList.toggle('on', g.player.sneak);
     this.b.full.style.display = canFullscreen() && !isFullscreen() ? '' : 'none';
     const toHook = g.build.active;
     (this.b.build.querySelector('img') as HTMLImageElement).src = itemIcon(toHook ? 'gancho' : 'martelo');

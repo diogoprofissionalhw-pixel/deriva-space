@@ -24,14 +24,16 @@ const CONTROLS = `
   <div><kbd>E</kbd> usar / assumir o leme</div><div><kbd>Tab</kbd> inventário · <kbd>F</kbd> comer</div>
   <div><kbd>R</kbd> no leme: navegação automática</div><div><kbd>M</kbd> no leme: mapa estelar</div>
   <div><kbd>Esc</kbd> menu e configurações</div><div><kbd>Shift</kbd> correr</div>
-  <div><kbd>T</kbd> ar de um tanque do cinto</div><div><kbd>Tab</kbd> arraste itens e equipe tanques</div>`;
+  <div><kbd>T</kbd> ar de um tanque do cinto</div><div><kbd>Tab</kbd> arraste itens, tanques e armaduras</div>
+  <div><kbd>C</kbd> agachar (passos sem barulho)</div>`;
 
 /** No celular: joystick e botões na tela. */
 const TOUCH_CONTROLS = `
   <div><b>Joystick</b> (lado esquerdo): andar · até o fim corre</div><div><b>Arraste</b> no lado direito: olhar</div>
   <div><b>Ação</b>: gancho, ferramenta ou construir</div><div><b>Pular</b> e <b>E</b> (usar o que está na mira)</div>
   <div>Toque na <b>barra de itens</b> para trocar</div><div><b>Mochila</b>: inventário · <b>Construir</b>: martelo</div>
-  <div>As teclas das dicas (<kbd>Q</kbd> <kbd>R</kbd> <kbd>M</kbd>…) são tocáveis</div><div><b>☰ Menu</b>: pausa e configurações</div>`;
+  <div>As teclas das dicas (<kbd>Q</kbd> <kbd>R</kbd> <kbd>M</kbd>…) são tocáveis</div><div><b>☰ Menu</b>: pausa e configurações</div>
+  <div><b>Agachar</b> (num planeta): passos sem barulho</div>`;
 
 function playTime(sec: number) {
   const m = Math.floor(sec / 60);

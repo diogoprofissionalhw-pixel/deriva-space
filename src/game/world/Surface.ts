@@ -11,6 +11,7 @@ import { shadeObject } from './caveLight';
 import { HeightFog } from './heightFog';
 import { SurfaceMood } from './SurfaceMood';
 import { Relics } from './Relics';
+import { WormHoles, HOLE_REACH } from './wormHoles';
 import { detailOrigin, withDetail } from './groundDetail';
 import { config } from '../core/Settings';
 import { mergeGeometries, mergeVertices } from 'three/examples/jsm/utils/BufferGeometryUtils.js';
@@ -83,6 +84,8 @@ interface ScatterOpts {
 /** Lado do terreno detalhado (m) e até onde dá para andar a partir do ponto de pouso. */
 const SIZE = 900;
 const LIMIT = 420;
+/** Até onde dá para andar a partir do ponto de pouso (m). */
+export const WALK_LIMIT = LIMIT;
 /** Terreno distante (baixa resolução) até o horizonte, visto durante a descida. */
 const FAR = 7200;
 
@@ -148,11 +151,35 @@ export class Surface implements TargetSource {
   private shadowT = 0;
   /** Tempestade (ver `Weather`): mistura a cor e a densidade da neblina. */
   weatherFog: { color: THREE.Color; density: number; k: number } | null = null;
+  /** Buracos das minhocas da morte (ver `wormHoles.ts`). */
+  readonly holes: WormHoles;
+  /** Malha principal do terreno (os buracos apagam quadrados dela; as trilhas escurecem a cor). */
+  private nearInfo: { geo: THREE.BufferGeometry; segs: number; step: number; x0: number; z0: number; quad: Int32Array; base: Float32Array } | null = null;
+  private groundMat: THREE.Material | null = null;
+  /** Decoração espalhada (some dentro dos buracos). */
+  private decor: THREE.InstancedMesh[] = [];
 
   constructor(private game: Game) {
     this.mood = new SurfaceMood(game);
     this.relics = new Relics(game, this);
+    const self = this;
+    this.holes = new WormHoles({
+      get group() { return self.group; },
+      get material() { return self.groundMat!; },
+      get rockColor() { return self.rockColor; },
+      get near() { return self.nearInfo; },
+      rawHeight: (x, z) => this.flatHeight(x, z),
+      groundColor: (x, z, y, slope, out) => this.groundColor(x, z, y, slope, out),
+      changed: (x, z, r, before) => this.groundChanged(x, z, r, before),
+    });
   }
+
+  /** Centro da área de andar (o ponto de pouso). */
+  get walkCenter() { return this.center; }
+
+  /** Ponto do mundo → ponto do mapa do planeta (fixo entre pousos). */
+  toMap(x: number, z: number): [number, number] { return [x - this.origin.x + this.anchor.x, z - this.origin.z + this.anchor.z]; }
+  fromMap(u: number, v: number): [number, number] { return [u + this.origin.x - this.anchor.x, v + this.origin.z - this.anchor.z]; }
 
   get active() { return this.planet !== null; }
   /** Nível de referência do relevo (para o convidado montar o mesmo chão). */
@@ -210,6 +237,11 @@ export class Surface implements TargetSource {
     return h;
   }
 
+  /** Alguma caixa de caverna a menos de `r` m de (x, z)? (lá a malha do chão é da caverna) */
+  caveNear(x: number, z: number, r: number) {
+    return this.caveRects.some((c) => x + r > c.x0 && x - r < c.x1 && z + r > c.z0 && z - r < c.z1);
+  }
+
   /** Caverna em (x, z), se houver. */
   caveAt(x: number, z: number): CaveSample | null { return this.caves.caves.length ? this.caves.at(x, z) : null; }
 
@@ -250,8 +282,13 @@ export class Surface implements TargetSource {
     return pos.y < (r.C + r.T) / 2 ? s.cave : null;
   }
 
-  /** Altura do chão (mundo) em x,z. */
+  /** Altura do chão (mundo) em x,z (com os buracos das minhocas). */
   heightAt(x: number, z: number): number {
+    return this.flatHeight(x, z) + this.holes.offset(x, z);
+  }
+
+  /** Altura do chão sem os buracos. */
+  private flatHeight(x: number, z: number): number {
     const raw = this.baseHeight(x, z);
     const pad = this.pad;
     let h = raw;
@@ -274,6 +311,7 @@ export class Surface implements TargetSource {
       if (r > LIMIT) { pos.x = this.center.x + (dx / r) * LIMIT; pos.z = this.center.z + (dz / r) * LIMIT; vel.x *= -0.2; vel.z *= -0.2; }
       this.relics.collide(pos, radius, vel);
       up = this.collideSolids(pos, radius, vel);
+      up = Math.max(up, this.game.worms?.collide(pos, radius, vel) ?? -Infinity);
     }
     const s = this.caveAt(pos.x, pos.z);
     if (s && (s.m > 0.003 || s.hm > 0.001)) return Math.max(up, this.resolveCave(s, pos, radius, vel));
@@ -284,6 +322,71 @@ export class Surface implements TargetSource {
       up = 1;
     }
     return up;
+  }
+
+  /**
+   * O chão mudou em volta de (x, z) (buraco novo): a decoração dentro do poço some,
+   * a da borda acompanha o chão; colisões e recursos também.
+   */
+  private groundChanged(x: number, z: number, r: number, before: (x: number, z: number) => number) {
+    const m = new THREE.Matrix4(), p = new THREE.Vector3(), q = new THREE.Quaternion(), sc = new THREE.Vector3();
+    for (const inst of this.decor) {
+      let dirty = false;
+      for (let k = 0; k < inst.count; k++) {
+        inst.getMatrixAt(k, m);
+        m.decompose(p, q, sc);
+        if (Math.abs(p.x - x) > r || Math.abs(p.z - z) > r || Math.hypot(p.x - x, p.z - z) > r) continue;
+        if (this.holes.inside(p.x, p.z, 1.1)) sc.setScalar(0);
+        else p.y += this.heightAt(p.x, p.z) - before(p.x, p.z);
+        inst.setMatrixAt(k, m.compose(p, q, sc));
+        dirty = true;
+      }
+      if (dirty) inst.instanceMatrix.needsUpdate = true;
+    }
+    const ci = Math.floor((x - this.origin.x) / SOLID_CELL), cj = Math.floor((z - this.origin.z) / SOLID_CELL), n = Math.ceil(r / SOLID_CELL) + 1;
+    for (let di = -n; di <= n; di++) for (let dj = -n; dj <= n; dj++) {
+      const k = this.solidKey(ci + di, cj + dj);
+      const list = this.solids.get(k);
+      if (!list) continue;
+      const keep = list.filter((sd) => !this.holes.inside(sd.x, sd.z, 1.1));
+      for (const sd of keep) if (Math.hypot(sd.x - x, sd.z - z) < r) sd.y += this.heightAt(sd.x, sd.z) - before(sd.x, sd.z);
+      this.solids.set(k, keep);
+    }
+    for (const nd of this.nodes) {
+      const o = nd.object.position;
+      if (nd.cave || nd.hooked || Math.hypot(o.x - x, o.z - z) > r) continue;
+      const dy = this.heightAt(o.x, o.z) - before(o.x, o.z);
+      o.y += dy;
+      nd.baseY += dy;
+    }
+  }
+
+  /**
+   * Trilha de uma minhoca passando raso: a terra por cima fica revolvida e mais
+   * escura (`k` = força, 0..1). As marcas ficam até decolar.
+   */
+  scar(x: number, z: number, r: number, k: number) {
+    const n = this.nearInfo;
+    if (!n) return;
+    const col = n.geo.attributes.color as THREE.BufferAttribute;
+    const W = n.segs + 1;
+    const i0 = Math.max(0, Math.floor((x - r - n.x0) / n.step)), i1 = Math.min(n.segs, Math.ceil((x + r - n.x0) / n.step));
+    const j0 = Math.max(0, Math.floor((z - r - n.z0) / n.step)), j1 = Math.min(n.segs, Math.ceil((z + r - n.z0) / n.step));
+    let lo = Infinity, hi = -1;
+    for (let j = j0; j <= j1; j++) for (let i = i0; i <= i1; i++) {
+      const d = Math.hypot(n.x0 + i * n.step - x, n.z0 + j * n.step - z) / r;
+      if (d >= 1) continue;
+      const v = j * W + i;
+      const f = 1 - k * 0.12 * (1 - d * d);
+      for (let c = 0; c < 3; c++) {
+        const cur = col.getComponent(v, c);
+        col.setComponent(v, c, Math.max(n.base[v * 3 + c] * 0.58, cur * f));
+      }
+      lo = Math.min(lo, v); hi = Math.max(hi, v);
+    }
+    if (hi < 0) return;
+    col.addUpdateRange(lo * 3, (hi - lo + 1) * 3);
+    col.needsUpdate = true;
   }
 
   private shadowBasis = new THREE.Matrix4();
@@ -305,6 +408,7 @@ export class Surface implements TargetSource {
       markShadows(g.platform.group);
       markShadows(this.relics.root);
       markShadows(g.creatures.group);
+      markShadows(g.worms.group);
     }
     const cam = light.shadow.camera;
     const texel = (cam.right - cam.left) / light.shadow.mapSize.x;
@@ -438,6 +542,7 @@ export class Surface implements TargetSource {
     this.palette = planet.chao.map((h) => new THREE.Color(h));
     this.rockColor.setHex(ROCK[planet.id] ?? 0x45484e);
     this.caves.layout(planet, seed, origin.x, origin.z, this.anchor.x, this.anchor.z);
+    this.holes.clear();
     this.rebuild();
     g.scene.add(this.group);
     this.saved ??= { bg: g.scene.background as THREE.Color, fog: g.scene.fog };
@@ -504,6 +609,7 @@ export class Surface implements TargetSource {
     this.rebuild();
     this.spawnNodes(this.def!);
     this.game.creatures.populate();
+    this.game.worms.populate();
     return level;
   }
 
@@ -558,17 +664,21 @@ export class Surface implements TargetSource {
     g.player.gravity = 7.5;
     this.planet = null;
     this.pad = null;
+    this.holes.clear();
   }
 
   private clear() {
     this.solids.clear();
     this.game.creatures?.clear();
+    this.game.worms?.clear();
     this.relics?.clear();
     this.game.scene.remove(this.group);
     this.group.traverse((o) => { const m = o as THREE.Mesh; if (m.isMesh) m.geometry.dispose(); });
     this.group = new THREE.Group();
     if (this.def) this.game.scene.add(this.group);
     this.nodes = [];
+    this.decor = [];
+    this.nearInfo = null;
   }
 
   /** Monta de novo o terreno e a decoração em volta do centro atual. */
@@ -584,9 +694,12 @@ export class Surface implements TargetSource {
       z0: gz + Math.floor((c.z0 - gz) / step) * step, z1: gz + Math.ceil((c.z1 - gz) / step) * step, coarse: step,
     }));
     const ground = withDetail(new THREE.MeshStandardMaterial({ vertexColors: true, roughness: p.id === 'hydra' ? 0.55 : 0.9, metalness: 0 }), p.id);
+    this.groundMat = ground;
     const near = this.terrainMesh(SIZE, segs, 0, 0, ground);
     near.castShadow = true;
     this.group.add(near);
+    // buracos das minhocas que já existiam aqui
+    this.holes.rebuild();
     this.group.add(this.terrainMesh(FAR, 110, SIZE / 2 - 40, p.relevo * 0.5 + 2, ground));
     const host = {
       planet: p,
@@ -644,12 +757,14 @@ export class Surface implements TargetSource {
     }
     const rects = hole ? [] : this.caveRects;
     const idx: number[] = [];
+    const quad = new Int32Array(hole ? 0 : segs * segs).fill(-1);
     for (let i = 0; i < segs; i++) for (let j = 0; j < segs; j++) {
       const x0 = -half + i * step, z0 = -half + j * step, x1 = x0 + step, z1 = z0 + step;
       if (hole && Math.max(Math.abs(x0), Math.abs(x1)) < hole && Math.max(Math.abs(z0), Math.abs(z1)) < hole) continue;
       const mx = cx + (x0 + x1) / 2, mz = cz + (z0 + z1) / 2;
       if (rects.some((r) => mx > r.x0 && mx < r.x1 && mz > r.z0 && mz < r.z1)) continue;
       const a = j * W + i, b = (j + 1) * W + i, c = (j + 1) * W + i + 1, d = j * W + i + 1;
+      if (!hole) quad[i * segs + j] = idx.length;
       // a diagonal que acompanha o relevo (sem dentes de serra nas encostas)
       if (Math.abs(H[a] - H[c]) < Math.abs(H[b] - H[d])) idx.push(a, b, c, a, c, d);
       else idx.push(a, b, d, b, c, d);
@@ -674,8 +789,14 @@ export class Surface implements TargetSource {
       cols[k * 3] = col.r; cols[k * 3 + 1] = col.g; cols[k * 3 + 2] = col.b;
     }
     geo.setAttribute('color', new THREE.BufferAttribute(cols, 3));
+    if (!hole) {
+      // a malha principal fica em coordenadas do mundo (os retalhos dos buracos e as trilhas usam)
+      for (let k = 0; k < W * W; k++) { pos[k * 3] += cx; pos[k * 3 + 2] += cz; }
+      geo.computeBoundingSphere();
+      this.nearInfo = { geo, segs, step, x0: cx - half, z0: cz - half, quad, base: cols.slice() };
+    }
     const mesh = new THREE.Mesh(geo, mat);
-    mesh.position.set(cx, 0, cz);
+    if (hole) mesh.position.set(cx, 0, cz);
     mesh.receiveShadow = true;
     return mesh;
   }
@@ -704,6 +825,7 @@ export class Surface implements TargetSource {
       const cs = this.caveAt(x, z);
       if (cs && cs.m > 0.005) continue;
       if (this.relics.blocked(x, z)) continue;
+      if (this.holes.inside(x, z, 1.15)) continue;
       const sc = o.scale[0] + r(3) * (o.scale[1] - o.scale[0]);
       q.setFromEuler(new THREE.Euler((r(4) - 0.5) * tilt, r(5) * 6.28, (r(6) - 0.5) * tilt));
       const sy = o.stretch ? sc * (0.55 + r(7) * 0.9) : sc;
@@ -724,6 +846,7 @@ export class Surface implements TargetSource {
       inst.castShadow = o.shadow ?? true;
       inst.receiveShadow = true;
       this.group.add(inst);
+      this.decor.push(inst);
     }
   }
 
@@ -801,6 +924,7 @@ export class Surface implements TargetSource {
       const cs = this.caveAt(x, z);
       if (cs && (cs.m > 0.003 || cs.hm > 0.05)) continue;
       if (this.relics.blocked(x, z, 0.5)) continue;
+      if (this.holes.inside(x, z, 1.3)) continue;
       this.addNode(id++, item, x, z, false);
       n++;
     }

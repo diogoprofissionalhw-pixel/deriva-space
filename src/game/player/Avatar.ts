@@ -2,6 +2,7 @@ import * as THREE from 'three';
 import { RoundedBoxGeometry } from 'three/examples/jsm/geometries/RoundedBoxGeometry.js';
 import { buildItemModel } from '../resources/itemModels';
 import { TOOL_KINDS, toolInHand, type ToolKind } from '../resources/toolModels';
+import { muffleBoot } from '../resources/gearModels';
 
 export type Gender = 'm' | 'f';
 
@@ -75,6 +76,9 @@ export class Avatar {
   private tag: THREE.Sprite | null = null;
   /** Tanques de O₂ pendurados no cinto (até 10; aparecem conforme `setBelt`). */
   private belt: THREE.Object3D[] = [];
+  /** Equipamento por cima do traje (aparece conforme `setGear`). */
+  private boots: THREE.Object3D[] = [];
+  private suitBoots: THREE.Object3D[] = [];
 
   constructor(public look: Appearance, showName = false) {
     this.build(showName);
@@ -103,6 +107,12 @@ export class Avatar {
       const boot = new THREE.Mesh(new RoundedBoxGeometry(0.16, 0.12, 0.26, 2, 0.04), dark);
       boot.position.set(0, -0.86, 0.04);
       leg.add(boot);
+      this.suitBoots.push(boot);
+      const gearBoot = muffleBoot(side);
+      gearBoot.position.set(0, -0.86, 0.04);
+      gearBoot.visible = false;
+      leg.add(gearBoot);
+      this.boots.push(gearBoot);
       const knee = new THREE.Mesh(new THREE.SphereGeometry(0.06, 10, 8), accent);
       knee.position.set(0, -0.44, 0.07);
       leg.add(knee);
@@ -218,6 +228,13 @@ export class Avatar {
       this.tag.position.y = 2.15;
       g.add(this.tag);
     }
+  }
+
+  /** Veste o equipamento (ids dos itens vestidos). */
+  setGear(ids: string[]) {
+    const boots = ids.includes('bota_abafadora');
+    this.boots.forEach((b) => (b.visible = boots));
+    this.suitBoots.forEach((b) => (b.visible = !boots));
   }
 
   /** Mostra `n` tanques no cinto. */

@@ -5,6 +5,7 @@ import type { StationId } from '../crafting/recipes';
 import type { Job } from '../crafting/Crafting';
 import { planetById } from '../world/planets';
 import type { SurfaceGround } from '../world/Surface';
+import type { WormMarks } from '../world/Worms';
 import { cleanChest, usedSlots, type ChestSlot } from '../platform/Chest';
 
 /** Dados de cada jogo: `deriva.save.v2:<id>`. Antes havia um único jogo em `deriva.save.v2`. */
@@ -41,6 +42,10 @@ interface SaveData {
   inventory: Record<string, number>;
   /** Onde cada item fica (barra 0–9 e mochila). Saves antigos não têm. */
   slots?: (string | null)[];
+  /** Equipamento vestido (espaço → item). */
+  gear?: Record<string, string | null>;
+  /** Buracos e túneis das minhocas da morte, por planeta (coordenadas do mapa). */
+  worms?: Record<string, WormMarks>;
   /** Inventário de cada convidado do jogo em grupo, pelo nome (quem hospeda guarda). */
   players?: Record<string, Record<string, number>>;
   cells: { x: number; y: number; z: number; type: ModuleId; hp: number; store?: { kind: string; loot: Record<string, number> }[]; chest?: ChestSlot[] }[];
@@ -142,6 +147,8 @@ export const Save = {
       player: { pos: playerPos.toArray(), yaw: g.player.yaw, pitch: g.player.pitch },
       inventory: { ...g.inventory.items },
       slots: [...g.inventory.slots],
+      gear: { ...g.inventory.gear },
+      worms: g.worms.marks,
       ...(g.bags.size ? { players: Object.fromEntries([...g.bags].map(([k, inv]) => [k, { ...inv.items }])) } : {}),
       cells: [...g.platform.cells.values()].map((c) => ({ x: c.x, y: c.y, z: c.z, type: c.type, hp: c.hp, ...(c.store?.length ? { store: c.store } : {}), ...(usedSlots(c.chest) ? { chest: c.chest } : {}) })),
       survival: Object.fromEntries(SURVIVAL_KEYS.map((k) => [k, s[k]])),
@@ -210,6 +217,8 @@ export const Save = {
     // saves de antes dos fios: liga tudo automaticamente para nada parar de funcionar
     if (data.wires) g.platform.wires.apply(data.wires);
     else g.platform.wires.autoWire();
+    // buracos e túneis das minhocas (antes de montar o chão)
+    g.worms.marks = data.worms && typeof data.worms === 'object' ? data.worms : {};
     // pousado: o chão é montado depois das peças (a área plana cobre a plataforma inteira)
     if (landed) g.land(landed, true, undefined, ground);
     g.nav.cruise = data.cruise ?? 0;
@@ -220,6 +229,7 @@ export const Save = {
     g.inventory.items = { ...data.inventory };
     // a espada antiga (de graça no começo) virou a adaga, feita na Bancada de Expedição
     delete g.inventory.items.espada;
+    g.inventory.gear = data.gear && typeof data.gear === 'object' ? { ...data.gear } : {};
     g.inventory.setSlots(data.slots);
     g.bags.clear();
     for (const [k, items] of Object.entries(data.players ?? {})) if (items && typeof items === 'object') g.bagOf(k, items);

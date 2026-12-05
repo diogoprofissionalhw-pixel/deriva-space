@@ -40,12 +40,18 @@ export type Action =
   | { k: 'unwire'; x: number; y: number; z: number }
   | { k: 'chest'; x: number; y: number; z: number; o: ChestOp }
   /** Baú de nave caída (Hydra): os itens vão para o inventário de quem abriu. */
-  | { k: 'loot'; id: string };
+  | { k: 'loot'; id: string }
+  /** Golpe numa minhoca da morte (parte `id`). */
+  | { k: 'whit'; id: number; dmg: number }
+  /** Barulho num ponto (sinalizador do convidado): isca para as minhocas. */
+  | { k: 'noise'; x: number; z: number; l: number; t: number };
 
 interface Peer {
   id: string; look: Appearance; avatar: Avatar; holder: THREE.Group;
   local: THREE.Vector3; cur: THREE.Vector3; hand: THREE.Vector3;
   yaw: number; pitch: number; held: string; spd: number; gr: boolean; pilot: boolean; seen: number;
+  /** Barulho que ele faz (as minhocas de Cinza ouvem) e o que veste. */
+  nz: number; gear: string;
 }
 
 /** Jogadores numa sala (quem hospeda + convidados). */
@@ -195,7 +201,12 @@ export class NetSession {
         break;
       case 'act': if (this.isHost && this.members.has(m.from)) this.handleAct(m.a as Action, m.from); break;
       case 'ate': g.survival.satiety = Math.min(100, g.survival.satiety + (m.amt as number)); if ((m.amt as number) > 0) bus.emit('toast', { text: 'Você comeu', tone: 'good' }); else bus.emit('toast', { text: 'Nada para comer', tone: 'warn' }); break;
-      case 'hurt': g.hurtPlayer(m.dmg as number, m.cause as string); break;
+      case 'hurt': {
+        const push = m.push as number[] | undefined;
+        if (push) { g.player.velocity.set(push[0], push[1], push[2]); g.player.grounded = false; }
+        g.hurtPlayer(m.dmg as number, m.cause as string);
+        break;
+      }
       case 'used': g.applyItem(m.id as string); break;
       case 'belt': g.survival.o2Tanks = Math.min(10, g.survival.o2Tanks + (m.n as number)); g.inventoryUI.refresh(); break;
       case 'toast': g.hud.toast(m.text as string, m.tone as 'info' | 'good' | 'warn' | 'bad'); break;
@@ -229,7 +240,7 @@ export class NetSession {
       const holder = new THREE.Group();
       holder.add(avatar.group);
       this.game.scene.add(holder);
-      p = { id: m.from, look, avatar, holder, local: v3(m.l as number[]), cur: v3(m.l as number[]), hand: v3(m.h as number[]), yaw: 0, pitch: 0, held: '', spd: 0, gr: true, pilot: false, seen: 0 };
+      p = { id: m.from, look, avatar, holder, local: v3(m.l as number[]), cur: v3(m.l as number[]), hand: v3(m.h as number[]), yaw: 0, pitch: 0, held: '', spd: 0, gr: true, pilot: false, seen: 0, nz: 0, gear: '' };
       this.peers.set(m.from, p);
       this.status = this.roomStatus();
     }
@@ -241,6 +252,9 @@ export class NetSession {
     p.spd = m.spd as number;
     p.gr = !!m.gr;
     p.pilot = !!m.pilot;
+    p.nz = Math.max(0, Math.min(1.6, +(m.nz as number) || 0));
+    const gear = typeof m.gear === 'string' ? m.gear : '';
+    if (gear !== p.gear) { p.gear = gear; p.avatar.setGear(gear ? gear.split(',') : []); }
     p.seen = performance.now();
   }
 
@@ -267,8 +281,13 @@ export class NetSession {
     return [...this.peers.keys()].map((id) => [id, this.peerWorld(id, 'pos')]);
   }
 
-  /** Um bicho acertou o convidado `id`. */
-  hurtPeer(id: string, dmg: number, cause: string) { this.send({ t: 'hurt', to: id, dmg, cause }); }
+  /** Posição e barulho de cada jogador da sala (para as minhocas ouvirem). */
+  peerNoise(): [string, THREE.Vector3, number][] {
+    return [...this.peers.values()].map((p) => [p.id, this.peerWorld(p.id, 'pos'), p.nz]);
+  }
+
+  /** Um bicho acertou o convidado `id` (`push` = empurrão, velocidade). */
+  hurtPeer(id: string, dmg: number, cause: string, push?: [number, number, number]) { this.send({ t: 'hurt', to: id, dmg, cause, ...(push ? { push } : {}) }); }
 
   private findTarget(src: 'd' | 'm' | 'n' | 'c', id: number): Target | undefined {
     const g = this.game;
@@ -357,6 +376,8 @@ export class NetSession {
         break;
       }
       case 'hit': g.creatures.hitById(a.id, Math.min(60, a.dmg), this.peerWorld(from, 'pos'), from); break;
+      case 'whit': g.worms.hitById(a.id, Math.min(60, a.dmg), this.peerWorld(from, 'pos'), from); break;
+      case 'noise': g.worms.remoteNoise(+a.x, +a.z, +a.l, +a.t); break;
       case 'scan': { const t = this.findTarget('d', a.id); if (t) g.scanner.complete(t); break; }
       case 'craft': g.crafting.enqueue(a.r, Math.max(1, Math.min(10, Math.trunc(a.n))), who); break;
       case 'cancel': g.crafting.cancel(a.s, a.i, who); break;
@@ -409,7 +430,7 @@ export class NetSession {
       surv: [s.energy, s.energyCap, s.oxygen, s.oxygenCap, s.food, s.foodCap, s.powerRatio, s.energyIn, s.energyOut, s.capsuleHealth].map((v) => +v.toFixed(2)),
       iv: this.bagsSnapshot(), q: g.crafting.queues,
       unl: { r: [...g.crafting.unlockedRecipes], m: [...g.crafting.unlockedModules], s: g.crafting.scanProgress },
-      deb: g.descent.inAtmosphere ? [] : g.debris.snapshot(), met: g.descent.inAtmosphere ? [] : g.meteors.snapshot(), nodes: g.surface.active ? g.surface.snapshot() : [], mob: g.surface.active ? g.creatures.snapshot() : [], lt: g.surface.active ? g.surface.relics.lootedIdx() : [], we: g.weather.netState(),
+      deb: g.descent.inAtmosphere ? [] : g.debris.snapshot(), met: g.descent.inAtmosphere ? [] : g.meteors.snapshot(), nodes: g.surface.active ? g.surface.snapshot() : [], mob: g.surface.active ? g.creatures.snapshot() : [], wm: g.surface.active ? g.worms.snapshot() : [], wh: g.surface.active ? g.worms.holesSnapshot() : null, lt: g.surface.active ? g.surface.relics.lootedIdx() : [], we: g.weather.netState(),
       ev: [g.events.phase, +g.events.timer.toFixed(1)], eco: [g.eco.memory, g.eco.objectiveIndex],
       pl: [...this.members],
     };
@@ -469,7 +490,7 @@ export class NetSession {
     if (!g.descent.inAtmosphere) {
       g.debris.mirror(w.deb as Parameters<typeof g.debris.mirror>[0]);
       g.meteors.mirror(w.met as Parameters<typeof g.meteors.mirror>[0]);
-    } else { g.surface.mirror(w.nodes as number[][]); g.creatures.mirror((w.mob as number[][]) ?? []); g.surface.relics.mirrorLooted((w.lt as number[] | undefined) ?? []); g.weather.mirror(w.we as number[] | undefined); }
+    } else { g.surface.mirror(w.nodes as number[][]); g.creatures.mirror((w.mob as number[][]) ?? []); g.worms.mirror((w.wm as number[][]) ?? [], (w.wh as number[] | null) ?? undefined); g.surface.relics.mirrorLooted((w.lt as number[] | undefined) ?? []); g.weather.mirror(w.we as number[] | undefined); }
     const ev = w.ev as [typeof g.events.phase, number];
     g.events.phase = ev[0];
     g.events.timer = ev[1];
@@ -530,6 +551,7 @@ export class NetSession {
         t: 'p', look: this.look, l: arr(gp.worldToLocal(p.position.clone())), h: arr(gp.worldToLocal(g.tools.hand)),
         yaw: +(p.yaw - gp.rotation.y).toFixed(3), pitch: +p.pitch.toFixed(3), held: slot?.id ?? '',
         spd: +Math.hypot(p.velocity.x - g.nav.velocity.x, p.velocity.z - g.nav.velocity.z).toFixed(2), gr: p.grounded ? 1 : 0, pilot: g.nav.piloting ? 1 : 0,
+        nz: this.isGuest ? g.worms.takeNoise() : 0, gear: Object.values(g.ownInventory.gear).filter(Boolean).join(','),
       });
     }
     // quem hospeda envia o mundo (~8x/s) e as peças da plataforma quando mudam
