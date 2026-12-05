@@ -3,7 +3,8 @@ import { config } from '../core/Settings';
 /**
  * Som dos planetas, gerado na hora com Web Audio (sem arquivos): vento (ou o
  * ronco do chão na lua sem ar), chamados de coisas ao longe, os passos do
- * colosso e o zumbido grave dos monólitos.
+ * colosso, o zumbido grave dos monólitos e as naves de Hydra (metal rangendo,
+ * batidas atrás da escotilha soldada e o rádio pedindo socorro).
  * Segue a opção "Som ambiente" das configurações.
  */
 export class SurfaceSound {
@@ -372,6 +373,114 @@ export class SurfaceSound {
     ne.gain.exponentialRampToValueAtTime(0.0001, t + 2.8);
     s.connect(lp).connect(ne).connect(out);
     s.start(t, 0, 2.9);
+  }
+
+  /** Metal do casco rangendo com o frio: gemido grave que prende e solta. */
+  creak(vol: number, pan: number) {
+    const ctx = this.ctx;
+    if (!ctx || vol <= 0.01) return;
+    const t = ctx.currentTime, len = 1.2 + Math.random() * 1.8;
+    const out = this.out(pan, vol);
+    if (!out) return;
+    const o = ctx.createOscillator();
+    o.type = 'sawtooth';
+    const f0 = 50 + Math.random() * 70;
+    o.frequency.setValueAtTime(f0, t);
+    o.frequency.linearRampToValueAtTime(f0 * (0.7 + Math.random() * 0.7), t + len);
+    // atrito: o som some e volta rápido, sem ritmo certo
+    const am = ctx.createGain();
+    am.gain.value = 0.5;
+    const lfo = ctx.createOscillator(), lg = ctx.createGain();
+    lfo.type = 'square'; lfo.frequency.value = 9 + Math.random() * 16; lg.gain.value = 0.5;
+    lfo.connect(lg).connect(am.gain);
+    const bp = ctx.createBiquadFilter();
+    bp.type = 'bandpass'; bp.Q.value = 8;
+    bp.frequency.setValueAtTime(380 + Math.random() * 500, t);
+    bp.frequency.linearRampToValueAtTime(240 + Math.random() * 700, t + len);
+    const e = ctx.createGain();
+    e.gain.setValueAtTime(0.0001, t);
+    e.gain.exponentialRampToValueAtTime(0.5, t + 0.35);
+    e.gain.setValueAtTime(0.5, t + len * 0.7);
+    e.gain.exponentialRampToValueAtTime(0.0001, t + len);
+    o.connect(bp).connect(am).connect(e).connect(out);
+    o.start(t); lfo.start(t); o.stop(t + len + 0.05); lfo.stop(t + len + 0.05);
+  }
+
+  /** Batidas abafadas numa porta de metal (do outro lado), num ritmo torto. */
+  knock(vol: number, n: number, pan: number) {
+    const ctx = this.ctx;
+    if (!ctx || vol <= 0.01) return;
+    const out = this.out(pan, vol);
+    if (!out) return;
+    let ti = ctx.currentTime + 0.05;
+    for (let i = 0; i < n; i++) {
+      const o = ctx.createOscillator();
+      o.type = 'sine';
+      o.frequency.setValueAtTime(105, ti);
+      o.frequency.exponentialRampToValueAtTime(46, ti + 0.2);
+      const e = ctx.createGain();
+      e.gain.setValueAtTime(0.0001, ti);
+      e.gain.exponentialRampToValueAtTime(0.9, ti + 0.008);
+      e.gain.exponentialRampToValueAtTime(0.0001, ti + 0.3);
+      o.connect(e).connect(out);
+      o.start(ti); o.stop(ti + 0.32);
+      const s = ctx.createBufferSource();
+      s.buffer = this.noise;
+      const lp = ctx.createBiquadFilter();
+      lp.type = 'lowpass'; lp.frequency.value = 520;
+      const ne = ctx.createGain();
+      ne.gain.setValueAtTime(0.7, ti);
+      ne.gain.exponentialRampToValueAtTime(0.0001, ti + 0.12);
+      s.connect(lp).connect(ne).connect(out);
+      s.start(ti, Math.random() * 2, 0.14);
+      // a chapa vibrando depois da pancada
+      const ring = ctx.createOscillator();
+      ring.type = 'triangle'; ring.frequency.value = 170 + Math.random() * 50;
+      const re = ctx.createGain();
+      re.gain.setValueAtTime(0.06, ti);
+      re.gain.exponentialRampToValueAtTime(0.0001, ti + 0.7);
+      ring.connect(re).connect(out);
+      ring.start(ti); ring.stop(ti + 0.75);
+      ti += 0.3 + Math.random() * 0.25 + (i === 1 ? 0.35 : 0);
+    }
+  }
+
+  /** O rádio da nave ainda pedindo socorro: · · · — — — · · · no meio do chiado. */
+  sos(vol: number, pan: number) {
+    const ctx = this.ctx;
+    if (!ctx || vol <= 0.01) return;
+    const out = this.out(pan, vol);
+    if (!out) return;
+    const t = ctx.currentTime, dot = 0.085;
+    let ti = t + 0.15;
+    const lp = ctx.createBiquadFilter();
+    lp.type = 'bandpass'; lp.frequency.value = 1100; lp.Q.value = 1.4;
+    lp.connect(out);
+    for (const k of [1, 1, 1, 0, 3, 3, 3, 0, 1, 1, 1]) {
+      if (!k) { ti += dot * 2; continue; }
+      const o = ctx.createOscillator();
+      o.type = 'square'; o.frequency.value = 820;
+      const e = ctx.createGain();
+      e.gain.setValueAtTime(0.0001, ti);
+      e.gain.linearRampToValueAtTime(0.08, ti + 0.006);
+      e.gain.setValueAtTime(0.08, ti + dot * k - 0.01);
+      e.gain.linearRampToValueAtTime(0.0001, ti + dot * k);
+      o.connect(e).connect(lp);
+      o.start(ti); o.stop(ti + dot * k + 0.02);
+      ti += dot * k + dot;
+    }
+    // chiado do rádio por baixo
+    const s = ctx.createBufferSource();
+    s.buffer = this.noise;
+    const bp = ctx.createBiquadFilter();
+    bp.type = 'bandpass'; bp.frequency.value = 1700; bp.Q.value = 0.8;
+    const ne = ctx.createGain();
+    ne.gain.setValueAtTime(0.0001, t);
+    ne.gain.linearRampToValueAtTime(0.035, t + 0.12);
+    ne.gain.setValueAtTime(0.035, ti);
+    ne.gain.linearRampToValueAtTime(0.0001, ti + 0.25);
+    s.connect(bp).connect(ne).connect(out);
+    s.start(t, Math.random(), ti - t + 0.3);
   }
 
   /** Zumbido dos monólitos: 0 longe, 1 colado. */

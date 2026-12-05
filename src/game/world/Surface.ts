@@ -124,6 +124,8 @@ export class Surface implements TargetSource {
   private nodes: Node[] = [];
   /** Centro das malhas e da área de andar (o ponto de pouso, depois de assentar). */
   private center = new THREE.Vector3();
+  /** Alturas dos vértices da malha já calculadas por `meshHeightAt` (zerado a cada montagem). */
+  private vertH = new Map<number, number>();
   /** Origem do relevo (fixa desde a entrada na atmosfera). */
   private origin = new THREE.Vector3();
   /** Nível de referência do relevo (y do mundo). */
@@ -279,16 +281,19 @@ export class Surface implements TargetSource {
   }
 
   /**
-   * Luz do dia num ponto (1 = céu aberto, perto de 0 = fundo de caverna):
-   * escurece bichos, minérios, a lanterna e o abrigo contra tempestades.
+   * Luz do dia num ponto (1 = céu aberto, perto de 0 = fundo de caverna ou
+   * dentro de uma nave caída): escurece bichos, minérios, a lanterna e o abrigo
+   * contra tempestades.
    */
   lightAt(x: number, y: number, z: number): number {
+    // dentro das naves caídas de Hydra também é escuro (o casco tapa o céu)
+    const ship = this.relics?.shelter(x, y, z) ?? 1;
     const s = this.caveAt(x, z);
-    if (!s || s.m < 0.003) return 1;
+    if (!s || s.m < 0.003) return ship;
     const f = this.heightAt(x, z);
     const r = this.rock(s, x, z, f);
-    if (!r.covered || y > (r.C + r.T) / 2) return 1;
-    return this.caves.occ(s.cave, x, z);
+    if (!r.covered || y > (r.C + r.T) / 2) return ship;
+    return Math.min(ship, this.caves.occ(s.cave, x, z));
   }
 
   /** Dentro do vão de uma caverna (embaixo da rocha)? */
@@ -302,6 +307,26 @@ export class Surface implements TargetSource {
   /** Altura do chão (mundo) em x,z (com os buracos das minhocas). */
   heightAt(x: number, z: number): number {
     return this.flatHeight(x, z) + this.holes.offset(x, z);
+  }
+
+  /**
+   * Altura do terreno como a malha o desenha (triângulos de 3–5 m), que nos
+   * vales fica acima do relevo liso de `heightAt`: o piso de dentro das naves
+   * segue esta para o gelo não furar.
+   */
+  meshHeightAt(x: number, z: number): number {
+    const step = SIZE / segsFor(), gx = this.center.x - SIZE / 2, gz = this.center.z - SIZE / 2;
+    const fi = (x - gx) / step, fj = (z - gz) / step, i = Math.floor(fi), j = Math.floor(fj), u = fi - i, w = fj - j;
+    const vh = (a: number, b: number) => {
+      const k = a * 65536 + b;
+      let h = this.vertH.get(k);
+      if (h === undefined) { h = this.heightAt(gx + a * step, gz + b * step); this.vertH.set(k, h); }
+      return h;
+    };
+    const ha = vh(i, j), hb = vh(i, j + 1), hc = vh(i + 1, j + 1), hd = vh(i + 1, j);
+    // mesma diagonal de `terrainMesh` (a: i,j  b: i,j+1  c: i+1,j+1  d: i+1,j)
+    if (Math.abs(ha - hc) < Math.abs(hb - hd)) return w > u ? ha + (hc - hb) * u + (hb - ha) * w : ha + (hd - ha) * u + (hc - hd) * w;
+    return u + w < 1 ? ha + (hd - ha) * u + (hb - ha) * w : hc + (hb - hc) * (1 - u) + (hd - hc) * (1 - w);
   }
 
   /** Altura do chão sem os buracos. */
@@ -685,6 +710,7 @@ export class Surface implements TargetSource {
   }
 
   private clear() {
+    this.vertH.clear();
     this.solids.clear();
     this.game.creatures?.clear();
     this.game.worms?.clear();

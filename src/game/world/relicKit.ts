@@ -28,6 +28,13 @@ export function mulberry(seed: number) {
   };
 }
 
+/** Atributo `occ` (escuro por vértice) a partir das posições. */
+function addOcc(geo: THREE.BufferGeometry, occ: (x: number, y: number, z: number) => number) {
+  const pos = geo.attributes.position as THREE.BufferAttribute, a = new Float32Array(pos.count);
+  for (let i = 0; i < pos.count; i++) a[i] = occ(pos.getX(i), pos.getY(i), pos.getZ(i));
+  geo.setAttribute('occ', new THREE.BufferAttribute(a, 1));
+}
+
 /** Junta várias peças numa malha só (uma chamada de desenho por material). */
 export class Merge {
   private parts: THREE.BufferGeometry[] = [];
@@ -44,12 +51,14 @@ export class Merge {
     this.parts.push(g);
   }
   get empty() { return this.parts.length === 0; }
-  mesh(mat: THREE.Material): THREE.Mesh {
+  /** Malha; com `occ`, o escuro de cada vértice (ver `caveLight.occAttribute`). */
+  mesh(mat: THREE.Material, occ?: (x: number, y: number, z: number) => number): THREE.Mesh {
     const geo = mergeGeometries(this.parts)!;
     geo.computeVertexNormals();
     geo.computeBoundingSphere();
     this.parts.forEach((p) => p.dispose());
     this.parts = [];
+    if (occ) addOcc(geo, occ);
     return new THREE.Mesh(geo, mat);
   }
 }
@@ -69,3 +78,58 @@ export function rock(rand: () => number): THREE.BufferGeometry {
 }
 
 export const std = (o: THREE.MeshStandardMaterialParameters) => new THREE.MeshStandardMaterial({ flatShading: true, roughness: 0.85, ...o });
+
+/**
+ * Junta peças guardando normais (sombreado suave), coordenadas de textura
+ * (esticadas por `uv`, para a textura ficar no tamanho certo em cada peça) e cor
+ * por vértice (multiplica a cor do material). Peças sem cor recebem `tint`.
+ */
+export class RichMerge {
+  private parts: THREE.BufferGeometry[] = [];
+  private m = new THREE.Matrix4();
+  private q = new THREE.Quaternion();
+  add(geo: THREE.BufferGeometry, pos: THREE.Vector3, rot: THREE.Euler | THREE.Quaternion = new THREE.Euler(), scale: THREE.Vector3 | number = 1, o: { uv?: [number, number]; tint?: number | THREE.Color; uvTile?: number } = {}) {
+    let g = geo.clone();
+    if (!g.attributes.normal) g.computeVertexNormals();
+    if (g.index) g = g.toNonIndexed();
+    for (const k of Object.keys(g.attributes)) if (k !== 'position' && k !== 'normal' && k !== 'uv' && k !== 'color') g.deleteAttribute(k);
+    const n = g.attributes.position.count;
+    const s = typeof scale === 'number' ? new THREE.Vector3(scale, scale, scale) : scale;
+    if (o.uvTile) {
+      // projeção pela face (eixo dominante da normal), em metros / `uvTile`
+      const p = g.attributes.position as THREE.BufferAttribute, nr = g.attributes.normal as THREE.BufferAttribute, a = new Float32Array(n * 2), k = 1 / o.uvTile;
+      for (let i = 0; i < n; i++) {
+        const x = p.getX(i) * s.x, y = p.getY(i) * s.y, z = p.getZ(i) * s.z;
+        const ax = Math.abs(nr.getX(i)), ay = Math.abs(nr.getY(i)), az = Math.abs(nr.getZ(i));
+        const [u, v] = ax >= ay && ax >= az ? [z, y] : ay >= az ? [x, z] : [x, y];
+        a[i * 2] = u * k; a[i * 2 + 1] = v * k;
+      }
+      g.setAttribute('uv', new THREE.Float32BufferAttribute(a, 2));
+    } else if (!g.attributes.uv) g.setAttribute('uv', new THREE.Float32BufferAttribute(new Float32Array(n * 2), 2));
+    else if (o.uv) {
+      const uv = g.attributes.uv as THREE.BufferAttribute;
+      for (let i = 0; i < n; i++) uv.setXY(i, uv.getX(i) * o.uv[0], uv.getY(i) * o.uv[1]);
+    }
+    if (!g.attributes.color) {
+      const c = o.tint instanceof THREE.Color ? o.tint : new THREE.Color().setScalar(o.tint ?? 1);
+      const a = new Float32Array(n * 3);
+      for (let i = 0; i < n; i++) { a[i * 3] = c.r; a[i * 3 + 1] = c.g; a[i * 3 + 2] = c.b; }
+      g.setAttribute('color', new THREE.Float32BufferAttribute(a, 3));
+    }
+    const q = rot instanceof THREE.Quaternion ? rot : this.q.setFromEuler(rot);
+    g.applyMatrix4(this.m.compose(pos, q, s));
+    this.parts.push(g);
+  }
+  /** Peça já pronta (posição, normal, uv e cor), sem mexer. */
+  raw(g: THREE.BufferGeometry) { this.parts.push(g); }
+  get empty() { return this.parts.length === 0; }
+  /** Malha; com `occ`, o escuro de cada vértice (ver `caveLight.occAttribute`). */
+  mesh(mat: THREE.Material, occ?: (x: number, y: number, z: number) => number): THREE.Mesh {
+    const geo = mergeGeometries(this.parts)!;
+    this.parts.forEach((p) => p.dispose());
+    this.parts = [];
+    if (occ) addOcc(geo, occ);
+    geo.computeBoundingSphere();
+    return new THREE.Mesh(geo, mat);
+  }
+}

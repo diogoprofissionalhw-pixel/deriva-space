@@ -4,7 +4,8 @@ import type { Surface } from './Surface';
 import type { Target, TargetSource } from './targets';
 import type { PlanetDef } from './planets';
 import { Merge, rock, mulberry, segDist, std, type Piece } from './relicKit';
-import { buildFreighter, buildScrapPile, buildShuttle, chestModel, rollLoot, type WreckHost } from './shipwrecks';
+import { buildFreighter, buildScrapPile, buildShuttle, chestModel, rollLoot, type ShipInfo, type WreckHost } from './shipwrecks';
+import { shadeObject } from './caveLight';
 import { Stalkers } from './Stalkers';
 import { SurfaceSound } from './SurfaceSound';
 import { glowTexture } from './Space';
@@ -65,6 +66,12 @@ export class Relics implements TargetSource {
   private chests: WreckChest[] = [];
   private chestPicks: THREE.Object3D[] = [];
   private blockers: THREE.Object3D[] = [];
+  /** Naves por onde se anda (Hydra): o escuro de dentro e os sustos. */
+  private ships: { at: THREE.Vector3; info: ShipInfo }[] = [];
+  private creakT = 4;
+  private knockT = 3;
+  private sosT = 2;
+  private metBodies = new Set<string>();
   private planetId = '';
   private time = 0;
   private dummy = new THREE.Object3D();
@@ -124,6 +131,8 @@ export class Relics implements TargetSource {
     this.chests = [];
     this.chestPicks = [];
     this.blockers = [];
+    this.ships = [];
+    this.metBodies.clear();
     this.stalkers.stop();
   }
 
@@ -149,13 +158,13 @@ export class Relics implements TargetSource {
     return null;
   }
 
-  private piece(at: THREE.Vector3, r: number): { g: THREE.Group; p: Piece; ground: (lx: number, lz: number) => number } {
+  private piece(at: THREE.Vector3, r: number): { g: THREE.Group; p: Piece; ground: (lx: number, lz: number) => number; mesh: (lx: number, lz: number) => number } {
     const g = new THREE.Group();
     g.position.copy(at);
     this.root.add(g);
     const p: Piece = { x: at.x, z: at.z, r, cols: [], walls: [], clear: [] };
     this.pieces.push(p);
-    return { g, p, ground: (lx, lz) => this.surface.heightAt(at.x + lx, at.z + lz) - at.y };
+    return { g, p, ground: (lx, lz) => this.surface.heightAt(at.x + lx, at.z + lz) - at.y, mesh: (lx, lz) => this.surface.meshHeightAt(at.x + lx, at.z + lz) - at.y };
   }
 
   // ─── Círculo de monólitos ───────────────────────────────────────────
@@ -290,6 +299,7 @@ export class Relics implements TargetSource {
       chest: (g, pos, yaw, snowy) => this.addChest(g, pos, yaw, !!snowy),
       flicker: (mat) => this.flickers.push({ mat, base: mat.color.clone(), phase: Math.random() * 10 }),
       blocker: (mesh) => this.blockers.push(mesh),
+      ship: (at, info) => this.ships.push({ at: at.clone(), info }),
     };
   }
 
@@ -299,6 +309,8 @@ export class Relics implements TargetSource {
     m.root.position.copy(pos);
     m.root.rotation.y = yaw;
     g.add(m.root);
+    // dentro da nave o baú fica no escuro (só a luz da trava brilha)
+    shadeObject(m.root).value = this.shelter(g.position.x + pos.x, g.position.y + pos.y + 0.5, g.position.z + pos.z);
     const id = `${this.planetId}:${this.surface.site}:${this.chests.length}`;
     let h = 2166136261;
     for (let i = 0; i < id.length; i++) h = Math.imul(h ^ id.charCodeAt(i), 16777619);
@@ -400,6 +412,17 @@ export class Relics implements TargetSource {
       p.cols.push({ x: at.x + x, z: at.z + z, r: 0.6, top: at.y + y + h });
     }
     g.add(stem.mesh(std({ color: 0x2c1438, roughness: 0.7, emissive: 0x12051c, emissiveIntensity: 0.6 })));
+  }
+
+  /** Luz do dia num ponto, por causa do casco das naves caídas (1 = fora de qualquer nave). */
+  shelter(x: number, y: number, z: number): number {
+    let o = 1;
+    for (const s of this.ships) {
+      const lx = x - s.at.x, lz = z - s.at.z, r = s.info.r + 6;
+      if (lx * lx + lz * lz > r * r) continue;
+      o = Math.min(o, s.info.occ(lx, y - s.at.y, lz));
+    }
+    return o;
   }
 
   /** Alguma estrutura (monólitos, ossada, colunas, naves) a menos de `margin` m de (x, z)? */
@@ -520,6 +543,78 @@ export class Relics implements TargetSource {
       const wide = 1 - THREE.MathUtils.smoothstep(d, 6, 40);
       e.pupil.scale.x = 1 + wide * 2.2;
     }
+    if (this.ships.length) this.haunt(dt);
     this.stalkers.update(dt);
+  }
+
+  /** -1 (esquerda) a 1 (direita): de que lado da câmera fica o ponto. */
+  private panTo(x: number, z: number) {
+    const cam = this.game.camera, r = new THREE.Vector3().setFromMatrixColumn(cam.matrixWorld, 0);
+    const dx = x - cam.position.x, dz = z - cam.position.z, d = Math.hypot(dx, dz) || 1;
+    return THREE.MathUtils.clamp((r.x * dx + r.z * dz) / d, -1, 1) * 0.8;
+  }
+
+  /** Registro de voz de um tripulante (uma vez por jogo). */
+  private record(flag: string, who: string, text: string) {
+    const g = this.game;
+    if (g.eco.flags.has(flag)) return;
+    g.eco.flags.add(flag);
+    if (g.eco.passive) g.hud.toast(`${who}: “${text}”`, 'warn', 9000);
+    else g.eco.push(who, text, 0.2, '#ff7a66');
+    this.sound.sting(0.3);
+  }
+
+  /**
+   * Naves de Hydra: o metal range, alguma coisa bate do outro lado da
+   * escotilha soldada, o rádio do cargueiro ainda pede socorro em código e os
+   * últimos registros da tripulação tocam quando se chega perto.
+   */
+  private haunt(dt: number) {
+    const g = this.game, head = g.camera.position, snd = this.sound;
+    const inside = this.shelter(head.x, head.y, head.z) < 0.6;
+    let near = Infinity;
+    this.creakT -= dt;
+    this.knockT -= dt;
+    this.sosT -= dt;
+    for (const [si, s] of this.ships.entries()) {
+      const at = s.at, info = s.info;
+      const dist = (p: THREE.Vector3) => Math.hypot(head.x - at.x - p.x, head.y - at.y - p.y, head.z - at.z - p.z);
+      const dc = Math.hypot(head.x - at.x, head.z - at.z);
+      near = Math.min(near, dc - info.r * (info.big ? 0.45 : 0.4));
+      info.bodies.forEach((b, i) => {
+        const key = `${si}:${i}`;
+        if (!this.metBodies.has(key) && dist(b) < 3.2) { this.metBodies.add(key); snd.sting(0.4); }
+      });
+      if (info.hatch) {
+        const d = dist(info.hatch);
+        if (d < 15 && this.knockT <= 0) {
+          this.knockT = 5 + Math.random() * 6;
+          snd.knock(0.95 * Math.pow(1 - d / 15, 1.3), 2 + Math.floor(Math.random() * 3), this.panTo(at.x + info.hatch.x, at.z + info.hatch.z));
+        }
+        if (d < 3.6) this.record('kestrel:escotilha', '🎙 Kestrel-9 · engenheira Inês', 'Soldei a escotilha da sala dos motores com ele do outro lado. Se ouvir batidas, não responda. Ele aprende o ritmo.');
+      }
+      if (info.screen && dist(info.screen) < 3) {
+        this.record('kestrel:tela', '🎙 Kestrel-9 · capitão Doran', 'Dia 27. O sinal de socorro continua no ar e ninguém responde. A Inês jura que ouviu alguém chamando o nome dela lá do porão. Com a minha voz. Eu estava aqui na cabine.');
+      }
+      if (info.trailEnd && dist(info.trailEnd) < 3.5 && !g.eco.flags.has('kestrel:pegadas')) {
+        g.eco.flags.add('kestrel:pegadas');
+        g.hud.toast('As pegadas acabam aqui. Não voltam, não continuam.', 'warn', 5000);
+        snd.sting(0.25);
+      }
+      // o rádio do cargueiro: · · · — — — · · · baixinho, de tempos em tempos
+      if (info.big && dc < 95 && this.sosT <= 0) {
+        this.sosT = 11 + Math.random() * 5;
+        const k = inside ? 0.5 : 0.32 * (1 - dc / 95);
+        snd.sos(k, this.panTo(at.x, at.z));
+      }
+    }
+    if (this.sosT <= 0) this.sosT = 3;
+    if (this.knockT <= 0) this.knockT = 2;
+    // o metal rangendo com o frio (dentro bem mais alto)
+    if (this.creakT <= 0) {
+      this.creakT = 5 + Math.random() * 10;
+      const k = inside ? 0.55 : 0.4 * (1 - THREE.MathUtils.smoothstep(near, 0, 30));
+      if (k > 0.03) snd.creak(k, Math.random() * 1.6 - 0.8);
+    }
   }
 }

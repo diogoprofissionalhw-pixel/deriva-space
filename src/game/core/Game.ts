@@ -789,7 +789,12 @@ export class Game {
   /** Lanterna do capacete: acende conforme o escuro onde a câmera está. */
   private updateLamp(dt: number) {
     const c = this.camera.position;
-    const dark = this.surface.active ? 1 - this.surface.lightAt(c.x, c.y, c.z) : 0;
+    let dark = 0;
+    if (this.surface.active) {
+      // dentro das naves caídas a lanterna rende menos (o escuro de lá é para dar medo)
+      const ship = 1 - this.surface.relics.shelter(c.x, c.y, c.z);
+      dark = Math.max(1 - this.surface.lightAt(c.x, c.y, c.z) - ship * 0.42, 0);
+    }
     this.lampK += (dark - this.lampK) * Math.min(1, dt * 2.5);
     this.lamp.intensity = this.lampK * 20;
   }
