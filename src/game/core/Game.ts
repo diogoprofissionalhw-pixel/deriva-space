@@ -241,7 +241,6 @@ export class Game {
     this.surface = new Surface(this);
     this.descent = new Descent(this);
     this.tools.addSource(this.surface);
-    this.tools.addSource(this.surface.relics);
     this.creatures = new Creatures(this);
     this.worms = new Worms(this);
     this.weather = new Weather(this);

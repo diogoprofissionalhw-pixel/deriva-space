@@ -1,7 +1,6 @@
 import * as THREE from 'three';
 import type { Game } from '../core/Game';
 import type { Surface } from './Surface';
-import type { Target, TargetSource } from './targets';
 import type { PlanetDef } from './planets';
 import { Merge, rock, mulberry, segDist, std, type Piece } from './relicKit';
 import { buildFreighter, buildScrapPile, buildShuttle, chestModel, rollLoot, type ShipInfo, type WreckHost } from './shipwrecks';
@@ -11,8 +10,7 @@ import { SurfaceSound } from './SurfaceSound';
 import { glowTexture } from './Space';
 
 /**
- * Coisas que não deveriam estar ali: um círculo de monólitos com símbolos que
- * pulsam (escaneável), o esqueleto de um bicho colossal, colunas de basalto,
+ * Coisas que não deveriam estar ali: o esqueleto de um bicho colossal, colunas de basalto,
  * naves caídas do cinturão de Hydra e talos com olhos que seguem o jogador.
  * Tudo vem da semente e do ponto de pouso (igual para a dupla);
  * o colosso de Cinza (ver `Stalkers`) é só de cada jogador.
@@ -20,28 +18,6 @@ import { glowTexture } from './Space';
 /** Baú de nave (Hydra). */
 export interface WreckChest { id: string; lid: THREE.Object3D; lamp: THREE.MeshBasicMaterial; loot: [string, number][]; open: boolean; t: number }
 interface Eye { root: THREE.Object3D; pupil: THREE.Object3D; world: THREE.Vector3; idle: THREE.Quaternion; phase: number }
-
-/** Faixa de símbolos desconhecidos (canvas), para os monólitos. */
-function glyphTexture(rand: () => number): THREE.CanvasTexture {
-  const c = document.createElement('canvas');
-  c.width = 128; c.height = 512;
-  const g = c.getContext('2d')!;
-  g.strokeStyle = '#fff'; g.fillStyle = '#fff'; g.lineWidth = 5; g.lineCap = 'round';
-  for (let row = 0; row < 9; row++) {
-    const cy = 34 + row * 54, cx = 64;
-    g.beginPath();
-    const kind = Math.floor(rand() * 4);
-    if (kind === 0) { g.arc(cx, cy, 16 + rand() * 6, rand() * 3, 3 + rand() * 3); }
-    else if (kind === 1) { g.moveTo(cx - 20, cy - 18); g.lineTo(cx, cy + 18); g.lineTo(cx + 20, cy - 18); }
-    else if (kind === 2) { g.moveTo(cx, cy - 22); g.lineTo(cx, cy + 22); g.moveTo(cx - 18, cy); g.lineTo(cx + 18, cy - 10 + rand() * 20); }
-    else { g.arc(cx, cy, 8, 0, Math.PI * 2); g.moveTo(cx - 22, cy + 20); g.lineTo(cx + 22, cy + 20); }
-    g.stroke();
-    for (let d = 0; d < 3; d++) if (rand() < 0.5) { g.beginPath(); g.arc(cx + (rand() - 0.5) * 60, cy + (rand() - 0.5) * 40, 3.5, 0, Math.PI * 2); g.fill(); }
-  }
-  const t = new THREE.CanvasTexture(c);
-  t.colorSpace = THREE.SRGBColorSpace;
-  return t;
-}
 
 /** Halo das luzes de emergência (uma textura para todas). */
 let HALO: THREE.Texture | null = null;
@@ -52,15 +28,12 @@ const EYE_GEO = { ball: new THREE.SphereGeometry(1, 14, 10), iris: new THREE.Cir
 const SHARED = new Set<THREE.BufferGeometry>(Object.values(EYE_GEO));
 
 
-export class Relics implements TargetSource {
+export class Relics {
   /** Tudo das relíquias (para as sombras do sol). */
   root = new THREE.Group();
   private pieces: Piece[] = [];
   private taken: { x: number; z: number; r: number }[] = [];
   private eyes: Eye[] = [];
-  private monolith: (Target & { planet: string }) | null = null;
-  private glyphMat: THREE.MeshBasicMaterial | null = null;
-  private shard: THREE.Object3D | null = null;
   private beacons: { mat: THREE.MeshBasicMaterial; halo: THREE.SpriteMaterial; base: THREE.Color; phase: number; rate: number }[] = [];
   private flickers: { mat: THREE.MeshBasicMaterial; base: THREE.Color; phase: number }[] = [];
   private chests: WreckChest[] = [];
@@ -82,8 +55,6 @@ export class Relics implements TargetSource {
     this.stalkers = new Stalkers(game, surface, this.sound);
   }
 
-  targets(): Target[] { return this.monolith ? [this.monolith] : []; }
-
   /** Monta as estruturas em volta do ponto de pouso. */
   build(p: PlanetDef) {
     this.clear();
@@ -95,7 +66,6 @@ export class Relics implements TargetSource {
     this.game.scene.add(this.root);
     const at = (minD: number, maxD: number, fp: number) => this.spot(rand, minD, maxD, fp);
     let c: THREE.Vector3 | null;
-    if ((c = at(130, 230, 18))) this.buildMonolith(c, rand, p.id);
     if (p.id === 'cinza') {
       if ((c = at(80, 220, 42))) this.buildFossil(c, rand, 72, std({ color: 0xa59f8e, roughness: 0.95 }), null);
       for (let i = 0; i < 4; i++) if ((c = at(55, 360, 14))) this.buildBasalt(c, rand);
@@ -122,9 +92,6 @@ export class Relics implements TargetSource {
     this.root = new THREE.Group();
     this.pieces = [];
     this.eyes = [];
-    this.monolith = null;
-    this.glyphMat = null;
-    this.shard = null;
     this.root.traverse((o) => { const sp = o as THREE.Sprite; if (sp.isSprite) sp.material.dispose(); });
     this.beacons = [];
     this.flickers = [];
@@ -165,53 +132,6 @@ export class Relics implements TargetSource {
     const p: Piece = { x: at.x, z: at.z, r, cols: [], walls: [], clear: [] };
     this.pieces.push(p);
     return { g, p, ground: (lx, lz) => this.surface.heightAt(at.x + lx, at.z + lz) - at.y, mesh: (lx, lz) => this.surface.meshHeightAt(at.x + lx, at.z + lz) - at.y };
-  }
-
-  // ─── Círculo de monólitos ───────────────────────────────────────────
-  private buildMonolith(at: THREE.Vector3, rand: () => number, planet: string) {
-    const { g, p, ground } = this.piece(at, 18);
-    const stone = std({ color: 0x0a0a10, roughness: 0.3, metalness: 0.6 });
-    const glyph = new THREE.MeshBasicMaterial({ map: glyphTexture(rand), color: 0x9c6cff, transparent: true, blending: THREE.AdditiveBlending, depthWrite: false });
-    this.glyphMat = glyph;
-    const slabs = new Merge(), plates = new Merge();
-    const box = new THREE.BoxGeometry(1, 1, 1), plane = new THREE.PlaneGeometry(1, 1);
-    const N = 7, R = 11;
-    for (let i = 0; i < N; i++) {
-      const a = (i / N) * Math.PI * 2 + rand() * 0.25;
-      const x = Math.cos(a) * R, z = Math.sin(a) * R, h = 9 + rand() * 4;
-      const y = ground(x, z) - 0.8;
-      const rot = new THREE.Euler(0, -a + Math.PI / 2, (rand() - 0.5) * 0.12, 'YXZ');
-      slabs.add(box, new THREE.Vector3(x, y + h / 2, z), rot, new THREE.Vector3(0.9, h, 2.4));
-      // símbolos na face de dentro (virada para o centro)
-      const inX = x - Math.cos(a) * 0.47, inZ = z - Math.sin(a) * 0.47;
-      plates.add(plane, new THREE.Vector3(inX, y + h * 0.52, inZ), new THREE.Euler(0, -a - Math.PI / 2, 0), new THREE.Vector3(1.5, h * 0.7, 1));
-      p.cols.push({ x: at.x + x, z: at.z + z, r: 1.4, top: at.y + y + h });
-    }
-    // obelisco do centro, com símbolos nas quatro faces, e o fragmento que flutua
-    const H = 15, y0 = ground(0, 0) - 1;
-    slabs.add(box, new THREE.Vector3(0, y0 + H / 2, 0), new THREE.Euler(), new THREE.Vector3(2.6, H, 2.6));
-    for (let k = 0; k < 4; k++) {
-      const a = (k / 4) * Math.PI * 2;
-      plates.add(plane, new THREE.Vector3(Math.sin(a) * 1.32, y0 + H * 0.55, Math.cos(a) * 1.32), new THREE.Euler(0, a, 0), new THREE.Vector3(1.8, H * 0.75, 1));
-    }
-    p.cols.push({ x: at.x, z: at.z, r: 2.1, top: at.y + y0 + H });
-    g.add(slabs.mesh(stone));
-    const pl = plates.mesh(glyph);
-    // o merge tira as coordenadas de textura: recoloca-as (cada placa = 6 vértices, 2 triângulos)
-    const uvs: number[] = [];
-    const quad = new THREE.PlaneGeometry(1, 1).toNonIndexed().attributes.uv.array as Float32Array;
-    for (let i = 0; i < (pl.geometry.attributes.position.count / 6); i++) uvs.push(...quad);
-    pl.geometry.setAttribute('uv', new THREE.Float32BufferAttribute(uvs, 2));
-    g.add(pl);
-    const shard = new THREE.Mesh(new THREE.OctahedronGeometry(1.1, 0), new THREE.MeshStandardMaterial({ color: 0x120a20, emissive: 0xa070ff, emissiveIntensity: 2.4, flatShading: true }));
-    shard.position.set(0, y0 + H + 3, 0);
-    shard.scale.set(0.8, 1.6, 0.8);
-    g.add(shard);
-    this.shard = shard;
-    const aim = new THREE.Object3D();
-    aim.position.set(at.x, at.y + y0 + 4, at.z);
-    this.root.add(aim);
-    this.monolith = { object: aim, velocity: new THREE.Vector3(), radius: 2.4, label: 'Monólito', hookable: false, hooked: false, loot: {}, dead: false, planet };
   }
 
   // ─── Esqueleto colossal (Cinza; em Vesper, coberto de musgo que brilha) ─────
@@ -425,7 +345,7 @@ export class Relics implements TargetSource {
     return o;
   }
 
-  /** Alguma estrutura (monólitos, ossada, colunas, naves) a menos de `margin` m de (x, z)? */
+  /** Alguma estrutura (ossada, colunas, naves) a menos de `margin` m de (x, z)? */
   near(x: number, z: number, margin: number) {
     return this.pieces.some((p) => Math.hypot(x - p.x, z - p.z) < p.r + margin);
   }
@@ -473,44 +393,10 @@ export class Relics implements TargetSource {
     }
   }
 
-  /** Scanner no monólito: na primeira vez, um fragmento do Anel e uma fala do ECO. */
-  scanned(t: Target): boolean {
-    const m = this.monolith;
-    if (!m || t !== m) return false;
-    const g = this.game, flag = `monolito:${m.planet}`;
-    g.effects.burst(m.object.position, 0xa070ff, 40, 4, 1.2, 0.5);
-    if (g.eco.flags.has(flag)) {
-      g.hud.toast('Monólito: os símbolos se repetem. O mesmo sinal, de novo e de novo.', 'info');
-      return true;
-    }
-    g.eco.flags.add(flag);
-    g.inventory.add('fragmento_anel', 1);
-    g.hud.toast('Monólito escaneado: um Fragmento do Anel se soltou da pedra', 'good');
-    const lines: Record<string, string> = {
-      cinza: 'Esses símbolos... são os mesmos do Anel Fantasma. Alguém esteve aqui muito antes de nós, Kael. Ou alguma coisa.',
-      hydra: 'O monólito está quente. No meio do gelo. E a mensagem gravada nele é uma contagem. Não sei do quê.',
-      vesper: 'A pedra pulsa no ritmo do Anel no céu. Como um coração. Vamos sair daqui antes que ele perceba a gente.',
-    };
-    g.eco.push('ECO', lines[m.planet] ?? lines.cinza, g.eco.glitch, '#c084fc');
-    this.sound.sting(0.6);
-    return true;
-  }
-
   update(dt: number) {
     this.time += dt;
     const g = this.game, t = this.time;
     const head = g.camera.position;
-    if (this.glyphMat && this.monolith) {
-      const d = this.monolith.object.position.distanceTo(head);
-      const near = 1 - THREE.MathUtils.smoothstep(d, 15, 60);
-      const beat = 0.5 + 0.5 * Math.pow(0.5 + 0.5 * Math.sin(t * 0.9), 6);
-      this.glyphMat.opacity = 0.25 + 0.35 * beat + near * 0.4 * (0.6 + 0.4 * Math.sin(t * 7.3));
-      this.sound.hum(near);
-    } else this.sound.hum(0);
-    if (this.shard) {
-      this.shard.rotation.y += dt * 0.6;
-      this.shard.position.y += Math.sin(t * 1.3) * dt * 0.4;
-    }
     // baús: a tampa abre devagar; a trava fica âmbar até alguém abrir
     for (const c of this.chests) {
       if (c.open && c.t < 1) c.t = Math.min(1, c.t + dt * 2.2);

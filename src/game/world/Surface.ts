@@ -149,7 +149,7 @@ export class Surface implements TargetSource {
   private fog = new HeightFog();
   /** Luz, céu e névoa de cada planeta. */
   readonly mood: SurfaceMood;
-  /** Monólitos, fósseis e o colosso de Cinza (ver `Relics`). */
+  /** Fósseis, naves caídas de Hydra e o colosso de Cinza (ver `Relics`). */
   readonly relics: Relics;
   /** Ar do lugar (0 = alto da atmosfera, 1 = chão), para a neblina. */
   private air = 1;

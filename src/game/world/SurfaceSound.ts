@@ -3,7 +3,7 @@ import { config } from '../core/Settings';
 /**
  * Som dos planetas, gerado na hora com Web Audio (sem arquivos): vento (ou o
  * ronco do chão na lua sem ar), chamados de coisas ao longe, os passos do
- * colosso, o zumbido grave dos monólitos e as naves de Hydra (metal rangendo,
+ * colosso e as naves de Hydra (metal rangendo,
  * batidas atrás da escotilha soldada e o rádio pedindo socorro).
  * Segue a opção "Som ambiente" das configurações.
  */
@@ -11,7 +11,6 @@ export class SurfaceSound {
   private ctx: AudioContext | null = null;
   private master: GainNode | null = null;
   private verb: DelayNode | null = null;
-  private humGain: GainNode | null = null;
   private quakeGain: GainNode | null = null;
   private noise: AudioBuffer | null = null;
   private planet = '';
@@ -82,21 +81,6 @@ export class SurfaceSound {
     drone.connect(dl).connect(dg).connect(master);
     drone.start();
 
-    // zumbido dos monólitos (batimento entre duas notas graves), ligado pela distância
-    const hum = ctx.createGain();
-    hum.gain.value = 0;
-    for (const [fr, type] of [[55, 'sine'], [55.8, 'sine'], [110.4, 'triangle'], [164.9, 'sine']] as [number, OscillatorType][]) {
-      const o = ctx.createOscillator();
-      o.type = type;
-      o.frequency.value = fr;
-      const og = ctx.createGain();
-      og.gain.value = fr > 100 ? 0.05 : 0.12;
-      o.connect(og).connect(hum);
-      o.start();
-    }
-    hum.connect(master);
-    hum.connect(verb);
-    this.humGain = hum;
 
     // tremor do chão (minhocas embaixo da terra): ronco grave que pulsa
     const quake = ctx.createGain();
@@ -135,7 +119,7 @@ export class SurfaceSound {
     if (!ctx) return;
     this.ctx = null;
     const m = this.master;
-    this.master = this.verb = this.humGain = this.quakeGain = null;
+    this.master = this.verb = this.quakeGain = null;
     if (m) {
       m.gain.cancelScheduledValues(ctx.currentTime);
       m.gain.setValueAtTime(m.gain.value, ctx.currentTime);
@@ -481,12 +465,5 @@ export class SurfaceSound {
     ne.gain.linearRampToValueAtTime(0.0001, ti + 0.25);
     s.connect(bp).connect(ne).connect(out);
     s.start(t, Math.random(), ti - t + 0.3);
-  }
-
-  /** Zumbido dos monólitos: 0 longe, 1 colado. */
-  hum(k: number) {
-    const ctx = this.ctx;
-    if (!ctx || !this.humGain) return;
-    this.humGain.gain.setTargetAtTime(k * 0.5, ctx.currentTime, 0.4);
   }
 }
