@@ -599,3 +599,14 @@ body.touch .pause-body button { padding: 10px 14px; }
 .job small { color: var(--dim); font-size: 10px; }
 .job.other { cursor: default; opacity: 0.75; }
 .lobby-note { margin: 6px 0 4px; line-height: 1.45; max-width: 420px; }
+
+/* silo de sedimentos */
+.menu.silo { width: min(520px, 94vw); height: auto; max-height: 92vh; }
+.silo-body { display: flex; gap: 22px; padding: 16px 20px 20px; align-items: stretch; }
+.silo-gauge { position: relative; flex: 0 0 64px; height: 230px; border-radius: 12px; background: rgba(8,12,20,0.7); border: 2px solid rgba(255,176,32,0.45); overflow: hidden; }
+.silo-gauge i { position: absolute; left: 0; right: 0; bottom: 0; background: linear-gradient(0deg, #4a3524, #8a6a4a 70%, #b08a5e); box-shadow: 0 -2px 0 #ffb020 inset, 0 -2px 10px rgba(255,176,32,0.5); transition: height .35s; }
+.silo-gauge span { position: absolute; left: 0; right: 0; top: 8px; text-align: center; font-weight: 700; color: #fff; text-shadow: 0 1px 3px #000; }
+.silo-side { flex: 1; display: flex; flex-direction: column; gap: 8px; justify-content: center; }
+.silo-side p { margin: 0; line-height: 1.4; }
+.silo-side button { align-self: flex-start; }
+.silo-side .eject { margin-top: 10px; }

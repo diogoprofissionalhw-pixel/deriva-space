@@ -16,6 +16,7 @@ import { applyChestOp, decodeChest, emptyChest, encodeChest, type ChestOp } from
 import { ITEMS } from '../resources/items';
 import type { Bag, Inventory } from '../resources/Inventory';
 import { lootText } from '../world/shipwrecks';
+import { DIG_SPEC, siloFill, type DigTool } from '../world/Digging';
 
 export type Action =
   | { k: 'build'; x: number; y: number; z: number; type: ModuleId }
@@ -44,7 +45,13 @@ export type Action =
   /** Golpe numa minhoca da morte (parte `id`). */
   | { k: 'whit'; id: number; dmg: number }
   /** Barulho num ponto (sinalizador do convidado): isca para as minhocas. */
-  | { k: 'noise'; x: number; z: number; l: number; t: number };
+  | { k: 'noise'; x: number; z: number; l: number; t: number }
+  /** Picareta (um golpe) ou sugador (o que sugou desde o último envio) em (x, z). */
+  | { k: 'dig'; t: DigTool; x: number; z: number; a: number }
+  /** Convidado pede blocos do chão cavado (quem hospeda responde com 'dgc'). */
+  | { k: 'dgq'; ks: number[] }
+  /** Silo de sedimentos: descarregar ou ejetar no espaço. */
+  | { k: 'silo'; x: number; y: number; z: number; op: 'put' | 'eject' };
 
 interface Peer {
   id: string; look: Appearance; avatar: Avatar; holder: THREE.Group;
@@ -210,6 +217,13 @@ export class NetSession {
       case 'used': g.applyItem(m.id as string); break;
       case 'belt': g.survival.o2Tanks = Math.min(10, g.survival.o2Tanks + (m.n as number)); g.inventoryUI.refresh(); break;
       case 'toast': g.hud.toast(m.text as string, m.tone as 'info' | 'good' | 'warn' | 'bad'); break;
+      case 'dgc': if (this.isGuest && this.connected) g.digging.received((m.c as [number, number, string | null][]) ?? []); break;
+      case 'eject': {
+        if (!this.isGuest) break;
+        const c = g.platform.get(m.x as number, m.y as number, m.z as number);
+        if (c?.type === 'silo') g.digging.ejectFx(c, (m.n as number) || 0);
+        break;
+      }
       case 'eco': g.eco.push('ECO', m.text as string, 0, m.color as string, true); break;
       case 'bye': if (this.isHost) { this.members.delete(m.from); this.joinedAt.delete(m.from); } this.removePeer(m.from); this.status = this.roomStatus(); break;
     }
@@ -331,6 +345,9 @@ export class NetSession {
     try { g.asPlayer(this.invFor(from), () => this.doAct(a, from)); } finally { g.actingPeer = prev; }
   }
 
+  /** Quem hospeda: os convidados também veem o silo ejetando. */
+  broadcastEject(c: { x: number; y: number; z: number }, n: number) { if (this.isHost && this.peers.size) this.send({ t: 'eject', x: c.x, y: c.y, z: c.z, n }); }
+
   /** Aviso na tela de um convidado (o resultado de uma ação dele). */
   toastTo(id: string, text: string, tone: string) { this.send({ t: 'toast', to: id, text, tone }); }
 
@@ -410,13 +427,30 @@ export class NetSession {
       }
       case 'unwire': { const c = g.platform.get(a.x, a.y, a.z); if (c) g.build.removeWires(c, true); break; }
       case 'chest': { const c = g.platform.get(a.x, a.y, a.z); if (c?.type === 'bau') applyChestOp(g.inventory, (c.chest ??= emptyChest()), a.o); break; }
+      case 'dig': {
+        const spec = DIG_SPEC[a.t];
+        if (!spec || !g.surface.active || !Number.isFinite(+a.x) || !Number.isFinite(+a.z)) break;
+        const p = this.peerWorld(from, 'pos');
+        if (Math.hypot(p.x - a.x, p.z - a.z) > spec.reach + 3) break;
+        const amt = Math.max(0, Math.min(a.t === 'picareta' ? spec.amount : spec.amount * 0.35, +a.a || 0));
+        if (amt > 0) g.digging.apply(a.t, +a.x, +a.z, amt);
+        break;
+      }
+      case 'dgq': if (g.surface.active && Array.isArray(a.ks)) this.send({ t: 'dgc', to: from, c: g.digging.chunksFor(a.ks.map(Number)) }); break;
+      case 'silo': {
+        const c = g.platform.get(a.x, a.y, a.z);
+        if (c?.type !== 'silo') break;
+        const [text, tone] = a.op === 'eject' ? g.digging.ejectText(c) : g.digging.putText(c);
+        this.toastTo(from, text, tone);
+        break;
+      }
       case 'loot': { const got = g.surface.active ? g.surface.relics.loot(String(a.id)) : null; if (got) this.toastTo(from, lootText(got), 'good'); break; }
     }
   }
 
   // ─── Estado do mundo ────────────────────────────────────────────────
   private cellsList() {
-    return [...this.game.platform.cells.values()].map((c) => [c.x, c.y, c.z, c.type, Math.round(c.hp), c.type === 'rede' ? (c.store ?? []).map((s) => s.kind).join(',') : c.type === 'bau' ? encodeChest(c.chest) : '']);
+    return [...this.game.platform.cells.values()].map((c) => [c.x, c.y, c.z, c.type, Math.round(c.hp), c.type === 'rede' ? (c.store ?? []).map((s) => s.kind).join(',') : c.type === 'bau' ? encodeChest(c.chest) : c.type === 'silo' ? String(c.sed ?? 0) : '']);
   }
 
   private worldSnapshot() {
@@ -430,7 +464,7 @@ export class NetSession {
       surv: [s.energy, s.energyCap, s.oxygen, s.oxygenCap, s.food, s.foodCap, s.powerRatio, s.energyIn, s.energyOut, s.capsuleHealth].map((v) => +v.toFixed(2)),
       iv: this.bagsSnapshot(), q: g.crafting.queues,
       unl: { r: [...g.crafting.unlockedRecipes], m: [...g.crafting.unlockedModules], s: g.crafting.scanProgress },
-      deb: g.descent.inAtmosphere ? [] : g.debris.snapshot(), met: g.descent.inAtmosphere ? [] : g.meteors.snapshot(), nodes: g.surface.active ? g.surface.snapshot() : [], mob: g.surface.active ? g.creatures.snapshot() : [], wm: g.surface.active ? g.worms.snapshot() : [], wh: g.surface.active ? g.worms.holesSnapshot() : null, lt: g.surface.active ? g.surface.relics.lootedIdx() : [], we: g.weather.netState(),
+      deb: g.descent.inAtmosphere ? [] : g.debris.snapshot(), met: g.descent.inAtmosphere ? [] : g.meteors.snapshot(), nodes: g.surface.active ? g.surface.snapshot() : [], mob: g.surface.active ? g.creatures.snapshot() : [], wm: g.surface.active ? g.worms.snapshot() : [], wh: g.surface.active ? g.worms.holesSnapshot() : null, dg: g.surface.active ? g.surface.digs.snapshot() : null, lt: g.surface.active ? g.surface.relics.lootedIdx() : [], we: g.weather.netState(),
       ev: [g.events.phase, +g.events.timer.toFixed(1)], eco: [g.eco.memory, g.eco.objectiveIndex],
       pl: [...this.members],
     };
@@ -447,6 +481,7 @@ export class NetSession {
       if (cell) cell.hp = hp;
       if (cell && type === 'rede') this.game.nets.setKinds(cell, kinds ? kinds.split(',') : []);
       if (cell && type === 'bau') cell.chest = decodeChest(kinds ?? '');
+      if (cell && type === 'silo') { cell.sed = Math.max(0, Number(kinds) || 0); siloFill(cell); }
     }
     for (const c of [...P.cells.values()]) if (!keys.has(c.key)) P.remove(c);
   }
@@ -466,6 +501,9 @@ export class NetSession {
     g.nav.cruise = (w.cr as number) ?? 0;
     // pouso/decolagem
     const landed = w.landed as string | null;
+    // o chão cavado vem de quem hospeda (nada do que eu tinha antes de entrar vale)
+    if (first && !g.surface.active) g.surface.digs.load(undefined);
+    g.digging.hostDigs = (w.dg as number[] | null | undefined) ?? null;
     g.descent.mirror((w.ds as DescentNet | undefined) ?? null, first);
     if (landed && !g.surface.active) { const p = planetById(landed); if (p && !g.descent.guestTouchdown()) g.land(p, first, w.seed as number, w.gr as SurfaceGround | null); }
     if (!landed && g.surface.active) g.takeoff();
@@ -559,7 +597,7 @@ export class NetSession {
       this.accW += dt;
       if (this.accW > 1 / 8) { this.accW = 0; this.send({ t: 'w', w: this.worldSnapshot() }); }
       this.accC += dt;
-      const sig = [...g.platform.cells.values()].map((c) => c.key + c.type + (c.store?.length ?? '') + (c.chest ? encodeChest(c.chest) : '')).join('|') + '#' + [...g.platform.wires.list.keys()].join(';');
+      const sig = [...g.platform.cells.values()].map((c) => c.key + c.type + (c.store?.length ?? '') + (c.chest ? encodeChest(c.chest) : '') + (c.sed ?? '')).join('|') + '#' + [...g.platform.wires.list.keys()].join(';');
       if (sig !== this.cellsSig || this.accC > 2) { this.cellsSig = sig; this.accC = 0; this.send({ t: 'cells', cells: this.cellsList(), wires: g.platform.wires.serialize() }); }
     }
 

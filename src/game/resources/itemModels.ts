@@ -264,8 +264,28 @@ export function buildItemModel(id: string): THREE.Group {
       for (const r of [0, 1.1]) g.add(M(new THREE.TorusGeometry(0.3, 0.025, 8, 36), steel).rotateX(Math.PI / 2 + r).rotateY(r * 0.5) as THREE.Mesh);
       break;
     }
-    case 'gancho': case 'martelo': case 'adaga': case 'laser': case 'scanner': case 'rede':
+    case 'gancho': case 'martelo': case 'adaga': case 'laser': case 'scanner': case 'rede': case 'picareta': case 'sugador':
       return toolDisplayModel(id as ToolKind);
+    case 'sedimento': {
+      // monte de terra solta com pedrinhas
+      const soil = std('soil', 0x7d6046, 0, 0.95, { flatShading: true });
+      const soilD = std('soilDark', 0x5c4532, 0, 0.95, { flatShading: true });
+      const pebble = std('pebble', 0x9a948a, 0.1, 0.8, { flatShading: true });
+      const R = rng(57);
+      const mound = M(rockGeo(61, 0.4), soil);
+      mound.scale.set(1.1, 0.55, 1.05);
+      g.add(mound);
+      for (let i = 0; i < 5; i++) {
+        const a = (i / 5) * Math.PI * 2 + R(), r = 0.28 + R() * 0.12;
+        const c = M(rockGeo(70 + i, 0.13 + R() * 0.06), i % 2 ? soilD : soil, Math.cos(a) * r, -0.08 + R() * 0.05, Math.sin(a) * r);
+        g.add(c);
+      }
+      for (let i = 0; i < 6; i++) {
+        const a = R() * Math.PI * 2, r = R() * 0.32;
+        g.add(M(rockGeo(90 + i, 0.04 + R() * 0.04), pebble, Math.cos(a) * r, 0.1 + (0.32 - r) * 0.35, Math.sin(a) * r));
+      }
+      break;
+    }
     case 'tanque_o2': {
       // cilindro branco de pé com faixa azul acesa e válvula no topo
       g.add(M(new THREE.CapsuleGeometry(0.16, 0.42, 6, 20), std('o2tank', 0xeef2f6, 0.35, 0.3)));

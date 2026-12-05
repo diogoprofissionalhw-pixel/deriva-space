@@ -3,7 +3,8 @@ import { RoundedBoxGeometry } from 'three/examples/jsm/geometries/RoundedBoxGeom
 import { buildItemModel } from '../resources/itemModels';
 import { buildTool, TOOL_KINDS, type ToolModel } from '../resources/toolModels';
 
-export type HeldId = 'gancho' | 'martelo' | 'adaga' | 'laser' | 'scanner' | 'rede' | string;
+export type HeldId = 'gancho' | 'martelo' | 'adaga' | 'laser' | 'scanner' | 'rede' | 'picareta' | 'sugador' | string;
+export type ActionKind = 'throw' | 'swing' | 'slash' | 'fire' | 'chop';
 
 const std = (color: number, metal = 0.4, rough = 0.5, extra: Partial<THREE.MeshStandardMaterialParameters> = {}) =>
   new THREE.MeshStandardMaterial({ color, metalness: metal, roughness: rough, ...extra });
@@ -32,12 +33,14 @@ export class ViewModel {
   private switchT = 1;
   private pending: HeldId | null = null;
   private action = 0;
-  private actionKind: 'throw' | 'swing' | 'slash' | 'fire' | 'none' = 'none';
+  private actionKind: ActionKind | 'none' = 'none';
   private sway = new THREE.Vector2();
   private bob = 0;
   /** Cabeça do gancho visível na mão? (some enquanto voa) */
   hookInHand = true;
   firing = false;
+  /** Tanque da ferramenta na mão (0..1): a terra no vidro do sugador. */
+  fill = 0;
   private suitMat!: THREE.MeshStandardMaterial;
   setSuit(color: number) { this.suitMat.color.setHex(color); }
 
@@ -86,7 +89,7 @@ export class ViewModel {
     // Pose de cada uma na mão: as de pistola giram para mirar no centro da tela.
     const poses: Record<string, [number, number, number, number]> = {
       gancho: [0.1, 0.42, -0.08, 0.95], martelo: [0, 0, 0, 1], adaga: [0.08, 0.1, 0, 0.88], laser: [0.1, 0.42, -0.08, 0.95],
-      scanner: [0, 0.25, 0, 1], rede: [0.1, 0.42, -0.08, 0.95],
+      scanner: [0, 0.25, 0, 1], rede: [0.1, 0.42, -0.08, 0.95], picareta: [0, 1.1, 0, 0.8], sugador: [0.1, 0.42, -0.08, 0.95],
     };
     for (const id of TOOL_KINDS) {
       const tool = buildTool(id);
@@ -133,7 +136,7 @@ export class ViewModel {
     this.switchT = 0;
   }
 
-  trigger(kind: 'throw' | 'swing' | 'slash' | 'fire') {
+  trigger(kind: ActionKind) {
     this.actionKind = kind;
     this.action = 1;
   }
@@ -175,7 +178,7 @@ export class ViewModel {
     this.sway.y += (opts.lookDY * 0.0006 - this.sway.y) * Math.min(1, dt * 8);
 
     // animação de ação
-    this.action = Math.max(0, this.action - dt * (this.actionKind === 'fire' ? 8 : this.actionKind === 'slash' ? 2.4 : 3.2));
+    this.action = Math.max(0, this.action - dt * (this.actionKind === 'fire' ? 8 : this.actionKind === 'slash' ? 2.4 : this.actionKind === 'chop' ? 2 : 3.2));
     const a = this.action;
     // ex/ey/ez: braço girando no cotovelo (o antebraço acompanha, sem entrar na frente da câmera);
     // wx/wz: só o pulso (a ferramenta vira, a manga fica onde está)
@@ -196,12 +199,23 @@ export class ViewModel {
       ay = 0.03 * st * k;
       az = -0.05 * st * k;
     }
+    if (this.actionKind === 'chop' && a > 0) {
+      // picareta: levanta, desce com força até o chão e volta
+      const p = 1 - a;
+      const sm = (t: number) => { t = Math.min(1, Math.max(0, t)); return t * t * (3 - 2 * t); };
+      const up = sm(p / 0.3), down = sm((p - 0.3) / 0.16), back = sm((p - 0.58) / 0.42);
+      const k = 1 - back;
+      ex = (0.2 * up - 0.5 * down) * k;
+      wx = (0.55 * up - 1.3 * down) * k;
+      ay = (0.03 * up - 0.05 * down) * k;
+      az = -0.07 * down * k;
+    }
     if (this.firing) { ax = (Math.random() - 0.5) * 0.004; az = 0.01 + (Math.random() - 0.5) * 0.004; }
 
     this.root.position.set(bx + this.sway.x + ax, by - lower + this.sway.y + ay, az);
     this.elbow.rotation.set(ex, ey, ez);
     this.hand.rotation.set(wx, 0, wz);
-    this.tools[this.current]?.update({ time: opts.time, dt, firing: this.firing, hookOut: !this.hookInHand });
+    this.tools[this.current]?.update({ time: opts.time, dt, firing: this.firing, hookOut: !this.hookInHand, fill: this.fill });
   }
 
   render(renderer: THREE.WebGLRenderer) {

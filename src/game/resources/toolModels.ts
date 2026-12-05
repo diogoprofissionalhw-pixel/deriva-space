@@ -9,10 +9,11 @@ import { RoundedBoxGeometry } from 'three/examples/jsm/geometries/RoundedBoxGeom
  * Convenção: o cabo (empunhadura) fica na origem, de pé no eixo +y — é ali que o punho
  * fecha —, e a frente da ferramenta aponta para -z.
  */
-export type ToolKind = 'gancho' | 'martelo' | 'adaga' | 'laser' | 'scanner' | 'rede';
-export const TOOL_KINDS: ToolKind[] = ['gancho', 'martelo', 'adaga', 'laser', 'scanner', 'rede'];
+export type ToolKind = 'gancho' | 'martelo' | 'adaga' | 'laser' | 'scanner' | 'rede' | 'picareta' | 'sugador';
+export const TOOL_KINDS: ToolKind[] = ['gancho', 'martelo', 'adaga', 'laser', 'scanner', 'rede', 'picareta', 'sugador'];
 
-export interface ToolState { time: number; dt: number; firing: boolean; hookOut: boolean }
+/** `fill`: quanto o tanque da ferramenta está cheio (0..1; o sugador mostra a terra no vidro). */
+export interface ToolState { time: number; dt: number; firing: boolean; hookOut: boolean; fill?: number }
 export interface ToolModel {
   group: THREE.Group;
   /** De onde sai a corda, o feixe ou a rede. */
@@ -333,8 +334,113 @@ function buildNetLauncher(): ToolModel {
   };
 }
 
+/**
+ * Picareta de expedição: cabo longo grafite, cabeça de aço escuro com bico curvo para a
+ * frente (-z) e enxó larga atrás, faixa laranja e fio ciano no cabo.
+ */
+function buildPickaxe(): ToolModel {
+  const g = new THREE.Group();
+  grip(g, 0);
+  add(g, cyl(0.03, 0.03, 0.022, 16), ORANGE(), [0, 0.096, 0]);
+  add(g, cyl(0.016, 0.019, 0.3, 14), FRAME(), [0, 0.255, 0]);
+  const strip = glow(0x5eead4, 1.2, true);
+  add(g, box(0.005, 0.22, 0.006, 0.002), strip, [-0.017, 0.25, 0]);
+  add(g, cyl(0.025, 0.025, 0.03, 16), SHELL(), [0, 0.392, 0]);
+  const head = new THREE.Group();
+  head.position.y = 0.43;
+  g.add(head);
+  const metal = shared('pickSteel', () => std(0x8a96a3, 0.75, 0.3));
+  // olho da cabeça (onde o cabo entra)
+  add(head, box(0.05, 0.064, 0.074, 0.012), SHELL());
+  add(head, box(0.054, 0.012, 0.078, 0.004), ORANGE(), [0, 0.026, 0]);
+  add(head, cyl(0.02, 0.02, 0.006, 12), FRAME(), [0, 0.034, 0]);
+  for (const x of [-0.026, 0.026]) add(head, cyl(0.009, 0.009, 0.006, 10), glow(0x5eead4, 1.8), [x, -0.004, 0], [0, 0, Math.PI / 2]);
+  // bico: perfil curvo que desce até a ponta (lado da frente)
+  const pick = new THREE.Shape();
+  pick.moveTo(0.02, 0.026);
+  pick.quadraticCurveTo(0.15, 0.03, 0.25, -0.06);
+  pick.lineTo(0.244, -0.07);
+  pick.quadraticCurveTo(0.14, -0.006, 0.02, -0.024);
+  pick.closePath();
+  const pg = new THREE.ExtrudeGeometry(pick, { depth: 0.02, bevelEnabled: true, bevelThickness: 0.007, bevelSize: 0.005, bevelSegments: 1, curveSegments: 12 });
+  pg.translate(0, 0, -0.01);
+  pg.rotateY(Math.PI / 2);
+  add(head, pg, metal);
+  // enxó (lado de trás): lâmina larga e curta
+  const adze = new THREE.Shape();
+  adze.moveTo(0.02, 0.024);
+  adze.quadraticCurveTo(0.09, 0.02, 0.14, -0.035);
+  adze.lineTo(0.137, -0.05);
+  adze.quadraticCurveTo(0.08, -0.014, 0.02, -0.022);
+  adze.closePath();
+  const ag = new THREE.ExtrudeGeometry(adze, { depth: 0.05, bevelEnabled: true, bevelThickness: 0.005, bevelSize: 0.004, bevelSegments: 1, curveSegments: 10 });
+  ag.translate(0, 0, -0.025);
+  ag.rotateY(-Math.PI / 2);
+  add(head, ag, metal);
+  const tip = new THREE.Object3D();
+  tip.position.set(0, 0.43 - 0.065, -0.25);
+  g.add(tip);
+  return { group: g, tip, update(s) { strip.emissiveIntensity = 1 + Math.sin(s.time * 2.2) * 0.35; } };
+}
+
+/**
+ * Sugador de solo: pistola com motor, tubo comprido e boca larga com hélice e anel
+ * âmbar; o tanque de vidro em cima mostra a terra sugada (sobe com `fill`).
+ */
+function buildSoilVacuum(): ToolModel {
+  const g = new THREE.Group();
+  grip(g, 0.2);
+  trigger(g);
+  // motor
+  add(g, box(0.082, 0.092, 0.2, 0.022), SHELL(), [0, 0.13, -0.02]);
+  add(g, box(0.07, 0.03, 0.16, 0.01), FRAME(), [0, 0.084, -0.03]);
+  for (let i = 0; i < 4; i++) add(g, box(0.086, 0.006, 0.012, 0.002), FRAME(), [0, 0.104 + i * 0.016, 0.075]);
+  add(g, box(0.086, 0.014, 0.03, 0.004), ORANGE(), [0, 0.13, -0.095]);
+  const led = glow(0x5eead4, 2, true);
+  add(g, box(0.006, 0.012, 0.024, 0.002), led, [-0.043, 0.15, 0.02]);
+  // tanque de vidro de pé com a terra dentro
+  const ty = 0.235, th = 0.1;
+  add(g, cyl(0.032, 0.032, th, 20), GLASS(), [0, ty, 0.025]);
+  for (const y of [ty - th / 2, ty + th / 2]) add(g, cyl(0.036, 0.036, 0.014, 20), FRAME(), [0, y, 0.025]);
+  add(g, cyl(0.012, 0.012, 0.02, 10), ORANGE(), [0, ty + th / 2 + 0.014, 0.025]);
+  const dirtMat = new THREE.MeshStandardMaterial({ color: 0x7a5c40, roughness: 0.95, metalness: 0 });
+  const dirt = add(g, cyl(0.028, 0.028, 1, 18), dirtMat, [0, ty - th / 2, 0.025]);
+  // mangueira do tanque até o tubo
+  const hose = new THREE.CatmullRomCurve3([new THREE.Vector3(0, ty + th / 2 + 0.02, 0.025), new THREE.Vector3(0, ty + 0.08, -0.06), new THREE.Vector3(0, 0.2, -0.17), new THREE.Vector3(0, 0.15, -0.2)]);
+  add(g, new THREE.TubeGeometry(hose, 20, 0.009, 8, false), RUBBER());
+  // tubo e boca
+  add(g, cyl(0.026, 0.03, 0.15, 18), FRAME(), [0, 0.13, -0.185], alongZ);
+  for (const z of [-0.14, -0.2]) add(g, new THREE.TorusGeometry(0.029, 0.005, 6, 18), STEEL(), [0, 0.13, z]);
+  const mouthMat = shared('shell2', () => { const m = std(0xe9eef3, 0.1, 0.42); m.side = THREE.DoubleSide; return m; });
+  add(g, new THREE.CylinderGeometry(0.075, 0.032, 0.09, 26, 1, true), mouthMat, [0, 0.13, -0.3], alongZ);
+  add(g, new THREE.CircleGeometry(0.032, 20), RUBBER(), [0, 0.13, -0.256], [0, Math.PI, 0]);
+  const ring = glow(0xffb020, 1.4, true);
+  const tip = add(g, new THREE.TorusGeometry(0.073, 0.006, 8, 30), ring, [0, 0.13, -0.346]);
+  const fan = new THREE.Group();
+  fan.position.set(0, 0.13, -0.27);
+  g.add(fan);
+  for (let i = 0; i < 4; i++) add(fan, box(0.05, 0.012, 0.004, 0.002), STEEL(), [0, 0, 0], [0, 0.3, (i / 4) * Math.PI]);
+  add(fan, cyl(0.01, 0.01, 0.012, 10), ORANGE(), [0, 0, 0], alongZ);
+  let spin = 0;
+  return {
+    group: g, tip,
+    update(s) {
+      spin += s.dt * (s.firing ? 26 : 1.5);
+      fan.rotation.z = spin;
+      ring.emissiveIntensity = s.firing ? 2.6 + Math.sin(s.time * 30) * 0.6 : 1.1 + Math.sin(s.time * 2) * 0.3;
+      const f = Math.max(0, Math.min(1, s.fill ?? 0));
+      dirt.visible = f > 0.01;
+      dirt.scale.y = Math.max(0.001, f * (th - 0.006));
+      dirt.position.y = ty - th / 2 + 0.003 + (f * (th - 0.006)) / 2;
+      led.emissive.setHex(f >= 0.999 ? 0xff4040 : f > 0.75 ? 0xffb020 : 0x5eead4);
+    },
+  };
+}
+
 export function buildTool(id: ToolKind): ToolModel {
   switch (id) {
+    case 'picareta': return buildPickaxe();
+    case 'sugador': return buildSoilVacuum();
     case 'gancho': return buildHookLauncher();
     case 'martelo': return buildHammer();
     case 'adaga': return buildDagger();
@@ -353,11 +459,11 @@ export const ICON_VIEW = new THREE.Vector3(0.55, 0.7, 1).normalize();
  */
 export function toolDisplayModel(id: ToolKind): THREE.Group {
   const t = buildTool(id);
-  t.update({ time: 0.4, dt: 0, firing: false, hookOut: false });
+  t.update({ time: 0.4, dt: 0, firing: false, hookOut: false, fill: id === 'sugador' ? 0.55 : 0 });
   const D = ICON_VIEW;
   const Y = new THREE.Vector3(0, 1, 0).addScaledVector(D, -D.y).normalize();
   const X = new THREE.Vector3().crossVectors(Y, D);
-  const roll = id === 'martelo' ? -0.55 : id === 'adaga' ? -0.75 : id === 'scanner' ? 0 : 0.12;
+  const roll = id === 'martelo' || id === 'picareta' ? -0.55 : id === 'adaga' ? -0.75 : id === 'scanner' ? 0 : 0.12;
   const up = Y.clone().multiplyScalar(Math.cos(roll)).addScaledVector(X, Math.sin(roll));
   const m = new THREE.Matrix4();
   if (id === 'martelo' || id === 'scanner') {
@@ -383,6 +489,6 @@ export function toolDisplayModel(id: ToolKind): THREE.Group {
 export function toolInHand(id: ToolKind): THREE.Group {
   const t = buildTool(id);
   t.update({ time: 0.4, dt: 0, firing: false, hookOut: false });
-  t.group.rotation.set(Math.PI / 2, id === 'martelo' || id === 'adaga' ? 0 : Math.PI, 0);
+  t.group.rotation.set(Math.PI / 2, id === 'martelo' || id === 'adaga' || id === 'picareta' ? 0 : Math.PI, 0);
   return t.group;
 }

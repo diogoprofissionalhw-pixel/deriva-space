@@ -267,6 +267,7 @@ export class BuildMode {
     const above = g.platform.get(cell.x, cell.y + 1, cell.z);
     if (cell.type === 'estrutura' && above && above.type !== 'estrutura') return bus.emit('toast', { text: 'Desmonte primeiro o módulo de cima', tone: 'warn' });
     if (cell.store?.length) g.nets.collect(cell);
+    if (cell.type === 'silo' && (cell.sed ?? 0) > 0) return bus.emit('toast', { text: 'Ejete o sedimento no espaço antes de desmontar o silo', tone: 'warn' });
     if (!this.stillConnected(cell)) return bus.emit('toast', { text: 'Isso separaria parte da plataforma', tone: 'warn' });
     // baú desmontado: o que estava dentro volta para o inventário
     if (cell.chest && applyChestOp(g.inventory, cell.chest, { op: 'takeAll' })) bus.emit('toast', { text: 'O que estava no baú voltou para o inventário', tone: 'info' });

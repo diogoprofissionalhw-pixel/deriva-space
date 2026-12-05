@@ -10,7 +10,7 @@ import { bus } from '../core/EventBus';
 import { ViewModel } from './ViewModel';
 import { makeHookHead } from '../resources/toolModels';
 
-export type ToolId = 'gancho' | 'martelo' | 'adaga' | 'laser' | 'scanner' | 'rede';
+export type ToolId = 'gancho' | 'martelo' | 'adaga' | 'laser' | 'scanner' | 'rede' | 'picareta' | 'sugador';
 
 export const TOOL_INFO: Record<ToolId, { nome: string; alcance: number }> = {
   gancho: { nome: 'Lançador de gancho', alcance: 42 },
@@ -19,8 +19,10 @@ export const TOOL_INFO: Record<ToolId, { nome: string; alcance: number }> = {
   laser: { nome: 'Laser de corte', alcance: 30 },
   scanner: { nome: 'Scanner', alcance: 25 },
   rede: { nome: 'Rede de captura', alcance: 45 },
+  picareta: { nome: 'Picareta de expedição', alcance: 4.2 },
+  sugador: { nome: 'Sugador de solo', alcance: 7 },
 };
-export const TOOL_ORDER: ToolId[] = ['gancho', 'martelo', 'adaga', 'laser', 'scanner', 'rede'];
+export const TOOL_ORDER: ToolId[] = ['gancho', 'martelo', 'adaga', 'laser', 'scanner', 'rede', 'picareta', 'sugador'];
 /** Ferramentas que todo mundo tem desde o começo (não somem do inventário). */
 const ALWAYS: ToolId[] = ['martelo'];
 export { HOTBAR_SIZE };
@@ -34,6 +36,8 @@ export interface ToolHandlers {
   scanner?: (target: Target | null, holding: boolean, dt: number) => void;
   rede?: (target: Target | null) => void;
   adaga?: (target: Target | null) => void;
+  /** Picareta e sugador (todo quadro com eles na mão). `fire`: golpe da picareta neste quadro / clique segurado do sugador. */
+  dig?: (tool: 'picareta' | 'sugador', fire: boolean, dt: number) => void;
 }
 
 type HookState = 'idle' | 'flying' | 'latched' | 'returning';
@@ -73,6 +77,9 @@ export class Tools {
   private lastHeld = '';
   /** Tempo até o próximo golpe de adaga. */
   private swordCd = 0;
+  /** Picareta: tempo até o próximo golpe e até a ponta bater no chão (meio da animação). */
+  private pickCd = 0;
+  private pickHit = -1;
   private lastAimed: Target | null = null;
   private tmpA = new THREE.Vector3();
   private tmpV = new THREE.Vector3();
@@ -183,7 +190,7 @@ export class Tools {
 
     const cur = this.current;
     const info = cur ? TOOL_INFO[cur] : null;
-    this.aimed = !info || inp.uiCapture || cur === 'martelo' ? null
+    this.aimed = !info || inp.uiCapture || cur === 'martelo' || cur === 'picareta' || cur === 'sugador' ? null
       : this.findTarget(info.alcance + (cur === 'adaga' ? 1.2 : 0), (t) => (cur === 'gancho' ? t.hookable && !t.hooked : cur === 'rede' ? !t.hooked : cur === 'adaga' ? !!t.creature : true));
     if (this.aimed !== this.lastAimed) {
       if (this.lastAimed) this.setOutline(this.lastAimed, false);
@@ -193,6 +200,8 @@ export class Tools {
     this.beam.visible = false;
     this.viewModel.firing = false;
     this.swordCd = Math.max(0, this.swordCd - dt);
+    this.pickCd = Math.max(0, this.pickCd - dt);
+    if (cur !== 'picareta') this.pickHit = -1;
 
     if (!inp.uiCapture) {
       switch (cur) {
@@ -216,6 +225,21 @@ export class Tools {
             this.viewModel.trigger('slash');
             this.handlers.adaga?.(this.aimed);
           }
+          break;
+        case 'picareta': {
+          // segurar o clique continua cavando; a ponta bate no chão no meio do golpe
+          let fire = false;
+          if (this.pickHit >= 0) { this.pickHit -= dt; if (this.pickHit < 0) fire = true; }
+          if ((inp.mouseClicked(0) || inp.mouseHeld(0)) && this.pickCd <= 0) {
+            this.pickCd = 0.55;
+            this.pickHit = 0.19;
+            this.viewModel.trigger('chop');
+          }
+          this.handlers.dig?.('picareta', fire, dt);
+          break;
+        }
+        case 'sugador':
+          this.handlers.dig?.('sugador', inp.mouseHeld(0), dt);
           break;
         default: {
           const slot = this.slots[this.selected];

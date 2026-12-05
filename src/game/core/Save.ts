@@ -7,6 +7,8 @@ import { planetById } from '../world/planets';
 import type { SurfaceGround } from '../world/Surface';
 import type { WormMarks } from '../world/Worms';
 import { cleanChest, usedSlots, type ChestSlot } from '../platform/Chest';
+import type { DigMarks } from '../world/groundDigs';
+import { SILO_CAP, siloFill } from '../world/Digging';
 
 /** Dados de cada jogo: `deriva.save.v2:<id>`. Antes havia um único jogo em `deriva.save.v2`. */
 const OLD_KEY = 'deriva.save.v2';
@@ -46,9 +48,11 @@ interface SaveData {
   gear?: Record<string, string | null>;
   /** Buracos e túneis das minhocas da morte, por planeta (coordenadas do mapa). */
   worms?: Record<string, WormMarks>;
+  /** Chão cavado com a picareta e o sugador, por planeta (ver `GroundDigs`). */
+  digs?: DigMarks;
   /** Inventário de cada convidado do jogo em grupo, pelo nome (quem hospeda guarda). */
   players?: Record<string, Record<string, number>>;
-  cells: { x: number; y: number; z: number; type: ModuleId; hp: number; store?: { kind: string; loot: Record<string, number> }[]; chest?: ChestSlot[] }[];
+  cells: { x: number; y: number; z: number; type: ModuleId; hp: number; store?: { kind: string; loot: Record<string, number> }[]; chest?: ChestSlot[]; sed?: number }[];
   survival: Record<string, number>;
   crafting: { queues: Record<StationId, Job[]>; recipes: string[]; modules: ModuleId[]; scans: Record<string, number> };
   eco: { memory: number; flags: string[]; logs: string[]; objective: number };
@@ -149,8 +153,9 @@ export const Save = {
       slots: [...g.inventory.slots],
       gear: { ...g.inventory.gear },
       worms: g.worms.marks,
+      digs: g.surface.digs.save(),
       ...(g.bags.size ? { players: Object.fromEntries([...g.bags].map(([k, inv]) => [k, { ...inv.items }])) } : {}),
-      cells: [...g.platform.cells.values()].map((c) => ({ x: c.x, y: c.y, z: c.z, type: c.type, hp: c.hp, ...(c.store?.length ? { store: c.store } : {}), ...(usedSlots(c.chest) ? { chest: c.chest } : {}) })),
+      cells: [...g.platform.cells.values()].map((c) => ({ x: c.x, y: c.y, z: c.z, type: c.type, hp: c.hp, ...(c.store?.length ? { store: c.store } : {}), ...(usedSlots(c.chest) ? { chest: c.chest } : {}), ...(c.sed ? { sed: c.sed } : {}) })),
       survival: Object.fromEntries(SURVIVAL_KEYS.map((k) => [k, s[k]])),
       crafting: { queues: g.crafting.queues, recipes: [...g.crafting.unlockedRecipes], modules: [...g.crafting.unlockedModules], scans: g.crafting.scanProgress },
       eco: { memory: g.eco.memory, flags: [...g.eco.flags], logs: g.eco.logsFound, objective: g.eco.objectiveIndex },
@@ -213,12 +218,14 @@ export const Save = {
       cell.hp = c.hp;
       if (c.store?.length) { cell.store = c.store; g.nets.refreshView(cell); }
       if (c.chest) cell.chest = cleanChest(c.chest);
+      if (cell.type === 'silo') { cell.sed = Math.max(0, Math.min(SILO_CAP, Math.floor(Number(c.sed) || 0))); siloFill(cell); }
     }
     // saves de antes dos fios: liga tudo automaticamente para nada parar de funcionar
     if (data.wires) g.platform.wires.apply(data.wires);
     else g.platform.wires.autoWire();
     // buracos e túneis das minhocas (antes de montar o chão)
     g.worms.marks = data.worms && typeof data.worms === 'object' ? data.worms : {};
+    g.surface.digs.load(data.digs);
     // pousado: o chão é montado depois das peças (a área plana cobre a plataforma inteira)
     if (landed) g.land(landed, true, undefined, ground);
     g.nav.cruise = data.cruise ?? 0;

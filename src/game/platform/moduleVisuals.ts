@@ -9,7 +9,7 @@ const BASE = -CELL / 2; // módulos ficam apoiados no piso da célula de baixo
 
 /** Caixa de colisão dos módulos: largura (x/z) e altura a partir do piso. */
 export const MODULE_BOX: Record<Exclude<ModuleId, 'estrutura'>, { w: number; h: number }> = {
-  rede: { w: CELL, h: 0.3 }, bau: { w: 1.1, h: 0.85 },
+  rede: { w: CELL, h: 0.3 }, bau: { w: 1.1, h: 0.85 }, silo: { w: 1.5, h: 2.25 },
   capsula: { w: 1.7, h: 2.3 }, fabricador: { w: 1.8, h: 1.25 }, painel_solar: { w: 0.5, h: 1.6 },
   gerador: { w: 1.5, h: 2.1 }, coletor_h: { w: 1.2, h: 2.2 }, tanque_algas: { w: 1.5, h: 2.1 },
   acumulador: { w: 1.6, h: 1.3 }, dormitorio: { w: 2.0, h: 2.0 }, estufa: { w: 2.0, h: 2.0 },
@@ -85,6 +85,71 @@ export function buildModuleVisual(type: ModuleId, glow: THREE.MeshStandardMateri
       add(mesh(new RoundedBoxGeometry(0.2, 0.2, 0.06, 2, 0.02), accent), 0, 0.6, 0.36);
       const lock = add(mesh(new THREE.SphereGeometry(0.035, 10, 8), std(0x331a00, 0, 0.5, { emissive: 0xffb020, emissiveIntensity: 2 })), 0, 0.6, 0.4);
       g.userData.animate = (t: number) => { (lock.material as THREE.MeshStandardMaterial).emissiveIntensity = 1.2 + Math.sin(t * 2) * 0.8; };
+      break;
+    }
+    case 'silo': {
+      // tanque de pé com funil em cima (onde se joga a terra), visor do nível na frente (+z),
+      // painel com o botão vermelho de ejetar ao lado e a calha de saída atrás
+      const accent = std(0xff8c1a, 0.3, 0.4);
+      const H = 1.45, Y0 = 0.14, R = 0.58;
+      add(mesh(new THREE.CylinderGeometry(R, R, H, 28), body), 0, Y0 + H / 2, 0);
+      for (const y of [Y0 + 0.08, Y0 + H * 0.5, Y0 + H - 0.06]) add(mesh(new THREE.TorusGeometry(R + 0.012, 0.035, 8, 32), dark), 0, y, 0).rotation.x = Math.PI / 2;
+      add(mesh(new THREE.TorusGeometry(R + 0.016, 0.022, 6, 32), accent), 0, Y0 + H * 0.5 + 0.09, 0).rotation.x = Math.PI / 2;
+      // ombro e funil
+      add(mesh(new THREE.CylinderGeometry(0.3, R, 0.32, 28), white), 0, Y0 + H + 0.16, 0);
+      add(mesh(new THREE.CylinderGeometry(0.46, 0.26, 0.26, 28, 1, true), std(0x9aa6b4, 0.7, 0.35, { side: THREE.DoubleSide })), 0, Y0 + H + 0.45, 0);
+      add(mesh(new THREE.CircleGeometry(0.26, 24), std(0x0e0c0a, 0.2, 0.9)), 0, Y0 + H + 0.33, 0).rotation.x = -Math.PI / 2;
+      add(mesh(new THREE.TorusGeometry(0.46, 0.025, 8, 32), glow), 0, Y0 + H + 0.58, 0).rotation.x = Math.PI / 2;
+      // visor do nível (frente): moldura, vidro escuro e a terra subindo por dentro
+      const VH = 1.08, VY = Y0 + 0.2;
+      add(mesh(new RoundedBoxGeometry(0.3, VH + 0.1, 0.1, 2, 0.03), dark), 0, VY + VH / 2, R - 0.02);
+      add(mesh(new THREE.PlaneGeometry(0.2, VH), std(0x050608, 0.1, 0.2)), 0, VY + VH / 2, R + 0.035);
+      const dirtMat = std(0x7a5c40, 0, 0.95, { emissive: 0x3a2410, emissiveIntensity: 0.25 });
+      const dirt = add(mesh(new THREE.PlaneGeometry(0.2, 1), dirtMat), 0, VY, R + 0.04);
+      const level = add(mesh(new THREE.PlaneGeometry(0.22, 0.018), glow), 0, VY, R + 0.045);
+      for (let i = 1; i < 4; i++) add(mesh(new THREE.PlaneGeometry(0.05, 0.008), white), 0.13, VY + (VH * i) / 4, R + 0.042);
+      add(mesh(new THREE.PlaneGeometry(0.2, VH), glass(0xbfe8ff, 0.18)), 0, VY + VH / 2, R + 0.05);
+      // painel de ejeção (+x): botão vermelho com aro amarelo e luz de "pronto"
+      add(mesh(new RoundedBoxGeometry(0.12, 0.42, 0.34, 2, 0.03), dark), R + 0.02, Y0 + 0.95, 0);
+      add(mesh(new THREE.CylinderGeometry(0.085, 0.085, 0.03, 20), std(0xffd23f, 0.3, 0.4)), R + 0.09, Y0 + 1.0, 0).rotation.z = Math.PI / 2;
+      const btnMat = std(0x400404, 0.1, 0.4, { emissive: 0xff2020, emissiveIntensity: 1 });
+      const btn = add(mesh(new THREE.CylinderGeometry(0.06, 0.065, 0.05, 18), btnMat), R + 0.115, Y0 + 1.0, 0);
+      btn.rotation.z = Math.PI / 2;
+      const ready = std(0x08202a, 0.1, 0.4, { emissive: 0x3cff9e, emissiveIntensity: 0 });
+      add(mesh(new THREE.SphereGeometry(0.025, 10, 8), ready), R + 0.09, Y0 + 0.82, 0.09);
+      for (let i = 0; i < 3; i++) add(mesh(new THREE.BoxGeometry(0.01, 0.012, 0.16), white), R + 0.085, Y0 + 1.12 + i * 0.03, 0);
+      // calha de saída (atrás, -z): cano que sai do tanque, sobe e termina numa boca com anel
+      const pipe = std(0x9aa6b4, 0.75, 0.3);
+      const curve = new THREE.CatmullRomCurve3([new THREE.Vector3(0, Y0 + 0.55, -R + 0.05), new THREE.Vector3(0, Y0 + 0.6, -R - 0.25), new THREE.Vector3(0, Y0 + 0.9, -R - 0.45), new THREE.Vector3(0, Y0 + 1.25, -R - 0.55)]);
+      const tube = add(mesh(new THREE.TubeGeometry(curve, 24, 0.09, 12, false), pipe), 0, 0, 0);
+      tube.position.y = BASE;
+      const mouth = add(mesh(new THREE.CylinderGeometry(0.15, 0.1, 0.16, 18, 1, true), std(0x3a4049, 0.6, 0.4, { side: THREE.DoubleSide })), 0, Y0 + 1.32, -R - 0.57);
+      mouth.rotation.x = -0.25;
+      const ring = add(mesh(new THREE.TorusGeometry(0.15, 0.02, 8, 24), glow), 0, Y0 + 1.4, -R - 0.59);
+      ring.rotation.x = Math.PI / 2 - 0.25;
+      const nozzle = new THREE.Object3D();
+      add(nozzle, 0, Y0 + 1.42, -R - 0.6);
+      g.updateMatrixWorld(true);
+      nozzle.lookAt(nozzle.position.clone().add(new THREE.Vector3(0, 0.75, -1)));
+      g.userData.nozzle = nozzle;
+      let shown = -1, ejectT = 0;
+      g.userData.animate = (t: number) => {
+        const f = Math.max(0, Math.min(1, g.userData.fill ?? 0));
+        if (f !== shown) {
+          shown = f;
+          dirt.visible = f > 0.002;
+          dirt.scale.y = Math.max(0.001, f * VH);
+          dirt.position.y = BASE + VY + (f * VH) / 2;
+          level.position.y = BASE + VY + f * VH;
+        }
+        // depois de ejetar, o botão e o anel da calha piscam por um tempo
+        if (g.userData.ejected) { ejectT = t; g.userData.ejected = false; }
+        const e = Math.max(0, 1 - (t - ejectT) / 2.5);
+        btnMat.emissiveIntensity = e > 0 ? 3 + Math.sin(t * 30) * 1.5 : f > 0 ? 1 + Math.sin(t * 2.5) * 0.6 : 0.35;
+        (ring.material as THREE.MeshStandardMaterial).emissiveIntensity = e > 0 ? 3 * e + 1 : (ring.material as THREE.MeshStandardMaterial).emissiveIntensity;
+        ready.emissiveIntensity = f >= 0.999 ? (Math.sin(t * 6) > 0 ? 2 : 0.2) : f > 0 ? 1.4 : 0.15;
+        ready.emissive.setHex(f >= 0.999 ? 0xff4040 : 0x3cff9e);
+      };
       break;
     }
     case 'capsula': {

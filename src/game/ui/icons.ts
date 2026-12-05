@@ -134,6 +134,20 @@ function flatIcon(id: string): string {
       g.fillStyle = '#dbe5ef'; g.beginPath(); g.moveTo(-6, 10); g.lineTo(-6, -24); g.lineTo(0, -34); g.lineTo(6, -24); g.lineTo(6, 10); g.fill();
       glow('#5eead4', 10); g.fillStyle = '#5eead4'; g.fillRect(-1.5, -22, 3, 28); noGlow();
       break;
+    case 'picareta':
+      g.rotate(-0.6);
+      g.fillStyle = '#3b4450'; g.fillRect(-4, -18, 8, 52);
+      g.fillStyle = '#8a96a3'; g.beginPath(); g.moveTo(-6, -26); g.quadraticCurveTo(-26, -26, -38, -10); g.lineTo(-6, -16); g.closePath(); g.fill();
+      g.beginPath(); g.moveTo(6, -26); g.quadraticCurveTo(20, -24, 26, -14); g.lineTo(6, -16); g.closePath(); g.fill();
+      g.fillStyle = '#ff8c1a'; g.fillRect(-7, -28, 14, 12);
+      break;
+    case 'sugador':
+      g.fillStyle = '#dfe5ec'; g.beginPath(); g.roundRect(-20, -12, 34, 22, 6); g.fill();
+      g.fillStyle = '#3b4450'; g.fillRect(-16, 8, 10, 20); g.fillRect(12, -6, 12, 10);
+      g.fillStyle = '#dfe5ec'; g.beginPath(); g.moveTo(22, -12); g.lineTo(34, -20); g.lineTo(34, 18); g.lineTo(22, 10); g.fill();
+      glow('#ffb020', 12); g.fillStyle = '#ffb020'; g.fillRect(33, -18, 3, 34); noGlow();
+      g.fillStyle = '#7a5c40'; g.fillRect(-14, -26, 14, 12);
+      break;
     case 'laser':
       g.fillStyle = '#3a414a'; g.beginPath(); g.roundRect(-30, -12, 46, 20, 6); g.fill();
       g.fillRect(-24, 4, 12, 22);

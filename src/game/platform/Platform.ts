@@ -28,6 +28,8 @@ export interface Cell {
   storeView?: THREE.Group;
   /** Mini baú espacial: 20 espaços. */
   chest?: ChestSlot[];
+  /** Silo de sedimentos: quanto sedimento guarda. */
+  sed?: number;
 }
 
 const key = (x: number, y: number, z: number) => `${x},${y},${z}`;

@@ -16,6 +16,8 @@ import { HUD } from '../ui/HUD';
 import { Crafting } from '../crafting/Crafting';
 import { CraftUI } from '../ui/CraftUI';
 import { ChestUI } from '../ui/ChestUI';
+import { SiloUI } from '../ui/SiloUI';
+import { Digging, isDigTool, SILO_CAP } from '../world/Digging';
 import { CHEST_SLOTS, usedSlots } from '../platform/Chest';
 import { InventoryUI } from '../ui/InventoryUI';
 import { Menu } from '../ui/Menu';
@@ -88,6 +90,9 @@ export class Game {
   readonly crafting: Crafting;
   readonly craftUI: CraftUI;
   readonly chestUI: ChestUI;
+  readonly siloUI: SiloUI;
+  /** Picareta, sugador e silo de sedimentos. */
+  readonly digging: Digging;
   readonly inventoryUI: InventoryUI;
   readonly survival: Survival;
   readonly build: BuildMode;
@@ -236,6 +241,7 @@ export class Game {
     this.hud = new HUD(this);
     this.craftUI = new CraftUI(this);
     this.chestUI = new ChestUI(this);
+    this.siloUI = new SiloUI(this);
     this.inventoryUI = new InventoryUI(this);
     this.nav = new Navigation(this);
     this.surface = new Surface(this);
@@ -249,6 +255,8 @@ export class Game {
     // sinalizador batendo no chão e queimando: isca para as minhocas
     this.flares.onImpact = (p) => this.worms.noiseAt(p.x, p.z, 1.4, 0.8);
     this.tools.handlers.adaga = (t) => this.swingSword(t);
+    this.digging = new Digging(this);
+    this.tools.handlers.dig = (t, fire, dt) => this.digging.use(t, fire, dt);
     this.tools.onUseItem = (id) => this.useItem(id);
     this.starMap = new StarMap(this);
     this.survival.planet = () => this.surface.planet;
@@ -340,6 +348,10 @@ export class Game {
         if (this.net?.isGuest) this.net.act({ k: 'collect', x: c.x, y: c.y, z: c.z });
         else this.nets.collect(c);
       }
+    } else if (c?.type === 'silo') {
+      const n = c.sed ?? 0;
+      this.hud.setHint(`Silo de sedimentos · <b>${n}/${SILO_CAP}</b> · <kbd>E</kbd> ${this.inventory.count('sedimento') >= 1 ? 'descarregar' : 'abrir'}`);
+      if (this.input.wasPressed('KeyE')) this.siloUI.openFor(c);
     } else if (c?.type === 'bau') {
       this.hud.setHint(`Mini baú espacial · ${usedSlots(c.chest)}/${CHEST_SLOTS} espaços · <kbd>E</kbd> abrir`);
       if (this.input.wasPressed('KeyE')) this.chestUI.openFor(c);
@@ -358,7 +370,8 @@ export class Game {
       this.hud.setHint(`${def.nome}${tag}${c.issue ? ` · <span class="bad">${c.issue}</span>` : ''}${c.hp < def.hp * 0.6 ? ' · <span class="bad">danificado</span>' : ''}`);
     } else if (!c && this.surface?.active && this.wreckChest()) {
       // baú de nave (Hydra)
-    } else this.hud.setHint('');
+    } else if (!c && isDigTool(this.tools.current)) this.hud.setHint(this.digging.hint(this.tools.current));
+    else this.hud.setHint('');
   }
 
   /** Baú de nave na mira: dica e [E] abre (os itens vão para a mochila de quem abriu). */
@@ -778,6 +791,7 @@ export class Game {
     this.weather.update(dt);
     this.flares.update(dt, this.time);
     this.effects.update(dt);
+    this.digging.update(dt);
     this.updateLamp(dt);
     this.eco.update(dt);
     this.platform.animate(this.time);
@@ -813,6 +827,7 @@ export class Game {
     this.weather.guestUpdate(dt);
     this.flares.update(dt, this.time);
     this.effects.update(dt);
+    this.digging.update(dt);
     this.updateLamp(dt);
     this.eco.update(dt);
     this.platform.animate(this.time);

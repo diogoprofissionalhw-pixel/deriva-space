@@ -12,6 +12,8 @@ import { HeightFog } from './heightFog';
 import { SurfaceMood } from './SurfaceMood';
 import { Relics } from './Relics';
 import { WormHoles, HOLE_REACH } from './wormHoles';
+import { GroundPatches } from './groundPatches';
+import { GroundDigs, DIG_STEP } from './groundDigs';
 import { detailOrigin, withDetail } from './groundDetail';
 import { config } from '../core/Settings';
 import { mergeGeometries, mergeVertices } from 'three/examples/jsm/utils/BufferGeometryUtils.js';
@@ -96,6 +98,7 @@ interface ScatterOpts {
 /** Lado do terreno detalhado (m) e até onde dá para andar a partir do ponto de pouso. */
 const SIZE = 900;
 const LIMIT = 420;
+interface DigPending { areas: [number, number, number][]; before: Map<number, Float32Array | null>; since: number }
 /** Até onde dá para andar a partir do ponto de pouso (m). */
 export const WALK_LIMIT = LIMIT;
 /** Terreno distante (baixa resolução) até o horizonte, visto durante a descida. */
@@ -167,6 +170,12 @@ export class Surface implements TargetSource {
   weatherFog: { color: THREE.Color; density: number; k: number } | null = null;
   /** Buracos das minhocas da morte (ver `wormHoles.ts`). */
   readonly holes: WormHoles;
+  /** O que os jogadores cavaram (picareta e sugador; ver `Digging`). */
+  readonly digs = new GroundDigs();
+  /** Retalhos finos do chão onde ele mudou (buracos e escavações). */
+  private patches: GroundPatches;
+  /** Escavação ainda não desenhada: áreas mexidas e o chão de antes (ver `flushDigs`). */
+  private digPending: DigPending | null = null;
   /** Malha principal do terreno (os buracos apagam quadrados dela; as trilhas escurecem a cor). */
   private nearInfo: { geo: THREE.BufferGeometry; segs: number; step: number; x0: number; z0: number; quad: Int32Array; base: Float32Array } | null = null;
   private groundMat: THREE.Material | null = null;
@@ -182,13 +191,24 @@ export class Surface implements TargetSource {
     this.mood = new SurfaceMood(game);
     this.relics = new Relics(game, this);
     const self = this;
-    this.holes = new WormHoles({
+    this.patches = new GroundPatches({
       get group() { return self.group; },
       get material() { return self.groundMat!; },
-      get rockColor() { return self.rockColor; },
       get near() { return self.nearInfo; },
       rawHeight: (x, z) => this.flatHeight(x, z),
-      groundColor: (x, z, y, slope, out) => this.groundColor(x, z, y, slope, out),
+      offset: (x, z) => this.holes.offset(x, z) + this.digs.offset(x, z),
+      shade: (x, z, y, slope, out) => {
+        this.groundColor(x, z, y, slope, out);
+        this.digs.tint(x, z, out);
+        this.holes.tint(x, z, out);
+        return out;
+      },
+    });
+    this.holes = new WormHoles({
+      get group() { return self.group; },
+      get rockColor() { return self.rockColor; },
+      rawHeight: (x, z) => this.flatHeight(x, z) + this.digs.offset(x, z),
+      patch: (areas, all) => { if (all) this.patches.refreshAll(areas); else this.patches.mark(areas); },
       changed: (x, z, r, before) => this.groundChanged(x, z, r, before),
     });
   }
@@ -304,9 +324,62 @@ export class Surface implements TargetSource {
     return pos.y < (r.C + r.T) / 2 ? s.cave : null;
   }
 
-  /** Altura do chão (mundo) em x,z (com os buracos das minhocas). */
+  /** Altura do chão (mundo) em x,z (com os buracos das minhocas e o que foi cavado). */
   heightAt(x: number, z: number): number {
-    return this.flatHeight(x, z) + this.holes.offset(x, z);
+    return this.flatHeight(x, z) + this.holes.offset(x, z) + this.digs.offset(x, z);
+  }
+
+  /** Chão afundado (buraco ou escavação): pedras e plantas dali somem. */
+  private sunk(x: number, z: number) {
+    return this.holes.inside(x, z, 1.1) || this.digs.offset(x, z) < -0.3;
+  }
+
+  /** Dá para cavar em (x, z)? (`null` = sim; senão o motivo) */
+  digBlock(x: number, z: number, r: number): string | null {
+    if (!this.def || !this.pad || !this.planet) return 'Só dá para cavar no chão dos planetas';
+    const pd = this.pad;
+    if (Math.hypot(x - pd.x, z - pd.z) < pd.r + 2 + r) return 'Perto demais da nave';
+    if (Math.hypot(x - this.center.x, z - this.center.z) > LIMIT - 6) return 'Longe demais da nave';
+    if (this.caveNear(x, z, r + 3)) return 'Rocha de caverna: não dá para cavar aqui';
+    if (this.relics.near(x, z, r + 0.5)) return 'Destroços no caminho';
+    return null;
+  }
+
+  /** Quem hospeda: cava em (x, z). Devolve o volume tirado (m³). O desenho vem em `flushDigs`. */
+  dig(x: number, z: number, r: number, amount: number): number {
+    const p = this.pendingDig();
+    const vol = this.digs.brush(x, z, r, amount, p.before);
+    if (vol > 0) p.areas.push([x, z, r + DIG_STEP * 2 + 0.3]);
+    return vol;
+  }
+
+  /** Convidado: blocos de escavação vindos de quem hospeda (`null` = apagar). */
+  applyDigChunks(list: [number, number, string | null][]) {
+    const p = this.pendingDig();
+    for (const [k, v, data] of list) {
+      this.digs.setChunk(k, data, v, p.before);
+      p.areas.push(this.digs.area(k));
+    }
+    this.flushDigs(true);
+  }
+
+  private pendingDig(): DigPending {
+    return (this.digPending ??= { areas: [], before: new Map(), since: performance.now() });
+  }
+
+  /** Desenha o que foi cavado (no máximo ~8 vezes por segundo) e acerta pedras e recursos. */
+  flushDigs(now = false) {
+    const p = this.digPending;
+    if (!p) return;
+    if (!p.areas.length) { this.digPending = null; return; }
+    if (!now && performance.now() - p.since < 120) return;
+    this.digPending = null;
+    if (!this.nearInfo) return;
+    this.patches.mark(p.areas);
+    let x0 = Infinity, x1 = -Infinity, z0 = Infinity, z1 = -Infinity;
+    for (const [x, z, r] of p.areas) { x0 = Math.min(x0, x - r); x1 = Math.max(x1, x + r); z0 = Math.min(z0, z - r); z1 = Math.max(z1, z + r); }
+    const before = (x: number, z: number) => this.flatHeight(x, z) + this.holes.offset(x, z) + this.digs.offsetBefore(x, z, p.before);
+    this.groundChanged((x0 + x1) / 2, (z0 + z1) / 2, Math.hypot(x1 - x0, z1 - z0) / 2, before);
   }
 
   /**
@@ -378,7 +451,7 @@ export class Surface implements TargetSource {
         inst.getMatrixAt(k, m);
         m.decompose(p, q, sc);
         if (Math.abs(p.x - x) > r || Math.abs(p.z - z) > r || Math.hypot(p.x - x, p.z - z) > r) continue;
-        if (this.holes.inside(p.x, p.z, 1.1)) sc.setScalar(0);
+        if (this.sunk(p.x, p.z)) sc.setScalar(0);
         else p.y += this.heightAt(p.x, p.z) - before(p.x, p.z);
         inst.setMatrixAt(k, m.compose(p, q, sc));
         dirty = true;
@@ -390,7 +463,7 @@ export class Surface implements TargetSource {
       const k = this.solidKey(ci + di, cj + dj);
       const list = this.solids.get(k);
       if (!list) continue;
-      const keep = list.filter((sd) => !this.holes.inside(sd.x, sd.z, 1.1));
+      const keep = list.filter((sd) => !this.sunk(sd.x, sd.z));
       for (const sd of keep) if (Math.hypot(sd.x - x, sd.z - z) < r) sd.y += this.heightAt(sd.x, sd.z) - before(sd.x, sd.z);
       this.solids.set(k, keep);
     }
@@ -585,6 +658,8 @@ export class Surface implements TargetSource {
     this.rockColor.setHex(ROCK[planet.id] ?? 0x45484e);
     this.caves.layout(planet, seed, origin.x, origin.z, this.anchor.x, this.anchor.z);
     this.holes.clear();
+    // o que já foi cavado neste planeta (coordenadas do mapa → mundo)
+    this.digs.enter(planet.id, this.anchor.x - this.origin.x, this.anchor.z - this.origin.z);
     this.rebuild();
     g.scene.add(this.group);
     this.saved ??= { bg: g.scene.background as THREE.Color, fog: g.scene.fog };
@@ -707,10 +782,13 @@ export class Surface implements TargetSource {
     this.planet = null;
     this.pad = null;
     this.holes.clear();
+    this.digs.leave();
+    this.digPending = null;
   }
 
   private clear() {
     this.vertH.clear();
+    this.patches.reset();
     this.solids.clear();
     this.game.creatures?.clear();
     this.game.worms?.clear();
@@ -742,8 +820,9 @@ export class Surface implements TargetSource {
     const near = this.terrainMesh(SIZE, segs, 0, 0, ground);
     near.castShadow = true;
     this.group.add(near);
-    // buracos das minhocas que já existiam aqui
+    // buracos das minhocas e o que foi cavado aqui antes
     this.holes.rebuild();
+    this.patches.mark([...this.holes.areas(), ...this.digs.areas()]);
     this.group.add(this.terrainMesh(FAR, 110, SIZE / 2 - 40, p.relevo * 0.5 + 2, ground));
     const host = {
       planet: p,
@@ -1168,6 +1247,7 @@ export class Surface implements TargetSource {
   update(dt: number, pullTo: THREE.Vector3, onCollected: (loot: Record<string, number>, node: Target) => void) {
     if (this.def) { this.mood.update(dt); this.updateShadows(dt); }
     if (!this.planet) return;
+    this.flushDigs();
     this.applyFog();
     this.relics.update(dt);
     const t = this.game.time;
