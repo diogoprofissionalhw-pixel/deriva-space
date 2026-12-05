@@ -442,7 +442,7 @@ const WEB_U = 7, WEB_C = 6;
 const wa = new THREE.Vector3(), wb = new THREE.Vector3(), wp = new THREE.Vector3();
 const vx = new THREE.Vector3(), vy = new THREE.Vector3(), vz = new THREE.Vector3();
 const RED = new THREE.Color(0xff2a10);
-const FILL = new THREE.Color(0x2f2c35);
+const FILL = new THREE.Color(0x1f1d23);
 
 export class DeathWormModel {
   readonly root = new THREE.Group();
