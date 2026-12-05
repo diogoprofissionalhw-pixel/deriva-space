@@ -29,7 +29,7 @@ export const RECIPES: Recipe[] = [
   { id: 'scanner', nome: 'Scanner de fragmentos', estacao: 'basico', custo: { placa: 2, fiacao: 2, painel: 1 }, produz: { scanner: 1 }, tempo: 8, unica: true, descricao: 'Escaneia destroços de naves para desbloquear receitas.' },
   { id: 'bateria', nome: 'Bateria', estacao: 'basico', custo: { cristal: 1, fiacao: 1 }, produz: { bateria: 1 }, tempo: 5, descricao: 'Célula de cristal de energia.' },
   { id: 'laser', nome: 'Laser de corte', estacao: 'basico', custo: { placa: 3, fiacao: 3, painel: 1 }, produz: { laser: 1 }, tempo: 10, unica: true, descricao: 'Minera meteoros à distância. Consome energia da plataforma.' },
-  { id: 'picareta', nome: 'Picareta de expedição', estacao: 'basico', custo: { placa: 2, sucata: 3 }, produz: { picareta: 1 }, tempo: 6, unica: true, descricao: 'Cava o chão dos planetas. Cada golpe abre um buraco e solta sedimento (até 20 no bolso).' },
+  { id: 'picareta', nome: 'Picareta de expedição', estacao: 'basico', custo: { placa: 2, sucata: 3 }, produz: { picareta: 1 }, tempo: 6, unica: true, descricao: 'Cava o chão dos planetas: cada golpe abre um buraco.' },
   { id: 'cabo_longo', nome: 'Cabo de ancoragem longo', estacao: 'basico', custo: { fiacao: 4, placa: 1 }, produz: { cabo_longo: 1 }, tempo: 6, unica: true, descricao: 'Alcance do cabo: 28 m → 55 m.' },
 
   // ── Estação de Fusão ──────────────────────────────────────────────
@@ -41,7 +41,7 @@ export const RECIPES: Recipe[] = [
   // ── Bancada de Expedição (sobreviver fora da nave) ─────────────────
   { id: 'tanque_o2', nome: 'Tanque de O₂ básico', estacao: 'expedicao', custo: { placa: 1, agua: 2 }, produz: { tanque_o2: 1 }, tempo: 6, descricao: 'Eletrólise de água num cilindro: +60 s de ar no traje. Vai sozinho quando o ar acaba.' },
   { id: 'adaga', nome: 'Adaga de expedição', estacao: 'expedicao', custo: { placa: 2, sucata: 4, fiacao: 1 }, produz: { adaga: 1 }, tempo: 8, unica: true, descricao: 'Lâmina curta e rápida com fio de energia. Para os bichos dos planetas.' },
-  { id: 'sugador', nome: 'Sugador de solo', estacao: 'expedicao', custo: { placa: 3, fiacao: 2, bateria: 1, sucata: 4 }, produz: { sugador: 1 }, tempo: 10, unica: true, descricao: 'Segure o clique para sugar o chão: buracos maiores e mais rápidos. O tanque guarda até 60 de sedimento.' },
+  { id: 'sugador', nome: 'Sugador de solo', estacao: 'expedicao', custo: { placa: 3, fiacao: 2, bateria: 1, sucata: 4 }, produz: { sugador: 1 }, tempo: 10, unica: true, descricao: 'Segure o clique para sugar o chão: buracos maiores e mais rápidos. A terra fica dentro do tanque da arma (até 60) até você despejar no Fosso de sedimentos.' },
   { id: 'kit_medico', nome: 'Kit médico', estacao: 'expedicao', custo: { agua: 1, cabo: 2, sucata: 1 }, produz: { kit_medico: 1 }, tempo: 5, descricao: 'Curativos e estimulante: +40 de saúde.' },
   { id: 'sinalizador', nome: 'Sinalizador (×3)', estacao: 'expedicao', custo: { sucata: 2, cabo: 1, cristal: 1 }, produz: { sinalizador: 3 }, tempo: 5, descricao: 'Luz de arremesso que queima por 60 s. Ilumina cavernas e espanta o escuro.' },
   { id: 'bolsa_termica', nome: 'Bolsa térmica', estacao: 'expedicao', custo: { placa: 1, fiacao: 1, hidrogenio: 1 }, produz: { bolsa_termica: 1 }, tempo: 5, descricao: 'Reação química que aquece o traje por 2 minutos (contra a hipotermia).' },

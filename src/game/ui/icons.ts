@@ -254,11 +254,11 @@ export function moduleThumb(id: ModuleId): string {
     sun.position.set(3, 5, 4);
     scene.add(sun);
     const p = new Platform(scene);
-    const tile = id === 'estrutura' || id === 'rede';
+    const tile = id === 'estrutura' || id === 'rede' || id === 'fosso';
     p.add(0, 0, 0, tile ? id : 'estrutura');
     if (!tile) p.add(0, 1, 0, id);
     const cam = new THREE.PerspectiveCamera(32, 1, 0.1, 50);
-    const target = new THREE.Vector3(0, id === 'estrutura' || id === 'rede' ? 0.3 : 1.6, 0);
+    const target = new THREE.Vector3(0, tile ? 0.3 : 1.6, 0);
     cam.position.set(5.2, target.y + 3.4, 6.2);
     cam.lookAt(target);
     renderer.setClearColor(0x000000, 0);

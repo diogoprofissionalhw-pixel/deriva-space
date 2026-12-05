@@ -7,10 +7,11 @@ import { bus } from '../core/EventBus';
 import { itemIcon } from '../ui/icons';
 import { BuildMenu } from '../ui/BuildMenu';
 import { isElectric, WIRE_COST } from './Wires';
+import { mixTotal } from '../world/Digging';
 
 const HALF = CELL / 2;
 /** Placas e redes: peças de piso, que só encaixam ao lado de outra placa. */
-export const isTileType = (t: ModuleId) => t === 'estrutura' || t === 'rede';
+export const isTileType = (t: ModuleId) => t === 'estrutura' || t === 'rede' || t === 'fosso';
 
 /**
  * Construção com o martelo (estilo Raft): um fantasma mostra onde a peça
@@ -187,7 +188,7 @@ export class BuildMode {
     const g = this.game;
     const inp = g.input;
     const W = g.platform.wires;
-    const hc = this.hitCell && this.hitCell.type !== 'estrutura' && this.hitCell.type !== 'rede' ? this.hitCell : null;
+    const hc = this.hitCell && this.hitCell.type !== 'estrutura' && this.hitCell.type !== 'rede' && this.hitCell.type !== 'fosso' ? this.hitCell : null;
     if (this.wireFrom && !g.platform.cells.has(this.wireFrom.key)) this.wireFrom = null;
     const from = this.wireFrom;
     const has = g.inventory.canAfford(WIRE_COST);
@@ -267,7 +268,7 @@ export class BuildMode {
     const above = g.platform.get(cell.x, cell.y + 1, cell.z);
     if (cell.type === 'estrutura' && above && above.type !== 'estrutura') return bus.emit('toast', { text: 'Desmonte primeiro o módulo de cima', tone: 'warn' });
     if (cell.store?.length) g.nets.collect(cell);
-    if (cell.type === 'silo' && (cell.sed ?? 0) > 0) return bus.emit('toast', { text: 'Ejete o sedimento no espaço antes de desmontar o silo', tone: 'warn' });
+    if (cell.type === 'fosso' && mixTotal(cell.sed) > 0) return bus.emit('toast', { text: 'Ejete os sedimentos no espaço (alavanca) antes de desmontar o fosso', tone: 'warn' });
     if (!this.stillConnected(cell)) return bus.emit('toast', { text: 'Isso separaria parte da plataforma', tone: 'warn' });
     // baú desmontado: o que estava dentro volta para o inventário
     if (cell.chest && applyChestOp(g.inventory, cell.chest, { op: 'takeAll' })) bus.emit('toast', { text: 'O que estava no baú voltou para o inventário', tone: 'info' });

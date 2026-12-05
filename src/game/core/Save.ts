@@ -1,6 +1,6 @@
 import * as THREE from 'three';
 import type { Game } from './Game';
-import type { ModuleId } from '../platform/modules';
+import { MODULES, type ModuleId } from '../platform/modules';
 import type { StationId } from '../crafting/recipes';
 import type { Job } from '../crafting/Crafting';
 import { planetById } from '../world/planets';
@@ -8,7 +8,7 @@ import type { SurfaceGround } from '../world/Surface';
 import type { WormMarks } from '../world/Worms';
 import { cleanChest, usedSlots, type ChestSlot } from '../platform/Chest';
 import type { DigMarks } from '../world/groundDigs';
-import { SILO_CAP, siloFill } from '../world/Digging';
+import { cleanMix, fossoFill, type SedMix } from '../world/Digging';
 
 /** Dados de cada jogo: `deriva.save.v2:<id>`. Antes havia um único jogo em `deriva.save.v2`. */
 const OLD_KEY = 'deriva.save.v2';
@@ -52,7 +52,7 @@ interface SaveData {
   digs?: DigMarks;
   /** Inventário de cada convidado do jogo em grupo, pelo nome (quem hospeda guarda). */
   players?: Record<string, Record<string, number>>;
-  cells: { x: number; y: number; z: number; type: ModuleId; hp: number; store?: { kind: string; loot: Record<string, number> }[]; chest?: ChestSlot[]; sed?: number }[];
+  cells: { x: number; y: number; z: number; type: ModuleId; hp: number; store?: { kind: string; loot: Record<string, number> }[]; chest?: ChestSlot[]; sed?: SedMix }[];
   survival: Record<string, number>;
   crafting: { queues: Record<StationId, Job[]>; recipes: string[]; modules: ModuleId[]; scans: Record<string, number> };
   eco: { memory: number; flags: string[]; logs: string[]; objective: number };
@@ -155,7 +155,7 @@ export const Save = {
       worms: g.worms.marks,
       digs: g.surface.digs.save(),
       ...(g.bags.size ? { players: Object.fromEntries([...g.bags].map(([k, inv]) => [k, { ...inv.items }])) } : {}),
-      cells: [...g.platform.cells.values()].map((c) => ({ x: c.x, y: c.y, z: c.z, type: c.type, hp: c.hp, ...(c.store?.length ? { store: c.store } : {}), ...(usedSlots(c.chest) ? { chest: c.chest } : {}), ...(c.sed ? { sed: c.sed } : {}) })),
+      cells: [...g.platform.cells.values()].map((c) => ({ x: c.x, y: c.y, z: c.z, type: c.type, hp: c.hp, ...(c.store?.length ? { store: c.store } : {}), ...(usedSlots(c.chest) ? { chest: c.chest } : {}), ...(c.sed && Object.keys(c.sed).length ? { sed: c.sed } : {}) })),
       survival: Object.fromEntries(SURVIVAL_KEYS.map((k) => [k, s[k]])),
       crafting: { queues: g.crafting.queues, recipes: [...g.crafting.unlockedRecipes], modules: [...g.crafting.unlockedModules], scans: g.crafting.scanProgress },
       eco: { memory: g.eco.memory, flags: [...g.eco.flags], logs: g.eco.logsFound, objective: g.eco.objectiveIndex },
@@ -212,13 +212,19 @@ export const Save = {
       if (data.platform.space) g.descent.spacePos = new THREE.Vector3().fromArray(data.platform.space);
     }
     for (const c of [...g.platform.cells.values()]) g.platform.remove(c);
+    // peças que não existem mais (o Silo de sedimentos virou o Fosso): devolve o custo
+    const refund: Record<string, number> = {};
     for (const c of data.cells) {
+      if (!MODULES[c.type]) {
+        if ((c.type as string) === 'silo') for (const [k, v] of Object.entries({ placa: 4, sucata: 6, fiacao: 1 })) refund[k] = (refund[k] ?? 0) + v;
+        continue;
+      }
       const cell = g.platform.add(c.x, c.y, c.z, c.type);
       if (!cell) continue;
       cell.hp = c.hp;
       if (c.store?.length) { cell.store = c.store; g.nets.refreshView(cell); }
       if (c.chest) cell.chest = cleanChest(c.chest);
-      if (cell.type === 'silo') { cell.sed = Math.max(0, Math.min(SILO_CAP, Math.floor(Number(c.sed) || 0))); siloFill(cell); }
+      if (cell.type === 'fosso') { cell.sed = cleanMix(c.sed); fossoFill(cell); }
     }
     // saves de antes dos fios: liga tudo automaticamente para nada parar de funcionar
     if (data.wires) g.platform.wires.apply(data.wires);
@@ -236,10 +242,13 @@ export const Save = {
     g.inventory.items = { ...data.inventory };
     // a espada antiga (de graça no começo) virou a adaga, feita na Bancada de Expedição
     delete g.inventory.items.espada;
+    // o sedimento antigo ia para a mochila; agora fica dentro do sugador (por mundo)
+    delete g.inventory.items.sedimento;
+    for (const [k, v] of Object.entries(refund)) g.inventory.add(k, v, true);
     g.inventory.gear = data.gear && typeof data.gear === 'object' ? { ...data.gear } : {};
     g.inventory.setSlots(data.slots);
     g.bags.clear();
-    for (const [k, items] of Object.entries(data.players ?? {})) if (items && typeof items === 'object') g.bagOf(k, items);
+    for (const [k, items] of Object.entries(data.players ?? {})) if (items && typeof items === 'object') { const b = g.bagOf(k, items); delete b.items.sedimento; }
     const s = g.survival as unknown as Record<string, number>;
     s.o2Tanks = 0;
     for (const k of SURVIVAL_KEYS) if (typeof data.survival[k] === 'number') s[k] = data.survival[k];

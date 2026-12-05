@@ -18,8 +18,8 @@ export type ChestOp =
 export const emptyChest = (): ChestSlot[] => Array.from({ length: CHEST_SLOTS }, () => null);
 
 /** Ferramentas ficam sempre com o jogador (na barra). */
-/** Ferramentas e sedimento não vão para o baú (o sedimento vai para o Silo de sedimentos). */
-export const storable = (id: string) => !!ITEMS[id] && ITEMS[id].categoria !== 'ferramenta' && id !== 'sedimento';
+/** Ferramentas não vão para o baú (nem o sedimento, que fica dentro do sugador). */
+export const storable = (id: string) => !!ITEMS[id] && ITEMS[id].categoria !== 'ferramenta';
 
 export const usedSlots = (chest: ChestSlot[] | undefined) => (chest ?? []).filter(Boolean).length;
 

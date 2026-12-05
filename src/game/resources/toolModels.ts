@@ -12,8 +12,8 @@ import { RoundedBoxGeometry } from 'three/examples/jsm/geometries/RoundedBoxGeom
 export type ToolKind = 'gancho' | 'martelo' | 'adaga' | 'laser' | 'scanner' | 'rede' | 'picareta' | 'sugador';
 export const TOOL_KINDS: ToolKind[] = ['gancho', 'martelo', 'adaga', 'laser', 'scanner', 'rede', 'picareta', 'sugador'];
 
-/** `fill`: quanto o tanque da ferramenta está cheio (0..1; o sugador mostra a terra no vidro). */
-export interface ToolState { time: number; dt: number; firing: boolean; hookOut: boolean; fill?: number }
+/** `fill`: quanto o tanque da ferramenta está cheio (0..1; o sugador mostra a terra no vidro); `fillColor`: cor dessa terra. */
+export interface ToolState { time: number; dt: number; firing: boolean; hookOut: boolean; fill?: number; fillColor?: number }
 export interface ToolModel {
   group: THREE.Group;
   /** De onde sai a corda, o feixe ou a rede. */
@@ -421,10 +421,11 @@ function buildSoilVacuum(): ToolModel {
   g.add(fan);
   for (let i = 0; i < 4; i++) add(fan, box(0.05, 0.012, 0.004, 0.002), STEEL(), [0, 0, 0], [0, 0.3, (i / 4) * Math.PI]);
   add(fan, cyl(0.01, 0.01, 0.012, 10), ORANGE(), [0, 0, 0], alongZ);
-  let spin = 0;
+  let spin = 0, color = -1;
   return {
     group: g, tip,
     update(s) {
+      if (s.fillColor !== undefined && s.fillColor !== color) { color = s.fillColor; dirtMat.color.setHex(color); }
       spin += s.dt * (s.firing ? 26 : 1.5);
       fan.rotation.z = spin;
       ring.emissiveIntensity = s.firing ? 2.6 + Math.sin(s.time * 30) * 0.6 : 1.1 + Math.sin(s.time * 2) * 0.3;

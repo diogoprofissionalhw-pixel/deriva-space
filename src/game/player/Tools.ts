@@ -55,6 +55,8 @@ export class Tools {
   /** Alvo sob a mira (para o HUD). */
   aimed: Target | null = null;
   handlers: ToolHandlers = {};
+  /** Mirando algo que o clique usa (alavanca do fosso): a ferramenta na mão não dispara. */
+  clickBlocked = false;
   /** Clique com um item de sobrevivência na mão (tanque de O₂, kit médico...). */
   onUseItem: ((id: string) => void) | null = null;
   /** Rede: gancho prendeu/soltou um alvo. */
@@ -203,7 +205,7 @@ export class Tools {
     this.pickCd = Math.max(0, this.pickCd - dt);
     if (cur !== 'picareta') this.pickHit = -1;
 
-    if (!inp.uiCapture) {
+    if (!inp.uiCapture && !this.clickBlocked) {
       switch (cur) {
         case 'gancho':
           if (inp.mouseClicked(0) && this.hook.state === 'idle') this.throwHook();

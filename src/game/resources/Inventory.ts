@@ -15,6 +15,9 @@ export const STARTER_KIT: Bag = { gancho: 1, martelo: 1 };
  * (0–9) e mochila. Em grupo cada jogador tem o seu: quem hospeda guarda as
  * quantidades de todos (`Game.bags`) e cada um arruma os próprios espaços.
  */
+/** Carga escondida, guardada dentro de uma ferramenta (sedimento no tanque do sugador: `sed_<planeta>`): não aparece na mochila. */
+export const isHidden = (id: string) => id.startsWith('sed_');
+
 export class Inventory {
   items: Bag = {};
   /** Inventário de outro jogador (guardado por quem hospeda): sem avisos na tela de quem hospeda. */
@@ -54,7 +57,7 @@ export class Inventory {
     }
     let fresh: string[] | null = null;
     for (const id of this.pinned) if (!seen.has(id)) (fresh ??= []).push(id);
-    for (const id in this.items) if (!seen.has(id) && !this.pinned.has(id) && this.count(id) >= 1) (fresh ??= []).push(id);
+    for (const id in this.items) if (!seen.has(id) && !this.pinned.has(id) && !isHidden(id) && this.count(id) >= 1) (fresh ??= []).push(id);
     if (!fresh) return s;
     fresh.sort((a, b) => this.rank(a) - this.rank(b));
     for (const id of fresh) {
@@ -98,7 +101,7 @@ export class Inventory {
   add(id: string, n = 1, silent = false) {
     if (n <= 0) return;
     this.items[id] = this.count(id) + n;
-    if (!silent && !this.quiet) bus.emit('itemGained', { id, amount: n });
+    if (!silent && !this.quiet && !isHidden(id)) bus.emit('itemGained', { id, amount: n });
   }
 
   remove(id: string, n = 1): boolean {
@@ -119,7 +122,7 @@ export class Inventory {
   /** Perde uma fração de tudo que não é ferramenta (ao morrer). */
   loseFraction(f: number, keep: (id: string) => boolean) {
     for (const [k, v] of Object.entries(this.items)) {
-      if (keep(k)) continue;
+      if (keep(k) || isHidden(k)) continue;
       const lost = Math.floor(v * f);
       if (lost > 0) this.remove(k, lost);
     }

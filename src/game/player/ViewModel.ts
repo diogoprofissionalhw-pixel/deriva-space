@@ -41,6 +41,8 @@ export class ViewModel {
   firing = false;
   /** Tanque da ferramenta na mão (0..1): a terra no vidro do sugador. */
   fill = 0;
+  /** Cor da terra no tanque (mistura dos mundos). */
+  fillColor = 0x7a5c40;
   private suitMat!: THREE.MeshStandardMaterial;
   setSuit(color: number) { this.suitMat.color.setHex(color); }
 
@@ -215,7 +217,7 @@ export class ViewModel {
     this.root.position.set(bx + this.sway.x + ax, by - lower + this.sway.y + ay, az);
     this.elbow.rotation.set(ex, ey, ez);
     this.hand.rotation.set(wx, 0, wz);
-    this.tools[this.current]?.update({ time: opts.time, dt, firing: this.firing, hookOut: !this.hookInHand, fill: this.fill });
+    this.tools[this.current]?.update({ time: opts.time, dt, firing: this.firing, hookOut: !this.hookInHand, fill: this.fill, fillColor: this.fillColor });
   }
 
   render(renderer: THREE.WebGLRenderer) {

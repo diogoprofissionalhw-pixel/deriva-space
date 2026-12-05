@@ -6,6 +6,7 @@ import { bus } from '../core/EventBus';
 import { buildModuleVisual, MODULE_BOX } from './moduleVisuals';
 import { Wires } from './Wires';
 import type { ChestSlot } from './Chest';
+import type { SedMix } from '../world/Digging';
 
 export const CELL = 2.4;
 const HALF = CELL / 2;
@@ -28,8 +29,10 @@ export interface Cell {
   storeView?: THREE.Group;
   /** Mini baú espacial: 20 espaços. */
   chest?: ChestSlot[];
-  /** Silo de sedimentos: quanto sedimento guarda. */
-  sed?: number;
+  /** Fosso de sedimentos: quanto guarda de cada mundo. */
+  sed?: SedMix;
+  /** Mira extra (alavanca do fosso). */
+  picks?: THREE.Object3D[];
 }
 
 const key = (x: number, y: number, z: number) => `${x},${y},${z}`;
@@ -111,8 +114,8 @@ export class Platform implements Collider {
 
   isFloor(x: number, y: number, z: number) { return this.get(x, y, z)?.type === 'estrutura'; }
 
-  /** Peça de piso (placa ou rede): encaixa só ao lado de outra placa. */
-  isTile(x: number, y: number, z: number) { const t = this.get(x, y, z)?.type; return t === 'estrutura' || t === 'rede'; }
+  /** Peça de piso (placa, rede ou fosso): encaixa só ao lado de outra placa. */
+  isTile(x: number, y: number, z: number) { const t = this.get(x, y, z)?.type; return t === 'estrutura' || t === 'rede' || t === 'fosso'; }
 
   count(type: ModuleId) {
     let n = 0;
@@ -133,7 +136,7 @@ export class Platform implements Collider {
   /** Caixa de colisão (coordenadas locais da plataforma). */
   box(c: Cell): THREE.Box3 {
     const cx = c.x * CELL, cy = c.y * CELL, cz = c.z * CELL;
-    if (c.type === 'estrutura') return new THREE.Box3(new THREE.Vector3(cx - HALF, cy - HALF, cz - HALF), new THREE.Vector3(cx + HALF, cy + HALF, cz + HALF));
+    if (c.type === 'estrutura' || c.type === 'fosso') return new THREE.Box3(new THREE.Vector3(cx - HALF, cy - HALF, cz - HALF), new THREE.Vector3(cx + HALF, cy + HALF, cz + HALF));
     if (c.type === 'rede') return new THREE.Box3(new THREE.Vector3(cx - HALF, cy + HALF - 0.3, cz - HALF), new THREE.Vector3(cx + HALF, cy + HALF, cz + HALF));
     const b = MODULE_BOX[c.type];
     return new THREE.Box3(new THREE.Vector3(cx - b.w / 2, cy - HALF, cz - b.w / 2), new THREE.Vector3(cx + b.w / 2, cy - HALF + b.h, cz + b.w / 2));
@@ -158,6 +161,8 @@ export class Platform implements Collider {
     mesh.traverse((o) => { o.userData.cell = cell; });
     this.group.add(mesh);
     this.pickables.push(hit);
+    const picks = mesh.userData.picks as THREE.Object3D[] | undefined;
+    if (picks?.length) { cell.picks = picks; this.pickables.push(...picks); }
     this.cells.set(k, cell);
     this.refreshEdgesAround(x, y, z);
     this.wires.markDirty();
@@ -169,8 +174,10 @@ export class Platform implements Collider {
     this.wires.removeAllOf(cell);
     this.cells.delete(cell.key);
     this.group.remove(cell.mesh);
-    const i = cell.hit ? this.pickables.indexOf(cell.hit) : -1;
-    if (i >= 0) this.pickables.splice(i, 1);
+    for (const o of [cell.hit, ...(cell.picks ?? [])]) {
+      const i = o ? this.pickables.indexOf(o) : -1;
+      if (i >= 0) this.pickables.splice(i, 1);
+    }
     this.refreshEdgesAround(cell.x, cell.y, cell.z);
   }
 

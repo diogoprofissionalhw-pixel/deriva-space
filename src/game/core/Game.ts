@@ -16,8 +16,7 @@ import { HUD } from '../ui/HUD';
 import { Crafting } from '../crafting/Crafting';
 import { CraftUI } from '../ui/CraftUI';
 import { ChestUI } from '../ui/ChestUI';
-import { SiloUI } from '../ui/SiloUI';
-import { Digging, isDigTool, SILO_CAP } from '../world/Digging';
+import { Digging, isDigTool, FOSSO_CAP, mixTotal, tankTotal } from '../world/Digging';
 import { CHEST_SLOTS, usedSlots } from '../platform/Chest';
 import { InventoryUI } from '../ui/InventoryUI';
 import { Menu } from '../ui/Menu';
@@ -90,8 +89,7 @@ export class Game {
   readonly crafting: Crafting;
   readonly craftUI: CraftUI;
   readonly chestUI: ChestUI;
-  readonly siloUI: SiloUI;
-  /** Picareta, sugador e silo de sedimentos. */
+  /** Picareta, sugador e fosso de sedimentos. */
   readonly digging: Digging;
   readonly inventoryUI: InventoryUI;
   readonly survival: Survival;
@@ -241,7 +239,6 @@ export class Game {
     this.hud = new HUD(this);
     this.craftUI = new CraftUI(this);
     this.chestUI = new ChestUI(this);
-    this.siloUI = new SiloUI(this);
     this.inventoryUI = new InventoryUI(this);
     this.nav = new Navigation(this);
     this.surface = new Surface(this);
@@ -334,6 +331,7 @@ export class Game {
     const hit = this.raycaster.intersectObjects(this.platform.pickables, false)[0];
     this.aimedCell = (hit?.object.userData.cell as Cell | undefined) ?? null;
     const def = this.aimedCell ? MODULES[this.aimedCell.type] : null;
+    this.tools.clickBlocked = false;
     if (this.input.uiCapture) { this.hud.setHint(''); return; }
     if (this.input.wasPressed('KeyF')) this.survival.eat();
     if (this.input.wasPressed('KeyT')) this.useBeltTank();
@@ -348,10 +346,20 @@ export class Game {
         if (this.net?.isGuest) this.net.act({ k: 'collect', x: c.x, y: c.y, z: c.z });
         else this.nets.collect(c);
       }
-    } else if (c?.type === 'silo') {
-      const n = c.sed ?? 0;
-      this.hud.setHint(`Silo de sedimentos · <b>${n}/${SILO_CAP}</b> · <kbd>E</kbd> ${this.inventory.count('sedimento') >= 1 ? 'descarregar' : 'abrir'}`);
-      if (this.input.wasPressed('KeyE')) this.siloUI.openFor(c);
+    } else if (c?.type === 'fosso') {
+      const n = mixTotal(c.sed);
+      if (hit?.object.userData.lever) {
+        // alavanca: [E] ou clique (a ferramenta na mão não dispara)
+        this.tools.clickBlocked = true;
+        const why = !this.digging.inSpace ? ' · <span class="bad">só abre no espaço</span>' : !n ? ' · fosso vazio' : ' · <span class="ok">pronto para ejetar</span>';
+        this.hud.setHint(`Alavanca do fosso · <b>${n}/${FOSSO_CAP}</b> · <kbd>E</kbd> puxar${why}`);
+        if (this.input.wasPressed('KeyE') || this.input.mouseClicked(0)) this.digging.pullLever(c);
+      } else {
+        const k = tankTotal(this.inventory);
+        const pour = k ? `<kbd>E</kbd> despejar o sugador (${k})` : this.inventory.has('sugador') ? 'tanque do sugador vazio' : 'traga terra no Sugador de solo';
+        this.hud.setHint(`Fosso de sedimentos · <b>${n}/${FOSSO_CAP}</b> · ${pour} · no espaço, puxe a alavanca`);
+        if (this.input.wasPressed('KeyE')) this.digging.pour(c);
+      }
     } else if (c?.type === 'bau') {
       this.hud.setHint(`Mini baú espacial · ${usedSlots(c.chest)}/${CHEST_SLOTS} espaços · <kbd>E</kbd> abrir`);
       if (this.input.wasPressed('KeyE')) this.chestUI.openFor(c);

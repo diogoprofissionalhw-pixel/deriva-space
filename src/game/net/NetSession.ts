@@ -16,7 +16,8 @@ import { applyChestOp, decodeChest, emptyChest, encodeChest, type ChestOp } from
 import { ITEMS } from '../resources/items';
 import type { Bag, Inventory } from '../resources/Inventory';
 import { lootText } from '../world/shipwrecks';
-import { DIG_SPEC, siloFill, type DigTool } from '../world/Digging';
+import { DIG_SPEC, decodeMix, encodeMix, fossoFill, type DigTool } from '../world/Digging';
+import { isHidden } from '../resources/Inventory';
 
 export type Action =
   | { k: 'build'; x: number; y: number; z: number; type: ModuleId }
@@ -50,8 +51,8 @@ export type Action =
   | { k: 'dig'; t: DigTool; x: number; z: number; a: number }
   /** Convidado pede blocos do chão cavado (quem hospeda responde com 'dgc'). */
   | { k: 'dgq'; ks: number[] }
-  /** Silo de sedimentos: descarregar ou ejetar no espaço. */
-  | { k: 'silo'; x: number; y: number; z: number; op: 'put' | 'eject' };
+  /** Fosso de sedimentos: despejar o sugador ou puxar a alavanca. */
+  | { k: 'fosso'; x: number; y: number; z: number; op: 'put' | 'lever' };
 
 interface Peer {
   id: string; look: Appearance; avatar: Avatar; holder: THREE.Group;
@@ -221,7 +222,7 @@ export class NetSession {
       case 'eject': {
         if (!this.isGuest) break;
         const c = g.platform.get(m.x as number, m.y as number, m.z as number);
-        if (c?.type === 'silo') g.digging.ejectFx(c, (m.n as number) || 0);
+        if (c?.type === 'fosso') g.digging.ejectFx(c, decodeMix(m.s as string));
         break;
       }
       case 'eco': g.eco.push('ECO', m.text as string, 0, m.color as string, true); break;
@@ -345,8 +346,8 @@ export class NetSession {
     try { g.asPlayer(this.invFor(from), () => this.doAct(a, from)); } finally { g.actingPeer = prev; }
   }
 
-  /** Quem hospeda: os convidados também veem o silo ejetando. */
-  broadcastEject(c: { x: number; y: number; z: number }, n: number) { if (this.isHost && this.peers.size) this.send({ t: 'eject', x: c.x, y: c.y, z: c.z, n }); }
+  /** Quem hospeda: os convidados também veem o fosso ejetando (`mix` = sedimento de cada mundo). */
+  broadcastEject(c: { x: number; y: number; z: number }, mix: string) { if (this.isHost && this.peers.size) this.send({ t: 'eject', x: c.x, y: c.y, z: c.z, s: mix }); }
 
   /** Aviso na tela de um convidado (o resultado de uma ação dele). */
   toastTo(id: string, text: string, tone: string) { this.send({ t: 'toast', to: id, text, tone }); }
@@ -437,10 +438,11 @@ export class NetSession {
         break;
       }
       case 'dgq': if (g.surface.active && Array.isArray(a.ks)) this.send({ t: 'dgc', to: from, c: g.digging.chunksFor(a.ks.map(Number)) }); break;
-      case 'silo': {
+      case 'fosso': {
         const c = g.platform.get(a.x, a.y, a.z);
-        if (c?.type !== 'silo') break;
-        const [text, tone] = a.op === 'eject' ? g.digging.ejectText(c) : g.digging.putText(c);
+        if (c?.type !== 'fosso') break;
+        const [text, tone] = a.op === 'lever' ? g.digging.ejectText(c) : g.digging.putText(c);
+        if (a.op === 'lever' && tone !== 'good') g.digging.leverFx(c);
         this.toastTo(from, text, tone);
         break;
       }
@@ -450,7 +452,7 @@ export class NetSession {
 
   // ─── Estado do mundo ────────────────────────────────────────────────
   private cellsList() {
-    return [...this.game.platform.cells.values()].map((c) => [c.x, c.y, c.z, c.type, Math.round(c.hp), c.type === 'rede' ? (c.store ?? []).map((s) => s.kind).join(',') : c.type === 'bau' ? encodeChest(c.chest) : c.type === 'silo' ? String(c.sed ?? 0) : '']);
+    return [...this.game.platform.cells.values()].map((c) => [c.x, c.y, c.z, c.type, Math.round(c.hp), c.type === 'rede' ? (c.store ?? []).map((s) => s.kind).join(',') : c.type === 'bau' ? encodeChest(c.chest) : c.type === 'fosso' ? encodeMix(c.sed) : '']);
   }
 
   private worldSnapshot() {
@@ -481,7 +483,7 @@ export class NetSession {
       if (cell) cell.hp = hp;
       if (cell && type === 'rede') this.game.nets.setKinds(cell, kinds ? kinds.split(',') : []);
       if (cell && type === 'bau') cell.chest = decodeChest(kinds ?? '');
-      if (cell && type === 'silo') { cell.sed = Math.max(0, Number(kinds) || 0); siloFill(cell); }
+      if (cell && type === 'fosso') { cell.sed = decodeMix(kinds); fossoFill(cell); }
     }
     for (const c of [...P.cells.values()]) if (!keys.has(c.key)) P.remove(c);
   }
@@ -515,7 +517,7 @@ export class NetSession {
     if (this.lastInv && !first) {
       for (const [k, v] of Object.entries(inv)) {
         const gain = Math.floor(v) - Math.floor(this.lastInv[k] ?? 0);
-        if (gain > 0) bus.emit('itemGained', { id: k, amount: gain });
+        if (gain > 0 && !isHidden(k)) bus.emit('itemGained', { id: k, amount: gain });
       }
     }
     this.lastInv = { ...inv };
@@ -597,7 +599,7 @@ export class NetSession {
       this.accW += dt;
       if (this.accW > 1 / 8) { this.accW = 0; this.send({ t: 'w', w: this.worldSnapshot() }); }
       this.accC += dt;
-      const sig = [...g.platform.cells.values()].map((c) => c.key + c.type + (c.store?.length ?? '') + (c.chest ? encodeChest(c.chest) : '') + (c.sed ?? '')).join('|') + '#' + [...g.platform.wires.list.keys()].join(';');
+      const sig = [...g.platform.cells.values()].map((c) => c.key + c.type + (c.store?.length ?? '') + (c.chest ? encodeChest(c.chest) : '') + (c.sed ? encodeMix(c.sed) : '')).join('|') + '#' + [...g.platform.wires.list.keys()].join(';');
       if (sig !== this.cellsSig || this.accC > 2) { this.cellsSig = sig; this.accC = 0; this.send({ t: 'cells', cells: this.cellsList(), wires: g.platform.wires.serialize() }); }
     }
 

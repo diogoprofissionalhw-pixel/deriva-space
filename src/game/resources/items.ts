@@ -33,7 +33,6 @@ export const ITEMS: Record<string, ItemDef> = Object.fromEntries([
   I('bolsa_termica', 'Bolsa térmica', '#ffb020', 'especial', 'Mantém o corpo aquecido por 2 minutos no frio. Clique com ela na mão.'),
   // das Minhocas da Morte de Cinza
   // escavação: terra solta tirada do chão dos planetas
-  I('sedimento', 'Sedimento', '#8a6d4f', 'especial', 'Terra e pedrisco tirados do chão com a picareta ou o sugador. Pesa no bolso: até 20 só com a picareta, 60 no tanque do Sugador de solo. Descarregue no Silo de sedimentos da nave [E] e, no espaço, jogue tudo para fora pelo botão do silo.'),
   I('timpano', 'Tímpano de Minhoca', '#c49058', 'especial', 'A membrana com que a Minhoca da Morte ouve os passos. Só sai de uma minhoca abatida. Vira a Bota Abafadora na Bancada de Expedição.'),
   I('bota_abafadora', 'Bota Abafadora', '#7a6a5a', 'especial', 'Equipamento (pés): sola com almofadas de tímpano. Passos 70% mais silenciosos e pulos bem mais abafados — as minhocas quase não ouvem. Vista no personagem [Tab].'),
   // processados
@@ -50,8 +49,8 @@ export const ITEMS: Record<string, ItemDef> = Object.fromEntries([
   I('gancho', 'Lançador de gancho', '#00e5ff', 'ferramenta', 'Dispara uma garra magnética presa a um cabo: puxa sucata e meteoros pequenos até a plataforma.'),
   I('scanner', 'Scanner de fragmentos', '#5eead4', 'ferramenta', 'Escaneia destroços para descobrir receitas.'),
   I('laser', 'Laser de corte', '#ff5078', 'ferramenta', 'Minera meteoros. Cuidado com cristais.'),
-  I('picareta', 'Picareta de expedição', '#ffa94d', 'ferramenta', 'Bico de aço para cavar o chão dos planetas [clique]. Cada golpe abre um buraco e solta sedimento (cabem 20 no bolso).'),
-  I('sugador', 'Sugador de solo', '#ffb020', 'ferramenta', 'Suga o chão dos planetas e abre buracos rápido [segure o clique]. O tanque guarda até 60 de sedimento: descarregue no Silo de sedimentos da nave.'),
+  I('picareta', 'Picareta de expedição', '#ffa94d', 'ferramenta', 'Bico de aço para cavar o chão dos planetas [clique]. Cada golpe abre um buraco; a terra fica por ali (para levar terra, use o Sugador de solo).'),
+  I('sugador', 'Sugador de solo', '#ffb020', 'ferramenta', 'Suga o chão dos planetas e abre buracos rápido [segure o clique]. A terra fica guardada dentro do tanque da arma (até 60), com a cor do mundo de onde veio: despeje no Fosso de sedimentos da nave [E].'),
   I('rede', 'Rede de captura', '#a78bfa', 'ferramenta', 'Captura meteoros de qualquer tamanho com segurança.'),
   I('cabo_longo', 'Cabo de ancoragem longo', '#ffb347', 'ferramenta', 'Cabo de 55 m.'),
   I('traje', 'Traje reforçado', '#9ef0ff', 'ferramenta', 'Tanque de O₂ maior e isolamento térmico.'),

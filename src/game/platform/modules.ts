@@ -1,7 +1,7 @@
 import type { Bag } from '../resources/Inventory';
 
 export type ModuleId =
-  | 'estrutura' | 'rede' | 'bau' | 'silo' | 'capsula' | 'fabricador' | 'painel_solar' | 'gerador' | 'coletor_h' | 'tanque_algas'
+  | 'estrutura' | 'rede' | 'fosso' | 'bau' | 'capsula' | 'fabricador' | 'painel_solar' | 'gerador' | 'coletor_h' | 'tanque_algas'
   | 'acumulador' | 'dormitorio' | 'estufa' | 'oficina' | 'fabricador_av' | 'fusao' | 'expedicao' | 'motor_ion' | 'leme' | 'propulsor';
 
 export interface ModuleDef {
@@ -31,7 +31,7 @@ export const MODULES: Record<ModuleId, ModuleDef> = {
   estrutura: { id: 'estrutura', nome: 'Placa estrutural', descricao: 'Expande a plataforma para os lados (encaixa na borda de outra placa).', cor: 0x5a6470, brilho: 0x00e5ff, custo: { placa: 2 }, hp: 80 },
   rede: { id: 'rede', nome: 'Rede coletora', descricao: 'Placa de rede para a borda. Sua gravidade puxa a sucata que passa por cima ou por baixo; recolha com [E].', cor: 0x8a7a5a, brilho: 0x3cff9e, custo: { placa: 1, cabo: 3, sucata: 2 }, hp: 50, interativo: true },
   bau: { id: 'bau', nome: 'Mini baú espacial', descricao: 'Guarda 20 pilhas de itens (duas linhas da barra), até 99 de cada. [E] para abrir.', cor: 0x4a5563, brilho: 0xffb020, custo: { sucata: 5, placa: 1 }, hp: 60, interativo: true },
-  silo: { id: 'silo', nome: 'Silo de sedimentos', descricao: 'Guarda até 200 de sedimento cavado nos planetas: chegue perto e aperte [E] para descarregar a picareta ou o sugador. No espaço, o botão vermelho do silo joga tudo para fora da nave.', cor: 0x6b5a45, brilho: 0xffb020, custo: { placa: 4, sucata: 6, fiacao: 1 }, hp: 80, interativo: true },
+  fosso: { id: 'fosso', nome: 'Fosso de sedimentos', descricao: 'Mini fosso quadrado no piso, abaixo do convés (encaixa do lado de uma placa). Aperte [E] em cima dele para despejar o tanque do Sugador de solo (cabe 200). No espaço, puxe a alavanca: o fundo abre e os sedimentos caem no vácuo.', cor: 0x6c7682, brilho: 0xffb020, custo: { placa: 4, sucata: 6, fiacao: 1 }, hp: 80, interativo: true },
   capsula: { id: 'capsula', nome: 'Cápsula de emergência', descricao: 'Onde você acordou e a central de energia da plataforma: guarda 60 de energia. A energia dos painéis e geradores chega suja pelos fios e só fica limpa (e pode ser usada pelas máquinas) depois de passar por ela.', cor: 0xd8dde3, brilho: 0xffb020, custo: {}, energia: 0.6, oxigenio: 0.35, armazenaEnergia: 60, hp: 200, unico: true },
   fabricador: { id: 'fabricador', nome: 'Fabricador Básico', descricao: 'Bancada de fabricação com sucata. [E] para usar.', cor: 0xe4e7ea, brilho: 0x2fd4be, custo: { sucata: 8, cabo: 3 }, energia: -0.2, hp: 80, interativo: true },
   painel_solar: { id: 'painel_solar', nome: 'Painel solar', descricao: '+1,5 energia/s.', cor: 0x1e3a8a, brilho: 0x4d7cff, custo: { painel: 1, placa: 1, fiacao: 1 }, energia: 1.5, hp: 30 },
@@ -51,4 +51,4 @@ export const MODULES: Record<ModuleId, ModuleDef> = {
 };
 
 /** Ordem exibida no menu de construção. */
-export const BUILD_ORDER: ModuleId[] = ['estrutura', 'rede', 'bau', 'silo', 'leme', 'propulsor', 'painel_solar', 'tanque_algas', 'coletor_h', 'gerador', 'acumulador', 'dormitorio', 'expedicao', 'estufa', 'fusao', 'fabricador_av', 'oficina', 'motor_ion', 'fabricador'];
+export const BUILD_ORDER: ModuleId[] = ['estrutura', 'rede', 'fosso', 'bau', 'leme', 'propulsor', 'painel_solar', 'tanque_algas', 'coletor_h', 'gerador', 'acumulador', 'dormitorio', 'expedicao', 'estufa', 'fusao', 'fabricador_av', 'oficina', 'motor_ion', 'fabricador'];

@@ -76,7 +76,7 @@ export class OxygenFilm {
     const p = this.platform;
     this.columns = [];
     for (const c of p.cells.values()) {
-      if ((c.type !== 'estrutura' && c.type !== 'rede') || p.isFloor(c.x, c.y + 1, c.z)) continue;
+      if ((c.type !== 'estrutura' && c.type !== 'rede' && c.type !== 'fosso') || p.isFloor(c.x, c.y + 1, c.z)) continue;
       // limita a altura se houver outro piso logo acima
       const h = p.isFloor(c.x, c.y + 2, c.z) ? CELL : FILM_HEIGHT;
       this.columns.push({ x: c.x, y: c.y, z: c.z, base: c.y * CELL + HALF, h });
@@ -116,7 +116,7 @@ export class OxygenFilm {
     this.strength += (target - this.strength) * 0.02;
     this.mat.uniforms.uTime.value = time;
     this.mat.uniforms.uStrength.value = this.strength;
-    const sig = [...this.platform.cells.values()].filter((c) => c.type === 'estrutura' || c.type === 'rede').map((c) => c.key).join(';');
+    const sig = [...this.platform.cells.values()].filter((c) => c.type === 'estrutura' || c.type === 'rede' || c.type === 'fosso').map((c) => c.key).join(';');
     if (sig !== this.signature) { this.signature = sig; this.rebuild(); }
   }
 }

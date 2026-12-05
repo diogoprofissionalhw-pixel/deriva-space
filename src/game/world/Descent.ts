@@ -445,7 +445,7 @@ export class Descent {
     const g = this.game;
     const P = g.platform;
     if (this.anchors) this.anchors.parent?.remove(this.anchors);
-    const floor = [...P.cells.values()].filter((c) => c.type === 'estrutura' || c.type === 'rede');
+    const floor = [...P.cells.values()].filter((c) => c.type === 'estrutura' || c.type === 'rede' || c.type === 'fosso');
     if (!floor.length) return;
     const minY = Math.min(...floor.map((c) => c.y));
     const base = floor.filter((c) => c.y === minY);

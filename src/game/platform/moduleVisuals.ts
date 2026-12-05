@@ -9,7 +9,7 @@ const BASE = -CELL / 2; // módulos ficam apoiados no piso da célula de baixo
 
 /** Caixa de colisão dos módulos: largura (x/z) e altura a partir do piso. */
 export const MODULE_BOX: Record<Exclude<ModuleId, 'estrutura'>, { w: number; h: number }> = {
-  rede: { w: CELL, h: 0.3 }, bau: { w: 1.1, h: 0.85 }, silo: { w: 1.5, h: 2.25 },
+  rede: { w: CELL, h: 0.3 }, fosso: { w: CELL, h: CELL }, bau: { w: 1.1, h: 0.85 },
   capsula: { w: 1.7, h: 2.3 }, fabricador: { w: 1.8, h: 1.25 }, painel_solar: { w: 0.5, h: 1.6 },
   gerador: { w: 1.5, h: 2.1 }, coletor_h: { w: 1.2, h: 2.2 }, tanque_algas: { w: 1.5, h: 2.1 },
   acumulador: { w: 1.6, h: 1.3 }, dormitorio: { w: 2.0, h: 2.0 }, estufa: { w: 2.0, h: 2.0 },
@@ -60,6 +60,7 @@ function screenTexture(color: string) {
  */
 export function buildModuleVisual(type: ModuleId, glow: THREE.MeshStandardMaterial): THREE.Group {
   if (type === 'rede') return buildNetVisual(glow);
+  if (type === 'fosso') return buildPitVisual(glow);
   const def = MODULES[type];
   const g = new THREE.Group();
   const body = std(def.cor, 0.35, 0.5);
@@ -85,71 +86,6 @@ export function buildModuleVisual(type: ModuleId, glow: THREE.MeshStandardMateri
       add(mesh(new RoundedBoxGeometry(0.2, 0.2, 0.06, 2, 0.02), accent), 0, 0.6, 0.36);
       const lock = add(mesh(new THREE.SphereGeometry(0.035, 10, 8), std(0x331a00, 0, 0.5, { emissive: 0xffb020, emissiveIntensity: 2 })), 0, 0.6, 0.4);
       g.userData.animate = (t: number) => { (lock.material as THREE.MeshStandardMaterial).emissiveIntensity = 1.2 + Math.sin(t * 2) * 0.8; };
-      break;
-    }
-    case 'silo': {
-      // tanque de pé com funil em cima (onde se joga a terra), visor do nível na frente (+z),
-      // painel com o botão vermelho de ejetar ao lado e a calha de saída atrás
-      const accent = std(0xff8c1a, 0.3, 0.4);
-      const H = 1.45, Y0 = 0.14, R = 0.58;
-      add(mesh(new THREE.CylinderGeometry(R, R, H, 28), body), 0, Y0 + H / 2, 0);
-      for (const y of [Y0 + 0.08, Y0 + H * 0.5, Y0 + H - 0.06]) add(mesh(new THREE.TorusGeometry(R + 0.012, 0.035, 8, 32), dark), 0, y, 0).rotation.x = Math.PI / 2;
-      add(mesh(new THREE.TorusGeometry(R + 0.016, 0.022, 6, 32), accent), 0, Y0 + H * 0.5 + 0.09, 0).rotation.x = Math.PI / 2;
-      // ombro e funil
-      add(mesh(new THREE.CylinderGeometry(0.3, R, 0.32, 28), white), 0, Y0 + H + 0.16, 0);
-      add(mesh(new THREE.CylinderGeometry(0.46, 0.26, 0.26, 28, 1, true), std(0x9aa6b4, 0.7, 0.35, { side: THREE.DoubleSide })), 0, Y0 + H + 0.45, 0);
-      add(mesh(new THREE.CircleGeometry(0.26, 24), std(0x0e0c0a, 0.2, 0.9)), 0, Y0 + H + 0.33, 0).rotation.x = -Math.PI / 2;
-      add(mesh(new THREE.TorusGeometry(0.46, 0.025, 8, 32), glow), 0, Y0 + H + 0.58, 0).rotation.x = Math.PI / 2;
-      // visor do nível (frente): moldura, vidro escuro e a terra subindo por dentro
-      const VH = 1.08, VY = Y0 + 0.2;
-      add(mesh(new RoundedBoxGeometry(0.3, VH + 0.1, 0.1, 2, 0.03), dark), 0, VY + VH / 2, R - 0.02);
-      add(mesh(new THREE.PlaneGeometry(0.2, VH), std(0x050608, 0.1, 0.2)), 0, VY + VH / 2, R + 0.035);
-      const dirtMat = std(0x7a5c40, 0, 0.95, { emissive: 0x3a2410, emissiveIntensity: 0.25 });
-      const dirt = add(mesh(new THREE.PlaneGeometry(0.2, 1), dirtMat), 0, VY, R + 0.04);
-      const level = add(mesh(new THREE.PlaneGeometry(0.22, 0.018), glow), 0, VY, R + 0.045);
-      for (let i = 1; i < 4; i++) add(mesh(new THREE.PlaneGeometry(0.05, 0.008), white), 0.13, VY + (VH * i) / 4, R + 0.042);
-      add(mesh(new THREE.PlaneGeometry(0.2, VH), glass(0xbfe8ff, 0.18)), 0, VY + VH / 2, R + 0.05);
-      // painel de ejeção (+x): botão vermelho com aro amarelo e luz de "pronto"
-      add(mesh(new RoundedBoxGeometry(0.12, 0.42, 0.34, 2, 0.03), dark), R + 0.02, Y0 + 0.95, 0);
-      add(mesh(new THREE.CylinderGeometry(0.085, 0.085, 0.03, 20), std(0xffd23f, 0.3, 0.4)), R + 0.09, Y0 + 1.0, 0).rotation.z = Math.PI / 2;
-      const btnMat = std(0x400404, 0.1, 0.4, { emissive: 0xff2020, emissiveIntensity: 1 });
-      const btn = add(mesh(new THREE.CylinderGeometry(0.06, 0.065, 0.05, 18), btnMat), R + 0.115, Y0 + 1.0, 0);
-      btn.rotation.z = Math.PI / 2;
-      const ready = std(0x08202a, 0.1, 0.4, { emissive: 0x3cff9e, emissiveIntensity: 0 });
-      add(mesh(new THREE.SphereGeometry(0.025, 10, 8), ready), R + 0.09, Y0 + 0.82, 0.09);
-      for (let i = 0; i < 3; i++) add(mesh(new THREE.BoxGeometry(0.01, 0.012, 0.16), white), R + 0.085, Y0 + 1.12 + i * 0.03, 0);
-      // calha de saída (atrás, -z): cano que sai do tanque, sobe e termina numa boca com anel
-      const pipe = std(0x9aa6b4, 0.75, 0.3);
-      const curve = new THREE.CatmullRomCurve3([new THREE.Vector3(0, Y0 + 0.55, -R + 0.05), new THREE.Vector3(0, Y0 + 0.6, -R - 0.25), new THREE.Vector3(0, Y0 + 0.9, -R - 0.45), new THREE.Vector3(0, Y0 + 1.25, -R - 0.55)]);
-      const tube = add(mesh(new THREE.TubeGeometry(curve, 24, 0.09, 12, false), pipe), 0, 0, 0);
-      tube.position.y = BASE;
-      const mouth = add(mesh(new THREE.CylinderGeometry(0.15, 0.1, 0.16, 18, 1, true), std(0x3a4049, 0.6, 0.4, { side: THREE.DoubleSide })), 0, Y0 + 1.32, -R - 0.57);
-      mouth.rotation.x = -0.25;
-      const ring = add(mesh(new THREE.TorusGeometry(0.15, 0.02, 8, 24), glow), 0, Y0 + 1.4, -R - 0.59);
-      ring.rotation.x = Math.PI / 2 - 0.25;
-      const nozzle = new THREE.Object3D();
-      add(nozzle, 0, Y0 + 1.42, -R - 0.6);
-      g.updateMatrixWorld(true);
-      nozzle.lookAt(nozzle.position.clone().add(new THREE.Vector3(0, 0.75, -1)));
-      g.userData.nozzle = nozzle;
-      let shown = -1, ejectT = 0;
-      g.userData.animate = (t: number) => {
-        const f = Math.max(0, Math.min(1, g.userData.fill ?? 0));
-        if (f !== shown) {
-          shown = f;
-          dirt.visible = f > 0.002;
-          dirt.scale.y = Math.max(0.001, f * VH);
-          dirt.position.y = BASE + VY + (f * VH) / 2;
-          level.position.y = BASE + VY + f * VH;
-        }
-        // depois de ejetar, o botão e o anel da calha piscam por um tempo
-        if (g.userData.ejected) { ejectT = t; g.userData.ejected = false; }
-        const e = Math.max(0, 1 - (t - ejectT) / 2.5);
-        btnMat.emissiveIntensity = e > 0 ? 3 + Math.sin(t * 30) * 1.5 : f > 0 ? 1 + Math.sin(t * 2.5) * 0.6 : 0.35;
-        (ring.material as THREE.MeshStandardMaterial).emissiveIntensity = e > 0 ? 3 * e + 1 : (ring.material as THREE.MeshStandardMaterial).emissiveIntensity;
-        ready.emissiveIntensity = f >= 0.999 ? (Math.sin(t * 6) > 0 ? 2 : 0.2) : f > 0 ? 1.4 : 0.15;
-        ready.emissive.setHex(f >= 0.999 ? 0xff4040 : 0x3cff9e);
-      };
       break;
     }
     case 'capsula': {
@@ -622,4 +558,222 @@ function labBench(g: THREE.Group, glow: THREE.MeshStandardMaterial) {
     holoLine.opacity = 0.25 + 0.65 * k;
     for (const sp of halos) sp.material.opacity = sp.userData.base * k;
   };
+}
+
+/** Faixa zebrada amarela e preta (borda do fosso). */
+let hazardTex: THREE.Texture | null = null;
+function hazardTexture() {
+  if (hazardTex) return hazardTex;
+  const c = document.createElement('canvas');
+  c.width = 128; c.height = 16;
+  const g = c.getContext('2d')!;
+  g.fillStyle = '#16181c'; g.fillRect(0, 0, 128, 16);
+  g.fillStyle = '#e0aa18';
+  for (let x = -16; x < 144; x += 16) { g.beginPath(); g.moveTo(x, 16); g.lineTo(x + 8, 16); g.lineTo(x + 16, 0); g.lineTo(x + 8, 0); g.fill(); }
+  hazardTex = new THREE.CanvasTexture(c);
+  hazardTex.colorSpace = THREE.SRGBColorSpace;
+  hazardTex.wrapS = THREE.RepeatWrapping;
+  hazardTex.repeat.set(3, 1);
+  return hazardTex;
+}
+
+/** Plaquinha "EJETAR" da alavanca. */
+let leverTex: THREE.Texture | null = null;
+function leverLabel() {
+  if (leverTex) return leverTex;
+  const c = document.createElement('canvas');
+  c.width = 128; c.height = 48;
+  const g = c.getContext('2d')!;
+  g.fillStyle = '#1a1d22'; g.fillRect(0, 0, 128, 48);
+  g.strokeStyle = '#e0aa18'; g.lineWidth = 4; g.strokeRect(3, 3, 122, 42);
+  g.fillStyle = '#ffd23f'; g.font = 'bold 22px sans-serif'; g.textAlign = 'center'; g.textBaseline = 'middle';
+  g.fillText('EJETAR \u25BC', 64, 25);
+  leverTex = new THREE.CanvasTexture(c);
+  leverTex.colorSpace = THREE.SRGBColorSpace;
+  return leverTex;
+}
+
+/**
+ * Fosso de sedimentos: peça de piso com um poço quadrado que desce abaixo do convés.
+ * Grade no nível do piso (dá para andar por cima), terra dentro com a cor do mundo,
+ * escotilhas no fundo e uma alavanca no canto. `userData`: fill (0..1), fillColor,
+ * ready (no espaço), pull (1 = ejetou, 2 = puxou sem poder); `picks` = mira da alavanca.
+ */
+export function buildPitVisual(glow: THREE.MeshStandardMaterial): THREE.Group {
+  const H = CELL / 2;
+  const g = new THREE.Group();
+  const deck = std(0x8a95a2, 0.35, 0.55);
+  const dark = std(0x2c333c, 0.6, 0.45);
+  const wall = std(0x4a525c, 0.6, 0.5, { side: THREE.DoubleSide });
+  const O = 1.3, RIM = (CELL - O) / 2, DEPTH = 1.38, BOT = H - 0.3 - DEPTH;
+  const box = (w: number, h: number, d: number, mat: THREE.Material, x: number, y: number, z: number) => {
+    const m = new THREE.Mesh(new THREE.BoxGeometry(w, h, d), mat);
+    m.position.set(x, y, z);
+    g.add(m);
+    return m;
+  };
+  // chapa do piso com o buraco no meio
+  for (const s of [-1, 1]) {
+    box(CELL * 0.995, 0.3, RIM, deck, 0, H - 0.15, s * (O / 2 + RIM / 2));
+    box(RIM, 0.3, O, deck, s * (O / 2 + RIM / 2), H - 0.15, 0);
+  }
+  // faixa zebrada em volta da boca e luz na borda de dentro
+  const zebra = new THREE.MeshStandardMaterial({ map: hazardTexture(), roughness: 0.7, metalness: 0.2 });
+  for (const [x, z, r] of [[0, O / 2 + 0.07, 0], [0, -O / 2 - 0.07, 0], [O / 2 + 0.07, 0, 1], [-O / 2 - 0.07, 0, 1]]) {
+    const z1 = new THREE.Mesh(new THREE.PlaneGeometry(O + 0.28, 0.14), zebra);
+    z1.rotation.set(-Math.PI / 2, 0, r ? Math.PI / 2 : 0);
+    z1.position.set(x, H + 0.004, z);
+    g.add(z1);
+    const strip = box(O, 0.025, 0.04, glow, x * (O / 2 + 0.01) / (O / 2 + 0.07), H + 0.006, z * (O / 2 + 0.01) / (O / 2 + 0.07));
+    if (r) strip.rotation.y = Math.PI / 2;
+  }
+  // rebites nos cantos da chapa
+  const bolt = std(0xb8c2cc, 0.8, 0.3);
+  for (const sx of [-1, 1]) for (const sz of [-1, 1]) {
+    const b = new THREE.Mesh(new THREE.CylinderGeometry(0.03, 0.03, 0.02, 8), bolt);
+    b.position.set(sx * (H - 0.12), H + 0.005, sz * (H - 0.12));
+    g.add(b);
+  }
+  // paredes do poço (descem abaixo do piso) e reforços por fora
+  for (const s of [-1, 1]) {
+    box(O + 0.12, DEPTH, 0.06, wall, 0, BOT + DEPTH / 2, s * (O / 2 + 0.03));
+    box(0.06, DEPTH, O, wall, s * (O / 2 + 0.03), BOT + DEPTH / 2, 0);
+    for (const t of [-1, 1]) {
+      box(0.08, DEPTH, 0.08, dark, s * (O / 2 + 0.06), BOT + DEPTH / 2, t * (O / 2 + 0.06));
+    }
+    box(O + 0.2, 0.08, 0.1, dark, 0, BOT + 0.04, s * (O / 2 + 0.08));
+    box(0.1, 0.08, O + 0.2, dark, s * (O / 2 + 0.08), BOT + 0.04, 0);
+  }
+  // luz de baixo (como as placas)
+  const lamp = new THREE.Mesh(new THREE.SphereGeometry(0.06, 10, 8), glow);
+  lamp.position.set(O / 2 + 0.1, BOT + 0.1, O / 2 + 0.1);
+  g.add(lamp);
+  // escotilhas do fundo: duas abas presas nas laterais, abrem para baixo
+  const doorMat = std(0x8a6a1a, 0.5, 0.5);
+  const doors: THREE.Group[] = [];
+  for (const s of [-1, 1]) {
+    const hinge = new THREE.Group();
+    hinge.position.set(s * (O / 2), BOT, 0);
+    const d = new THREE.Mesh(new THREE.BoxGeometry(O / 2 - 0.01, 0.05, O - 0.02), doorMat);
+    d.position.x = -s * (O / 4);
+    hinge.add(d);
+    const rib = new THREE.Mesh(new THREE.BoxGeometry(0.05, 0.03, O - 0.1), dark);
+    rib.position.set(-s * (O / 4), -0.035, 0);
+    hinge.add(rib);
+    g.add(hinge);
+    doors.push(hinge);
+  }
+  // terra dentro do poço: bloco + topo irregular com pedrinhas (cor do mundo)
+  const dirtMat = std(0x7a5c40, 0, 0.95, { emissive: 0x000000 });
+  const inner = O - 0.02;
+  const dirt = new THREE.Mesh(new THREE.BoxGeometry(inner, 1, inner), dirtMat);
+  g.add(dirt);
+  const capGeo = new THREE.PlaneGeometry(inner, inner, 8, 8);
+  const cp = capGeo.attributes.position as THREE.BufferAttribute;
+  for (let i = 0; i < cp.count; i++) {
+    const x = cp.getX(i), y = cp.getY(i), edge = Math.abs(x) > inner / 2 - 0.01 || Math.abs(y) > inner / 2 - 0.01;
+    cp.setZ(i, edge ? 0 : 0.03 + Math.sin(x * 9.1 + y * 3.7) * 0.025 + Math.sin(y * 7.3 - x * 2.1) * 0.02);
+  }
+  capGeo.computeVertexNormals();
+  const cap = new THREE.Group();
+  const capMesh = new THREE.Mesh(capGeo, dirtMat);
+  capMesh.rotation.x = -Math.PI / 2;
+  cap.add(capMesh);
+  const pebble = new THREE.IcosahedronGeometry(1, 0);
+  for (let i = 0; i < 9; i++) {
+    const r = new THREE.Mesh(pebble, dirtMat);
+    r.scale.set(0.05 + (i % 3) * 0.02, 0.04 + (i % 2) * 0.015, 0.05 + ((i + 1) % 3) * 0.015);
+    r.position.set(Math.sin(i * 2.4) * 0.45, 0.05, Math.cos(i * 3.1) * 0.45);
+    r.rotation.set(i, i * 2, i * 0.5);
+    cap.add(r);
+  }
+  g.add(cap);
+  // grade no nível do piso (dá para pisar)
+  const grate = std(0x1d2228, 0.75, 0.35);
+  for (let i = 0; i < 6; i++) box(O, 0.05, 0.03, grate, 0, H - 0.035, -O / 2 + (O * (i + 0.5)) / 6);
+  for (const x of [-O / 4, O / 4]) box(0.05, 0.07, O, grate, x, H - 0.045, 0);
+  // alavanca no canto (+x, +z): base, trilho, braço com manopla vermelha e luz de estado
+  const LX = H - RIM / 2 + 0.02, LZ = H - RIM / 2 + 0.02;
+  const base = new THREE.Mesh(new RoundedBoxGeometry(0.3, 0.14, 0.3, 2, 0.03), dark);
+  base.position.set(LX, H + 0.07, LZ);
+  g.add(base);
+  for (const s of [-1, 1]) box(0.24, 0.2, 0.035, std(0x4a525c, 0.7, 0.35), LX, H + 0.2, LZ + s * 0.06);
+  const pivot = new THREE.Group();
+  pivot.position.set(LX, H + 0.22, LZ);
+  // o braço se inclina para o poço ao puxar (eixo diagonal do canto)
+  pivot.rotation.y = Math.PI / 4;
+  g.add(pivot);
+  const arm = new THREE.Group();
+  pivot.add(arm);
+  const rod = new THREE.Mesh(new THREE.CylinderGeometry(0.022, 0.026, 0.5, 10), std(0xb8c2cc, 0.85, 0.25));
+  rod.position.y = 0.25;
+  arm.add(rod);
+  const knobMat = std(0x500606, 0.2, 0.35, { emissive: 0xff2a2a, emissiveIntensity: 0.6 });
+  const knob = new THREE.Mesh(new THREE.SphereGeometry(0.06, 14, 10), knobMat);
+  knob.position.y = 0.52;
+  arm.add(knob);
+  const grip = new THREE.Mesh(new THREE.CylinderGeometry(0.03, 0.03, 0.12, 10), std(0x1a1a1a, 0.2, 0.8));
+  grip.position.y = 0.42;
+  arm.add(grip);
+  const axle = new THREE.Mesh(new THREE.CylinderGeometry(0.035, 0.035, 0.16, 10), bolt);
+  axle.rotation.x = Math.PI / 2;
+  pivot.add(axle);
+  const light = std(0x0a1a12, 0.1, 0.4, { emissive: 0xffb020, emissiveIntensity: 0.6 });
+  const lamp2 = new THREE.Mesh(new THREE.SphereGeometry(0.03, 10, 8), light);
+  lamp2.position.set(LX - 0.11, H + 0.15, LZ - 0.11);
+  g.add(lamp2);
+  const label = new THREE.Mesh(new THREE.PlaneGeometry(0.26, 0.1), new THREE.MeshStandardMaterial({ map: leverLabel(), roughness: 0.6, emissive: 0xffffff, emissiveMap: leverLabel(), emissiveIntensity: 0.35 }));
+  label.rotation.set(-0.9, Math.PI + Math.PI / 4, 0, 'YXZ');
+  label.position.set(LX - 0.17, H + 0.05, LZ - 0.17);
+  g.add(label);
+  // mira da alavanca (invisível, mais fácil de acertar que o braço fino)
+  const pick = new THREE.Mesh(new THREE.BoxGeometry(0.5, 0.85, 0.5), new THREE.MeshBasicMaterial({ visible: false }));
+  pick.position.set(LX, H + 0.42, LZ);
+  pick.userData.lever = true;
+  g.add(pick);
+  g.userData.picks = [pick];
+  // ponto de saída dos sedimentos (fundo do poço)
+  const nozzle = new THREE.Object3D();
+  nozzle.position.set(0, BOT - 0.05, 0);
+  g.add(nozzle);
+  g.userData.nozzle = nozzle;
+
+  const REST = -0.6, FULL = DEPTH - 0.1;
+  let level = -1, last = 0, pullT = -99, pullKind = 0, color = -1;
+  const ease = (k: number) => k * k * (3 - 2 * k);
+  g.userData.animate = (t: number) => {
+    const dt = Math.min(0.1, Math.max(0, t - last));
+    last = t;
+    if (g.userData.pull) { pullKind = g.userData.pull; pullT = t; g.userData.pull = 0; }
+    const since = t - pullT;
+    // braço: puxado até o fim (ejeta) ou só um tranco (travado)
+    let a = REST;
+    if (pullKind === 1 && since < 2.6) a = since < 0.18 ? REST + (0.6 - REST) * ease(since / 0.18) : since < 2 ? 0.6 : 0.6 + (REST - 0.6) * ease(Math.min(1, (since - 2) / 0.6));
+    else if (pullKind === 2 && since < 0.6) a = REST + 0.45 * Math.sin(Math.min(1, since / 0.6) * Math.PI) * (since < 0.3 ? 1 : 0.7);
+    arm.rotation.z = a;
+    // escotilhas: abrem ao ejetar, ficam abertas enquanto as pedras caem
+    let open = 0;
+    if (pullKind === 1 && since < 3.4) open = since < 0.12 ? 0 : since < 0.45 ? ease((since - 0.12) / 0.33) : since < 2.7 ? 1 : 1 - ease(Math.min(1, (since - 2.7) / 0.7));
+    doors[0].rotation.z = open * 1.45;
+    doors[1].rotation.z = -open * 1.45;
+    // terra: desce rápido quando o fundo abre, sobe aos poucos quando despeja
+    const f = Math.max(0, Math.min(1, g.userData.fill ?? 0));
+    const target = f;
+    if (level < 0) level = target;
+    else if (!(pullKind === 1 && since < 0.4 && target < level)) level += (target - level) * Math.min(1, dt * (target < level ? (open > 0.3 ? 2.2 : 6) : 4));
+    const h = level * FULL;
+    dirt.visible = cap.visible = h > 0.01;
+    dirt.scale.y = Math.max(0.001, h);
+    dirt.position.y = BOT + 0.03 + h / 2;
+    cap.position.y = BOT + 0.03 + h;
+    const col = g.userData.fillColor ?? 0x7a5c40;
+    if (col !== color) { color = col; dirtMat.color.setHex(col); dirtMat.emissive.setHex(col).multiplyScalar(0.32); }
+    // luz: verde no espaço (pode ejetar), âmbar no planeta, vermelha piscando se puxou travada
+    const ready = !!g.userData.ready;
+    if (pullKind === 2 && since < 1.2) { light.emissive.setHex(0xff2020); light.emissiveIntensity = Math.sin(t * 28) > 0 ? 3 : 0.3; }
+    else if (pullKind === 1 && since < 2.6) { light.emissive.setHex(0x9fffd0); light.emissiveIntensity = 2.5 + Math.sin(t * 24); }
+    else { light.emissive.setHex(ready ? 0x3cff9e : 0xffb020); light.emissiveIntensity = ready ? 1.4 + Math.sin(t * 3) * 0.5 : 0.7; }
+    knobMat.emissiveIntensity = ready && f > 0 ? 0.9 + Math.sin(t * 4) * 0.5 : 0.35;
+  };
+  return g;
 }
