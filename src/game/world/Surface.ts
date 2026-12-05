@@ -4,7 +4,7 @@ import { model as readyModel } from '../resources/models';
 import type { Game } from '../core/Game';
 import type { Target, TargetSource } from './targets';
 import type { PlanetDef } from './planets';
-import { buildItemModel } from '../resources/itemModels';
+import { buildItemModel, waterPodModel, FRUIT_STEM_TOP } from '../resources/itemModels';
 import { itemName } from '../resources/items';
 import { CaveSystem, floorK, type Cave, type CaveSample } from './Caves';
 import { shadeObject } from './caveLight';
@@ -49,7 +49,19 @@ function siteSeed(seed: number, ax: number, az: number) {
   return ((h ^ (h >>> 13)) >>> 0) % 999983 + 1;
 }
 
-interface Node extends Target { item: string; baseY: number; cave: boolean; occU: { value: number } | null }
+interface Node extends Target {
+  item: string; baseY: number; cave: boolean; occU: { value: number } | null;
+  /** Pendurado num pé de cogumelo: ponto do chapéu onde o talo prende, comprimento até o centro do fruto, fase do balanço e o talo (fica na árvore quando o gancho arranca o fruto). */
+  hang?: { at: THREE.Vector3; len: number; ph: number; vine: THREE.Object3D | null; fs: number };
+  /** Arrancado do talo e solto pelo gancho no meio do caminho: cai e fica deitado no chão. */
+  drop?: { vy: number; r: number };
+}
+
+/** Escala do fruto e da bolsa d'água pendurados (sobre o modelo do item). */
+const HANG_K = 1.35;
+/** Talo dos frutos: cilindro fino de 1 m (base em y = 0), esticado no comprimento de cada um. */
+const VINE_GEO = new THREE.CylinderGeometry(0.016, 0.03, 1, 5, 1).translate(0, 0.5, 0);
+const VINE_MAT = new THREE.MeshStandardMaterial({ color: 0x3a2346, roughness: 0.85, emissive: 0x12061a, emissiveIntensity: 0.6 });
 
 /** Montanhas no horizonte (m), por planeta. */
 const MOUNT: Record<string, number> = { cinza: 70, hydra: 150, vesper: 110 };
@@ -158,6 +170,11 @@ export class Surface implements TargetSource {
   private groundMat: THREE.Material | null = null;
   /** Decoração espalhada (some dentro dos buracos). */
   private decor: THREE.InstancedMesh[] = [];
+  private tmpVel = new THREE.Vector3();
+  /** Instâncias dos pés de cogumelo da decoração (somem onde nasce uma árvore com frutos). */
+  private treeDecor: THREE.InstancedMesh[] = [];
+  /** Pé de cogumelo de Vesper (tronco, chapéu e lamelas, nas duas cores): o mesmo nas árvores com frutos. */
+  private shroomTree: { trunk: [THREE.BufferGeometry, THREE.Material]; teal: [THREE.BufferGeometry, THREE.Material][]; pink: [THREE.BufferGeometry, THREE.Material][] } | null = null;
 
   constructor(private game: Game) {
     this.mood = new SurfaceMood(game);
@@ -678,6 +695,7 @@ export class Surface implements TargetSource {
     if (this.def) this.game.scene.add(this.group);
     this.nodes = [];
     this.decor = [];
+    this.treeDecor = [];
     this.nearInfo = null;
   }
 
@@ -891,24 +909,46 @@ export class Surface implements TargetSource {
       this.scatter([[new THREE.OctahedronGeometry(0.5, 0), ice]], { count: 500, scale: [0.2, 0.6], minR: minR - 3, tilt: 1.2, sink: 0.1, salt: 11, stretch: true, shadow: false });
       this.scatter([[boulder(8, 0, 3), stone(0x9fb6c9, 0.6, 0.35)]], { count: 1500, scale: [0.08, 0.3], minR: minR - 3, tilt: 1.5, sink: 0.3, salt: 15, stretch: true, shadow: false, vary: 0.5 });
     } else {
-      // árvores alienígenas: tronco + copa luminosa (duas cores)
+      // pés de cogumelo: tronco + chapéu luminoso (duas cores) com lamelas por baixo
+      // (quem olha para cima, atrás dos frutos, vê o chapéu fechado e aceso de leve)
       const trunk = new THREE.CylinderGeometry(0.25, 0.5, 9, 7);
       trunk.translate(0, 4.5, 0);
       const cap = new THREE.SphereGeometry(2.2, 9, 5, 0, Math.PI * 2, 0, Math.PI / 2);
       cap.translate(0, 8.8, 0);
+      const gills = new THREE.ConeGeometry(2.18, 0.55, 18, 1, true);
+      gills.translate(0, 8.8 + 0.275, 0);
       const trunkMat = withDetail(new THREE.MeshStandardMaterial({ color: 0x3a2350, roughness: 0.9 }), p.id, 0.5);
-      this.scatter([[trunk, trunkMat], [cap, mat({ color: 0x1a1030, emissive: 0x1fd8c0, emissiveIntensity: 1.2 })]], { count: 90, scale: [0.6, 1.6], minR, tilt: 0.25, salt: 5, vary: 0.2, solid: { r: 0.45, h: 8 } });
-      this.scatter([[trunk, trunkMat], [cap, mat({ color: 0x1a1030, emissive: 0xff5ae0, emissiveIntensity: 1.1 })]], { count: 60, scale: [0.6, 1.5], minR, tilt: 0.25, salt: 6, vary: 0.2, solid: { r: 0.45, h: 8 } });
-      const shroom = new THREE.SphereGeometry(0.5, 10, 6, 0, Math.PI * 2, 0, Math.PI / 2);
-      this.scatter([[shroom, new THREE.MeshStandardMaterial({ color: 0x220a30, emissive: 0x7ae8ff, emissiveIntensity: 1.6 })]], { count: 300, scale: [0.4, 1.4], minR: minR - 2, tilt: 0.3, salt: 7, shadow: false, vary: 0 });
+      const gillMat = (glow: number) => withDetail(new THREE.MeshStandardMaterial({ color: 0x2a1838, roughness: 0.95, emissive: glow, emissiveIntensity: 0.32 }), p.id, 0.25);
+      const teal: [THREE.BufferGeometry, THREE.Material][] = [[cap, mat({ color: 0x1a1030, emissive: 0x1fd8c0, emissiveIntensity: 1.2 })], [gills, gillMat(0x1fd8c0)]];
+      const pink: [THREE.BufferGeometry, THREE.Material][] = [[cap, mat({ color: 0x1a1030, emissive: 0xff5ae0, emissiveIntensity: 1.1 })], [gills, gillMat(0xff5ae0)]];
+      this.shroomTree = { trunk: [trunk, trunkMat], teal, pink };
+      const d0 = this.decor.length;
+      this.scatter([[trunk, trunkMat], ...teal], { count: 90, scale: [0.6, 1.6], minR, tilt: 0.25, salt: 5, vary: 0.2, solid: { r: 0.45, h: 8 } });
+      this.scatter([[trunk, trunkMat], ...pink], { count: 60, scale: [0.6, 1.5], minR, tilt: 0.25, salt: 6, vary: 0.2, solid: { r: 0.45, h: 8 } });
+      this.treeDecor = this.decor.slice(d0);
+      // cogumelinhos: pé claro e chapéu aceso
+      const shroom = new THREE.SphereGeometry(0.5, 12, 6, 0, Math.PI * 2, 0, Math.PI / 2);
+      shroom.scale(1, 0.75, 1);
+      shroom.translate(0, 0.42, 0);
+      const shroomStem = new THREE.CylinderGeometry(0.07, 0.11, 0.46, 7);
+      shroomStem.translate(0, 0.23, 0);
+      this.scatter([[shroomStem, mat({ color: 0x8f7fa6, roughness: 0.8, emissive: 0x2a1a3a, emissiveIntensity: 0.6 })], [shroom, new THREE.MeshStandardMaterial({ color: 0x220a30, emissive: 0x7ae8ff, emissiveIntensity: 1.6 })]], { count: 300, scale: [0.4, 1.3], minR: minR - 2, tilt: 0.3, salt: 7, shadow: false, vary: 0 });
       // pedras com musgo e cascalho
       this.scatter([[boulder(9, 2, 5), stone(0x3d3552, 0.9)]], { count: 110, scale: [0.7, 3.4], minR, tilt: 0.5, sink: 0.35, salt: 16, stretch: true, solid: 'rock' });
       this.scatter([[boulder(10, 0, 3), stone(0x43354f, 0.95, 0.35)]], { count: 1500, scale: [0.08, 0.3], minR: minR - 3, tilt: 1.5, sink: 0.3, salt: 17, stretch: true, shadow: false, vary: 0.5 });
       // tufos de capim alienígena e flores que brilham
       this.scatter([[grassTuft(), mat({ color: 0x2f5a52, roughness: 0.8, emissive: 0x0b3a34, emissiveIntensity: 0.5, side: THREE.DoubleSide })]], { count: 1400, scale: [0.7, 1.6], minR: minR - 3, tilt: 0.35, salt: 12, shadow: false });
-      const bloom = new THREE.IcosahedronGeometry(0.22, 0);
-      bloom.translate(0, 0.5, 0);
-      this.scatter([[bloom, new THREE.MeshStandardMaterial({ color: 0x220a30, emissive: 0xff6ae6, emissiveIntensity: 2 })]], { count: 260, scale: [0.6, 1.3], minR: minR - 2, tilt: 0.3, salt: 13, shadow: false, vary: 0 });
+      // flor: caule fino, duas folhinhas e o botão aceso em cima (nada de pedra rosa flutuando)
+      const bloom = new THREE.IcosahedronGeometry(0.15, 1);
+      bloom.scale(1, 1.45, 1);
+      bloom.translate(0, 0.62, 0);
+      const bloomStem = new THREE.CylinderGeometry(0.014, 0.024, 0.58, 5);
+      bloomStem.translate(0, 0.29, 0);
+      const bloomLeaf = new THREE.SphereGeometry(0.1, 6, 4);
+      bloomLeaf.scale(0.35, 0.08, 1);
+      const leafA = bloomLeaf.clone().rotateX(-0.5).translate(0, 0.16, 0.09), leafB = bloomLeaf.clone().rotateX(0.6).translate(0, 0.27, -0.08);
+      const bloomGreen = mergeGeometries([bloomStem, leafA, leafB].map((g) => g.deleteAttribute('uv').toNonIndexed()))!;
+      this.scatter([[bloomGreen, mat({ color: 0x2f5a52, roughness: 0.8, emissive: 0x0b3a34, emissiveIntensity: 0.5, side: THREE.DoubleSide })], [bloom, new THREE.MeshStandardMaterial({ color: 0x220a30, emissive: 0xff6ae6, emissiveIntensity: 2 })]], { count: 260, scale: [0.6, 1.3], minR: minR - 2, tilt: 0.3, salt: 13, shadow: false, vary: 0 });
     }
   }
 
@@ -916,7 +956,7 @@ export class Surface implements TargetSource {
     this.nodes = [];
     let id = 0;
     // na superfície: o que não é minério (os minérios ficam nas cavernas)
-    for (let n = 0, tries = 0; n < 72 && tries < 500; tries++) {
+    for (let n = 0, tries = 0; p.recursos.length && n < 72 && tries < 500; tries++) {
       const ang = this.rand() * Math.PI * 2;
       const r = (this.pad?.r ?? 12) + 4 + Math.pow(this.rand(), 0.8) * 200;
       const x = this.center.x + Math.cos(ang) * r, z = this.center.z + Math.sin(ang) * r;
@@ -928,6 +968,8 @@ export class Surface implements TargetSource {
       this.addNode(id++, item, x, z, false);
       n++;
     }
+    // Vesper: frutos e bolsas d'água pendurados em alguns pés de cogumelo
+    if (p.id === 'vesper') id = this.spawnFruitTrees(id);
     // nas cavernas: minérios espalhados pelo chão das salas
     for (const c of this.caves.caves) for (const room of c.rooms) {
       const want = Math.round((room.r * room.r) / 24);
@@ -940,6 +982,124 @@ export class Surface implements TargetSource {
         n++;
       }
     }
+  }
+
+  /**
+   * Alguns pés de cogumelo de Vesper dão frutos: 2 a 4 por árvore, pendurados em
+   * talos embaixo do chapéu (um em cada cinco é uma bolsa d'água). Sorteados com a
+   * semente do pouso, independentes da qualidade gráfica (iguais para a dupla). O
+   * gancho arranca o fruto e o talo fica balançando na árvore.
+   */
+  private spawnFruitTrees(id: number): number {
+    const kit = this.shroomTree;
+    if (!kit) return id;
+    const trees: { x: number; z: number; m: THREE.Matrix4; pink: boolean }[] = [];
+    const q = new THREE.Quaternion(), e = new THREE.Euler();
+    for (let tries = 0; trees.length < 26 && tries < 500; tries++) {
+      const ang = this.rand() * Math.PI * 2;
+      const r = (this.pad?.r ?? 12) + 14 + Math.pow(this.rand(), 0.75) * 190;
+      const x = this.center.x + Math.cos(ang) * r, z = this.center.z + Math.sin(ang) * r;
+      const s = 0.8 + this.rand() * 0.4, yaw = this.rand() * Math.PI * 2;
+      const tx = (this.rand() - 0.5) * 0.14, tz = (this.rand() - 0.5) * 0.14, pink = this.rand() < 0.4;
+      const cs = this.caveAt(x, z);
+      if (cs && (cs.m > 0.003 || cs.hm > 0.05)) continue;
+      if (this.relics.blocked(x, z, 3)) continue;
+      if (this.holes.inside(x, z, 2)) continue;
+      if (trees.some((t) => Math.hypot(t.x - x, t.z - z) < 12)) continue;
+      const y = this.topAt(x, z) - 0.15;
+      this.clearTreesNear(x, z, 6);
+      const m = new THREE.Matrix4().compose(new THREE.Vector3(x, y, z), q.setFromEuler(e.set(tx, yaw, tz)), new THREE.Vector3(s, s, s));
+      trees.push({ x, z, m, pink });
+      this.addSolid({ x, y, z, ax: 0.45 * s, ay: 8 * s, az: 0, cyl: true });
+      // frutos em volta, embaixo da aba do chapéu (as lamelas sobem até o tronco)
+      const k = 2 + Math.floor(this.rand() * 3), a0 = this.rand() * Math.PI * 2;
+      for (let j = 0; j < k; j++) {
+        const a = a0 + (j / k) * Math.PI * 2 + (this.rand() - 0.5) * 0.9;
+        const rr = 0.85 + this.rand() * 0.95;
+        const at = new THREE.Vector3(Math.cos(a) * rr, 8.8 + ((2.18 - rr) / 2.18) * 0.55 - 0.02, Math.sin(a) * rr).applyMatrix4(m);
+        const item = this.rand() < 0.2 ? 'agua' : 'fruta';
+        const fs = HANG_K * (0.85 + this.rand() * 0.35);
+        let vine = 0.8 + this.rand() * 2;
+        // nada de fruto encostado no chão (árvore em encosta)
+        const floor = this.heightAt(at.x, at.z) + 2.2;
+        vine = Math.max(0.35, Math.min(vine, at.y - floor - 0.3 * fs - FRUIT_STEM_TOP * fs));
+        this.addHanging(id++, item, at, vine, fs, this.rand());
+      }
+    }
+    const parts: [THREE.BufferGeometry, THREE.Material, boolean][] = [[...kit.trunk, true], ...kit.teal.map(([g, m]) => [g, m, false] as [THREE.BufferGeometry, THREE.Material, boolean]), ...kit.pink.map(([g, m]) => [g, m, true] as [THREE.BufferGeometry, THREE.Material, boolean])];
+    for (const [geo, mat, pinkPart] of parts) {
+      const list = geo === kit.trunk[0] ? trees : trees.filter((t) => t.pink === pinkPart);
+      if (!list.length) continue;
+      const inst = new THREE.InstancedMesh(geo, mat, list.length);
+      list.forEach((t, i) => inst.setMatrixAt(i, t.m));
+      inst.castShadow = true;
+      inst.receiveShadow = true;
+      this.group.add(inst);
+      this.decor.push(inst);
+    }
+    return id;
+  }
+
+  /**
+   * Tira os pés de cogumelo da decoração (e a colisão dos troncos) perto de (x, z),
+   * onde nasce uma árvore com frutos: nada de dois troncos colados nem chapéus cruzados.
+   */
+  private clearTreesNear(x: number, z: number, r: number) {
+    const m = new THREE.Matrix4(), p = new THREE.Vector3(), q = new THREE.Quaternion(), sc = new THREE.Vector3();
+    for (const inst of this.treeDecor) {
+      let dirty = false;
+      for (let k = 0; k < inst.count; k++) {
+        inst.getMatrixAt(k, m);
+        m.decompose(p, q, sc);
+        if (sc.x === 0 || Math.abs(p.x - x) > r || Math.abs(p.z - z) > r || Math.hypot(p.x - x, p.z - z) > r) continue;
+        inst.setMatrixAt(k, m.compose(p, q, sc.setScalar(0)));
+        dirty = true;
+      }
+      if (dirty) inst.instanceMatrix.needsUpdate = true;
+    }
+    const ci = Math.floor((x - this.origin.x) / SOLID_CELL), cj = Math.floor((z - this.origin.z) / SOLID_CELL), n = Math.ceil(r / SOLID_CELL) + 1;
+    for (let di = -n; di <= n; di++) for (let dj = -n; dj <= n; dj++) {
+      const k = this.solidKey(ci + di, cj + dj);
+      const list = this.solids.get(k);
+      if (list) this.solids.set(k, list.filter((sd) => !sd.cyl || Math.hypot(sd.x - x, sd.z - z) > r));
+    }
+  }
+
+  /** Fruto (ou bolsa d'água) pendurado num talo que sai de `at`, no chapéu. */
+  private addHanging(id: number, item: string, at: THREE.Vector3, vine: number, fs: number, r: number) {
+    const obj = new THREE.Group();
+    const body = item === 'agua' ? waterPodModel() : buildItemModel(item);
+    body.scale.setScalar(fs);
+    body.rotation.y = r * Math.PI * 2;
+    obj.add(body);
+    const top = FRUIT_STEM_TOP * fs;
+    const v = new THREE.Mesh(VINE_GEO, VINE_MAT);
+    v.position.y = top - 0.02;
+    v.scale.set(1, vine + 0.04, 1);
+    obj.add(v);
+    const len = top + vine;
+    obj.position.set(at.x, at.y - len, at.z);
+    this.group.add(obj);
+    this.nodes.push({
+      object: obj, velocity: new THREE.Vector3(), radius: 0.9, label: item === 'agua' ? "Bolsa d'água" : itemName(item), hookable: true, hooked: false,
+      id, loot: { [item]: 1 }, dead: false, item, baseY: obj.position.y, cave: false, occU: null,
+      hang: { at: at.clone(), len, ph: r * 40, vine: v, fs },
+    });
+  }
+
+  /**
+   * O fruto saiu do talo: o talo fica pendurado na árvore, parado onde estava, e o
+   * fruto vira um recurso solto (se o gancho largar no caminho, ele cai).
+   */
+  private snap(n: Node) {
+    const h = n.hang;
+    if (!h) return;
+    if (h.vine) {
+      n.object.updateMatrixWorld(true);
+      this.group.attach(h.vine);
+    }
+    n.drop = { vy: 0, r: 0.21 * h.fs };
+    n.hang = undefined;
   }
 
   private addNode(id: number, item: string, x: number, z: number, cave: boolean) {
@@ -972,7 +1132,7 @@ export class Surface implements TargetSource {
     const alive = new Map(list.map((r) => [r[0], r]));
     for (const n of this.nodes) {
       const r = alive.get(n.id!);
-      if (!r) { n.dead = true; this.group.remove(n.object); continue; }
+      if (!r) { n.dead = true; this.snap(n); this.group.remove(n.object); continue; }
       n.hooked = !!r[4];
       if (n.hooked) n.object.position.lerp(new THREE.Vector3(r[1], r[2], r[3]), 0.5);
     }
@@ -987,17 +1147,35 @@ export class Surface implements TargetSource {
     const t = this.game.time;
     for (const n of this.nodes) {
       if (n.hooked) {
+        if (n.hang) { this.snap(n); n.object.rotation.set(0, n.object.rotation.y, 0); }
         const d = (n.pullTo ?? pullTo).clone().sub(n.object.position);
         const dist = d.length();
         n.object.position.addScaledVector(d.normalize(), Math.min(dist, (4 + dist * 1.2) * dt));
         n.object.rotation.y += dt * 3;
         if (n.occU) n.occU.value = this.lightAt(n.object.position.x, n.object.position.y, n.object.position.z);
         if (dist < 1.4) { n.dead = true; onCollected(n.loot, n); }
-      } else if (n.item === 'fruta') {
-        n.object.position.y = n.baseY + Math.sin(t * 1.5 + n.baseY) * 0.12; // leve pulsar
+      } else if (n.hang) {
+        // balanço lento no talo, preso no chapéu (o talo aponta sempre para o ponto de cima)
+        const h = n.hang, w = t * 0.7 + h.ph;
+        const az = Math.sin(w) * 0.05 + Math.sin(w * 2.3 + 1) * 0.018, ax = Math.sin(w * 0.83 + 2) * 0.04;
+        n.object.rotation.set(ax, 0, az);
+        n.object.position.set(h.at.x + h.len * Math.sin(az), h.at.y - h.len * Math.cos(az) * Math.cos(ax), h.at.z - h.len * Math.cos(az) * Math.sin(ax));
+      } else if (n.drop) {
+        // caindo até encostar no chão (ou numa pedra, numa peça da plataforma) e fica deitado
+        const d = n.drop, o = n.object.position;
+        d.vy -= (this.planet.gravidade || 9.5) * dt;
+        o.y += d.vy * dt;
+        const before = o.y;
+        this.game.player.collider.resolveSphere(o, d.r, this.tmpVel.set(0, 0, 0));
+        if (o.y > before + 1e-4 || o.y < this.heightAt(o.x, o.z) - 1) {
+          o.y = Math.max(o.y, this.heightAt(o.x, o.z) + d.r * 0.8);
+          n.object.rotation.set(0, n.object.rotation.y, 1.35);
+          n.baseY = o.y;
+          n.drop = undefined;
+        }
       }
     }
-    for (const n of this.nodes) if (n.dead) this.group.remove(n.object);
+    for (const n of this.nodes) if (n.dead) { this.snap(n); this.group.remove(n.object); }
     this.nodes = this.nodes.filter((n) => !n.dead);
   }
 }

@@ -2,6 +2,7 @@ import * as THREE from 'three';
 import { toolDisplayModel, type ToolKind } from './toolModels';
 import { RoundedBoxGeometry } from 'three/examples/jsm/geometries/RoundedBoxGeometry.js';
 import { muffleBootsItem, wormDrumItem } from './gearModels';
+import { mergeGeometries } from 'three/examples/jsm/utils/BufferGeometryUtils.js';
 
 /**
  * Modelos 3D simples de cada item. O mesmo modelo é usado no ícone do
@@ -215,13 +216,7 @@ export function buildItemModel(id: string): THREE.Group {
       break;
     }
     case 'fruta': {
-      const f = M(new THREE.SphereGeometry(0.22, 20, 14), std('fruit', 0x23c9a8, 0.1, 0.35, { emissive: 0x19e0b8, emissiveIntensity: 0.9 }));
-      f.scale.set(1, 1.3, 1);
-      g.add(f);
-      g.add(M(new THREE.CylinderGeometry(0.015, 0.02, 0.12), std('stem', 0x5a3a7a, 0, 0.7), 0, 0.33, 0));
-      const leaf = M(new THREE.SphereGeometry(0.09, 10, 6), std('leaf', 0xb07cff, 0.1, 0.5, { emissive: 0x6a2ab0, emissiveIntensity: 0.6 }), 0.07, 0.36, 0);
-      leaf.scale.set(1.6, 0.25, 0.8);
-      g.add(leaf);
+      g.add(vesperFruit());
       break;
     }
     case 'fragmento_anel': {
@@ -321,5 +316,230 @@ export function buildItemModel(id: string): THREE.Group {
     default:
       g.add(M(rockGeo(41), std('generic', 0x9aa7b4, 0.3, 0.6, { flatShading: true })));
   }
+  return g;
+}
+
+/* ------------------------------------------------------------------ */
+/* Fruto luminoso de Vesper e bolsa d'água (pendurados nos cogumelos)  */
+/* ------------------------------------------------------------------ */
+
+/** Altura do topo do cabinho do fruto e da bolsa d'água (no modelo sem escala): é ali que o talo prende. */
+export const FRUIT_STEM_TOP = 0.4;
+
+/** Perfil do fruto (raio, altura): gota cheia embaixo, ombro estreito e uma pontinha na base. */
+const FRUIT_PROFILE: [number, number][] = [
+  [0, -0.27], [0.018, -0.262], [0.045, -0.245], [0.09, -0.222], [0.135, -0.188], [0.17, -0.142], [0.193, -0.088],
+  [0.203, -0.03], [0.2, 0.025], [0.186, 0.075], [0.162, 0.12], [0.131, 0.16], [0.097, 0.195], [0.064, 0.222],
+  [0.036, 0.24], [0.016, 0.248], [0, 0.25],
+];
+/** Perfil da bolsa d'água: gota pesada, cheia embaixo, como uma bexiga. */
+const POD_PROFILE: [number, number][] = [
+  [0, -0.26], [0.06, -0.255], [0.115, -0.235], [0.16, -0.198], [0.19, -0.145], [0.203, -0.085], [0.198, -0.02],
+  [0.178, 0.045], [0.145, 0.105], [0.105, 0.16], [0.068, 0.205], [0.038, 0.236], [0.018, 0.25], [0, 0.255],
+];
+
+/**
+ * Corpo de torno com gomos (`lobes` sulcos suaves ao redor, sumindo nas pontas).
+ * A costura do torno e os polos recebem a mesma normal (sem risco na casca).
+ */
+function lobedLathe(profile: [number, number][], seg: number, lobes: number, depth: number): THREE.BufferGeometry {
+  const geo = new THREE.LatheGeometry(profile.map(([r, y]) => new THREE.Vector2(r, y)), seg);
+  const pos = geo.attributes.position as THREE.BufferAttribute;
+  const y0 = profile[0][1], y1 = profile[profile.length - 1][1];
+  for (let i = 0; i < pos.count; i++) {
+    const x = pos.getX(i), z = pos.getZ(i), t = THREE.MathUtils.clamp((pos.getY(i) - y0) / (y1 - y0), 0, 1);
+    const k = 1 + depth * Math.cos(Math.atan2(x, z) * lobes) * Math.sin(Math.PI * t);
+    pos.setX(i, x * k);
+    pos.setZ(i, z * k);
+  }
+  geo.computeVertexNormals();
+  const nrm = geo.attributes.normal as THREE.BufferAttribute, P = profile.length;
+  const n = new THREE.Vector3();
+  for (let j = 0; j < P; j++) {
+    const a = j, b = seg * P + j;
+    if (j === 0 || j === P - 1) n.set(0, j === 0 ? -1 : 1, 0);
+    else n.set(nrm.getX(a) + nrm.getX(b), nrm.getY(a) + nrm.getY(b), nrm.getZ(a) + nrm.getZ(b)).normalize();
+    nrm.setXYZ(a, n.x, n.y, n.z);
+    nrm.setXYZ(b, n.x, n.y, n.z);
+    if (j === 0 || j === P - 1) for (let i = 1; i < seg; i++) nrm.setXYZ(i * P + j, n.x, n.y, n.z);
+  }
+  return geo;
+}
+
+/**
+ * Casca do fruto pintada num canvas (u = volta, v = altura): ameixa escura no
+ * cabinho, magenta no meio e a ponta translúcida acesa em turquesa, com sulcos
+ * entre os gomos, manchas e pintinhas (lenticelas). O mapa de brilho acende a
+ * metade de baixo, os sulcos (casca mais fina) e algumas pintas.
+ */
+function fruitSkin(): { map: THREE.CanvasTexture; glow: THREE.CanvasTexture } {
+  const W = 512, H = 512, LOBES = 5;
+  const R = rng(4177);
+  const canvas = () => { const c = document.createElement('canvas'); c.width = W; c.height = H; return c; };
+  /** Risco vertical suave em cada sulco entre os gomos (de `from` até a ponta). */
+  const grooves = (g: CanvasRenderingContext2D, rgb: string, from: number, alphas: number[], widths: number[]) => {
+    for (let k = 0; k < LOBES; k++) {
+      const x = ((2 * k + 1) / (2 * LOBES)) * W, drift = (R() - 0.5) * 8;
+      widths.forEach((w, i) => {
+        const gr = g.createLinearGradient(0, from * H, 0, H);
+        gr.addColorStop(0, `rgba(${rgb},0)`);
+        gr.addColorStop(0.3, `rgba(${rgb},${alphas[i]})`);
+        gr.addColorStop(1, `rgba(${rgb},${alphas[i] * 0.7})`);
+        g.strokeStyle = gr;
+        g.lineWidth = w;
+        g.beginPath(); g.moveTo(x, from * H); g.quadraticCurveTo(x + drift, H * 0.6, x + drift * 0.5, H); g.stroke();
+      });
+    }
+  };
+  /** Mancha redonda e macia (repetida nas bordas: a casca dá a volta). */
+  const blot = (g: CanvasRenderingContext2D, x: number, y: number, r: number, rgba: string) => {
+    for (const dx of [-W, 0, W]) {
+      const gr = g.createRadialGradient(x + dx, y, 0, x + dx, y, r);
+      gr.addColorStop(0, rgba);
+      gr.addColorStop(1, rgba.replace(/[\d.]+\)$/, '0)'));
+      g.fillStyle = gr;
+      g.fillRect(x + dx - r, y - r, r * 2, r * 2);
+    }
+  };
+  // cor: ameixa quase preta no cabinho, vinho no meio, rosa embaixo e a ponta translúcida turquesa
+  const c1 = canvas(), g1 = c1.getContext('2d')!;
+  const base = g1.createLinearGradient(0, 0, 0, H);
+  base.addColorStop(0, '#16061b');
+  base.addColorStop(0.14, '#2e0b30');
+  base.addColorStop(0.36, '#5a1446');
+  base.addColorStop(0.56, '#8c2160');
+  base.addColorStop(0.7, '#b8487e');
+  base.addColorStop(0.8, '#a97fb0');
+  base.addColorStop(0.9, '#6fd6c8');
+  base.addColorStop(1, '#c4fff1');
+  g1.fillStyle = base; g1.fillRect(0, 0, W, H);
+  // manchas (a cor nunca é lisa numa fruta de verdade)
+  for (let i = 0; i < 70; i++) {
+    const y = H * (0.04 + R() * 0.74), r = 14 + R() * 46;
+    blot(g1, R() * W, y, r, R() < 0.55 ? `rgba(20,2,24,${0.1 + R() * 0.16})` : `rgba(200,70,140,${0.06 + R() * 0.1})`);
+  }
+  // estrias finas no sentido do comprimento
+  for (let i = 0; i < 90; i++) {
+    const x = R() * W, y0 = H * R() * 0.6, len = H * (0.08 + R() * 0.3);
+    g1.strokeStyle = R() < 0.5 ? `rgba(15,2,20,${0.05 + R() * 0.08})` : `rgba(255,170,220,${0.03 + R() * 0.05})`;
+    g1.lineWidth = 1 + R() * 2;
+    g1.beginPath(); g1.moveTo(x, y0); g1.lineTo(x + (R() - 0.5) * 6, y0 + len); g1.stroke();
+  }
+  grooves(g1, '18,2,22', 0.03, [0.1, 0.16, 0.26], [18, 9, 3.5]);
+  // lenticelas: pintinhas miúdas e foscas, mais densas perto do cabinho
+  for (let i = 0; i < 520; i++) {
+    const y = Math.pow(R(), 1.6) * H * 0.82 + H * 0.03, x = R() * W;
+    g1.fillStyle = `rgba(236,196,226,${0.1 + R() * 0.22})`;
+    g1.beginPath(); g1.ellipse(x, y, 0.6 + R() * 0.9, 0.9 + R() * 1.6, 0, 0, Math.PI * 2); g1.fill();
+  }
+  // brilho: só a metade de baixo acende (casca mais fina), forte na ponta
+  const c2 = canvas(), g2 = c2.getContext('2d')!;
+  const glow = g2.createLinearGradient(0, 0, 0, H);
+  glow.addColorStop(0, '#000000');
+  glow.addColorStop(0.48, '#000000');
+  glow.addColorStop(0.62, '#22081a');
+  glow.addColorStop(0.74, '#1c3640');
+  glow.addColorStop(0.85, '#18a494');
+  glow.addColorStop(1, '#a8fff0');
+  g2.fillStyle = glow; g2.fillRect(0, 0, W, H);
+  grooves(g2, '60,240,214', 0.6, [0.05, 0.09, 0.14], [18, 9, 3.5]);
+  for (let i = 0; i < 140; i++) {
+    const y = H * (0.66 + R() * 0.32), x = R() * W;
+    g2.fillStyle = `rgba(130,255,236,${0.2 + R() * 0.35})`;
+    g2.beginPath(); g2.arc(x, y, 0.7 + R() * 1.1, 0, Math.PI * 2); g2.fill();
+  }
+  const tex = (c: HTMLCanvasElement) => {
+    const t = new THREE.CanvasTexture(c);
+    t.colorSpace = THREE.SRGBColorSpace;
+    t.wrapS = THREE.RepeatWrapping;
+    t.anisotropy = 4;
+    return t;
+  };
+  return { map: tex(c1), glow: tex(c2) };
+}
+
+let fruitKit: {
+  body: THREE.BufferGeometry; skin: THREE.Material;
+  /** Cabinho + sépalas numa malha só (cores por vértice): uma chamada de desenho por fruto. */
+  crownFruit: THREE.BufferGeometry; crownPod: THREE.BufferGeometry; crownM: THREE.Material;
+  pod: THREE.BufferGeometry; podM: THREE.Material; water: THREE.BufferGeometry; waterM: THREE.Material;
+} | null = null;
+
+/** Pinta a geometria inteira de uma cor (atributo de cor por vértice). */
+function tinted(geo: THREE.BufferGeometry, hex: number): THREE.BufferGeometry {
+  const c = new THREE.Color(hex), n = geo.attributes.position.count, a = new Float32Array(n * 3);
+  for (let i = 0; i < n; i++) { a[i * 3] = c.r; a[i * 3 + 1] = c.g; a[i * 3 + 2] = c.b; }
+  geo.setAttribute('color', new THREE.BufferAttribute(a, 3));
+  return geo;
+}
+
+function kit() {
+  if (fruitKit) return fruitKit;
+  const { map, glow } = fruitSkin();
+  // cabinho lenhoso com sépalas em volta (folhinhas finas e curvas deitadas no ombro)
+  const stemCurve = new THREE.QuadraticBezierCurve3(new THREE.Vector3(0, 0.235, 0), new THREE.Vector3(0.028, 0.32, 0.012), new THREE.Vector3(0.012, FRUIT_STEM_TOP, -0.004));
+  const crown = (sepals: number, tilt: number) => {
+    const parts = [
+      tinted(new THREE.TubeGeometry(stemCurve, 8, 0.012, 6, false), 0x4a2f3a),
+      tinted(new THREE.SphereGeometry(0.016, 8, 6).translate(0.012, FRUIT_STEM_TOP, -0.004), 0x4a2f3a),
+    ];
+    for (let i = 0; i < sepals; i++) {
+      const sp = new THREE.SphereGeometry(0.06, 10, 6);
+      sp.scale(0.42, 0.12, 1);
+      sp.translate(0, 0, 0.058);
+      sp.applyMatrix4(new THREE.Matrix4().makeRotationFromEuler(new THREE.Euler(tilt + (i % 2) * 0.12, (i / sepals) * Math.PI * 2 + 0.2, 0, 'YXZ')));
+      sp.translate(0, 0.236, 0);
+      parts.push(tinted(sp, 0x1d4a40));
+    }
+    for (const p of parts) p.deleteAttribute('uv');
+    return mergeGeometries(parts.map((p) => (p.index ? p.toNonIndexed() : p)))!;
+  };
+  // água por dentro da bolsa: o mesmo perfil, menor, cortado reto na superfície
+  const surf = -0.02;
+  const inner: [number, number][] = POD_PROFILE.filter(([, y]) => y < surf).map(([r, y]) => [r * 0.9, y * 0.92 - 0.006]);
+  const rAt = (y: number) => {
+    for (let i = 1; i < POD_PROFILE.length; i++) {
+      const [ra, ya] = POD_PROFILE[i - 1], [rb, yb] = POD_PROFILE[i];
+      if (y >= ya && y <= yb) return ra + ((rb - ra) * (y - ya)) / (yb - ya);
+    }
+    return 0;
+  };
+  inner.push([rAt(surf) * 0.9, surf], [0, surf]);
+  fruitKit = {
+    body: lobedLathe(FRUIT_PROFILE, 40, 5, 0.055),
+    skin: new THREE.MeshPhysicalMaterial({
+      map, emissiveMap: glow, emissive: 0xffffff, emissiveIntensity: 1.4, roughness: 0.5, metalness: 0,
+      clearcoat: 0.3, clearcoatRoughness: 0.4, sheen: 0.7, sheenRoughness: 0.45, sheenColor: new THREE.Color(0xd8c4ff),
+    }),
+    crownFruit: crown(5, 0.5),
+    crownPod: crown(4, 0.75),
+    crownM: new THREE.MeshStandardMaterial({ vertexColors: true, roughness: 0.8, side: THREE.DoubleSide }),
+    pod: lobedLathe(POD_PROFILE, 32, 7, 0.025),
+    podM: new THREE.MeshPhysicalMaterial({
+      color: 0x8fd8ff, roughness: 0.05, metalness: 0, transparent: true, opacity: 0.26, depthWrite: false,
+      clearcoat: 1, clearcoatRoughness: 0.04, emissive: 0x0c3c5c, emissiveIntensity: 0.3,
+    }),
+    water: new THREE.LatheGeometry(inner.map(([r, y]) => new THREE.Vector2(r, y)), 28),
+    waterM: new THREE.MeshPhysicalMaterial({ color: 0x1590e0, roughness: 0.08, metalness: 0, transparent: true, opacity: 0.8, emissive: 0x0a5aa8, emissiveIntensity: 0.6, clearcoat: 1 }),
+  };
+  return fruitKit;
+}
+
+/** Fruto luminoso de Vesper: gota com cinco gomos, casca cerosa e a ponta acesa. */
+function vesperFruit(): THREE.Group {
+  const g = new THREE.Group();
+  const k = kit();
+  g.add(new THREE.Mesh(k.body, k.skin), new THREE.Mesh(k.crownFruit, k.crownM));
+  return g;
+}
+
+/** Bolsa d'água de Vesper: bexiga translúcida cheia de água que brilha de leve. */
+export function waterPodModel(): THREE.Group {
+  const g = new THREE.Group();
+  const k = kit();
+  g.add(new THREE.Mesh(k.water, k.waterM));
+  const skin = new THREE.Mesh(k.pod, k.podM);
+  skin.renderOrder = 1;
+  g.add(skin, new THREE.Mesh(k.crownPod, k.crownM));
   return g;
 }

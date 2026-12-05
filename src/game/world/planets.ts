@@ -61,7 +61,8 @@ export const PLANETS: PlanetDef[] = [
     pos: new THREE.Vector3(-9000, -2040, -12800), raio: 2000, cores: ['#5a2a8a', '#1fb8a8', '#ff6ae6'], atmosfera: 0xb07cff, halo: 0xb07cff, haloAltura: 160,
     gravidade: 9.5, consumoO2: 0, temperatura: 24, ceu: 0x0a0312, neblina: 0x2a0f30, neblinaDensidade: 0.0036, verEstrelas: false,
     chao: [0x584672, 0x6c5492, 0x346a64], relevo: 11,
-    recursos: [['fruta', 5], ['agua', 2]],
+    // frutos e bolsas d'água ficam pendurados nos pés de cogumelo (Surface), não no chão
+    recursos: [],
     cavernas: [['cristal', 3], ['nucleo', 3], ['ferro', 1]],
   },
 ];
