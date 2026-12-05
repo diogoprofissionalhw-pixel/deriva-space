@@ -1,10 +1,10 @@
 import * as THREE from 'three';
-import { mergeGeometries } from 'three/examples/jsm/utils/BufferGeometryUtils.js';
 import type { Game } from '../core/Game';
 import type { Surface } from './Surface';
 import type { Target, TargetSource } from './targets';
 import type { PlanetDef } from './planets';
-import { hullPanel, ribs, pipe, crate, wreckMat, WRECK_COLORS } from './wrecks';
+import { Merge, rock, mulberry, segDist, std, type Piece } from './relicKit';
+import { buildFreighter, buildScrapPile, buildShuttle, chestModel, rollLoot, type WreckHost } from './shipwrecks';
 import { Stalkers } from './Stalkers';
 import { SurfaceSound } from './SurfaceSound';
 import { glowTexture } from './Space';
@@ -16,56 +16,9 @@ import { glowTexture } from './Space';
  * Tudo vem da semente e do ponto de pouso (igual para a dupla);
  * o colosso de Cinza (ver `Stalkers`) é só de cada jogador.
  */
-interface Collider { x: number; z: number; r: number; top: number }
-interface Piece { x: number; z: number; r: number; cols: Collider[] }
+/** Baú de nave (Hydra). */
+export interface WreckChest { id: string; lid: THREE.Object3D; lamp: THREE.MeshBasicMaterial; loot: [string, number][]; open: boolean; t: number }
 interface Eye { root: THREE.Object3D; pupil: THREE.Object3D; world: THREE.Vector3; idle: THREE.Quaternion; phase: number }
-
-function mulberry(seed: number) {
-  let a = seed >>> 0;
-  return () => {
-    a = (a + 0x6d2b79f5) | 0;
-    let t = Math.imul(a ^ (a >>> 15), 1 | a);
-    t = (t + Math.imul(t ^ (t >>> 7), 61 | t)) ^ t;
-    return ((t ^ (t >>> 14)) >>> 0) / 4294967296;
-  };
-}
-
-/** Junta várias peças numa malha só (uma chamada de desenho por material). */
-class Merge {
-  private parts: THREE.BufferGeometry[] = [];
-  private m = new THREE.Matrix4();
-  private q = new THREE.Quaternion();
-  add(geo: THREE.BufferGeometry, pos: THREE.Vector3, rot: THREE.Euler = new THREE.Euler(), scale: THREE.Vector3 | number = 1) {
-    const g = geo.index ? geo.toNonIndexed() : geo.clone();
-    for (const k of Object.keys(g.attributes)) if (k !== 'position' && k !== 'normal') g.deleteAttribute(k);
-    const s = typeof scale === 'number' ? new THREE.Vector3(scale, scale, scale) : scale;
-    g.applyMatrix4(this.m.compose(pos, this.q.setFromEuler(rot), s));
-    this.parts.push(g);
-  }
-  get empty() { return this.parts.length === 0; }
-  mesh(mat: THREE.Material): THREE.Mesh {
-    const geo = mergeGeometries(this.parts)!;
-    geo.computeVertexNormals();
-    geo.computeBoundingSphere();
-    this.parts.forEach((p) => p.dispose());
-    this.parts = [];
-    return new THREE.Mesh(geo, mat);
-  }
-}
-
-/** Pedra irregular (dodecaedro com os vértices mexidos). */
-function rock(rand: () => number): THREE.BufferGeometry {
-  const g = new THREE.DodecahedronGeometry(1, 1);
-  const p = g.attributes.position as THREE.BufferAttribute;
-  const seen = new Map<string, number>();
-  for (let i = 0; i < p.count; i++) {
-    const key = `${p.getX(i).toFixed(3)},${p.getY(i).toFixed(3)},${p.getZ(i).toFixed(3)}`;
-    let k = seen.get(key);
-    if (k === undefined) { k = 0.82 + rand() * 0.36; seen.set(key, k); }
-    p.setXYZ(i, p.getX(i) * k, p.getY(i) * k, p.getZ(i) * k);
-  }
-  return g;
-}
 
 /** Faixa de símbolos desconhecidos (canvas), para os monólitos. */
 function glyphTexture(rand: () => number): THREE.CanvasTexture {
@@ -97,7 +50,6 @@ const haloTexture = () => (HALO ??= glowTexture('#ffffff'));
 const EYE_GEO = { ball: new THREE.SphereGeometry(1, 14, 10), iris: new THREE.CircleGeometry(0.55, 18), pupil: new THREE.PlaneGeometry(0.16, 0.62) };
 const SHARED = new Set<THREE.BufferGeometry>(Object.values(EYE_GEO));
 
-const std = (o: THREE.MeshStandardMaterialParameters) => new THREE.MeshStandardMaterial({ flatShading: true, roughness: 0.85, ...o });
 
 export class Relics implements TargetSource {
   /** Tudo das relíquias (para as sombras do sol). */
@@ -109,6 +61,11 @@ export class Relics implements TargetSource {
   private glyphMat: THREE.MeshBasicMaterial | null = null;
   private shard: THREE.Object3D | null = null;
   private beacons: { mat: THREE.MeshBasicMaterial; halo: THREE.SpriteMaterial; base: THREE.Color; phase: number; rate: number }[] = [];
+  private flickers: { mat: THREE.MeshBasicMaterial; base: THREE.Color; phase: number }[] = [];
+  private chests: WreckChest[] = [];
+  private chestPicks: THREE.Object3D[] = [];
+  private blockers: THREE.Object3D[] = [];
+  private planetId = '';
   private time = 0;
   private dummy = new THREE.Object3D();
   readonly stalkers: Stalkers;
@@ -126,6 +83,7 @@ export class Relics implements TargetSource {
     const pad = this.surface.pad;
     if (!pad) return;
     const rand = mulberry(this.surface.site * 7919 + p.id.length * 131 + 17);
+    this.planetId = p.id;
     this.taken = [{ x: pad.x, z: pad.z, r: pad.r + 22 }];
     this.game.scene.add(this.root);
     const at = (minD: number, maxD: number, fp: number) => this.spot(rand, minD, maxD, fp);
@@ -136,9 +94,10 @@ export class Relics implements TargetSource {
       for (let i = 0; i < 4; i++) if ((c = at(55, 360, 14))) this.buildBasalt(c, rand);
     } else if (p.id === 'hydra') {
       // Hydra é um cemitério de naves que caíram do cinturão
-      if ((c = at(95, 240, 46))) this.buildWreck(c, rand);
-      for (let i = 0; i < 3; i++) if ((c = at(45, 330, 14))) this.buildPod(c, rand);
-      for (let i = 0; i < 7; i++) if ((c = at(30, 360, 10))) this.buildScrapPile(c, rand);
+      const host = this.wreckHost();
+      if ((c = at(95, 240, 50))) buildFreighter(host, c, rand);
+      for (let i = 0; i < 3; i++) if ((c = at(45, 330, 16))) buildShuttle(host, c, rand);
+      for (let i = 0; i < 7; i++) if ((c = at(30, 360, 10))) buildScrapPile(host, c, rand);
       for (let i = 0; i < 3; i++) if ((c = at(50, 360, 12))) this.buildFins(c, rand);
     } else {
       if ((c = at(70, 210, 34))) this.buildFossil(c, rand, 58, std({ color: 0x3b2c3e, roughness: 0.9 }), new THREE.MeshBasicMaterial({ color: 0x3dffb4 }));
@@ -161,6 +120,10 @@ export class Relics implements TargetSource {
     this.shard = null;
     this.root.traverse((o) => { const sp = o as THREE.Sprite; if (sp.isSprite) sp.material.dispose(); });
     this.beacons = [];
+    this.flickers = [];
+    this.chests = [];
+    this.chestPicks = [];
+    this.blockers = [];
     this.stalkers.stop();
   }
 
@@ -190,7 +153,7 @@ export class Relics implements TargetSource {
     const g = new THREE.Group();
     g.position.copy(at);
     this.root.add(g);
-    const p: Piece = { x: at.x, z: at.z, r, cols: [] };
+    const p: Piece = { x: at.x, z: at.z, r, cols: [], walls: [], clear: [] };
     this.pieces.push(p);
     return { g, p, ground: (lx, lz) => this.surface.heightAt(at.x + lx, at.z + lz) - at.y };
   }
@@ -318,168 +281,59 @@ export class Relics implements TargetSource {
     g.add(m.mesh(std({ color: 0x25262c, roughness: 0.7, metalness: 0.15 })));
   }
 
-  // ─── Naves caídas no gelo (Hydra) ───────────────────────────────────
-  /**
-   * Um cargueiro que perdeu a órbita no cinturão e caiu de bico no gelo:
-   * casco partido em três, costelas à mostra, asa cravada no chão, motores
-   * atrás, um rastro de destroços e uma luz de emergência que ainda pisca.
-   */
-  private buildWreck(at: THREE.Vector3, rand: () => number) {
-    const { g, p, ground } = this.piece(at, 50);
-    const yaw = rand() * Math.PI * 2, cy = Math.cos(yaw), sy = Math.sin(yaw);
-    /** Ponto no eixo da nave (sx ao longo do casco, nariz em +sx) → local da peça. */
-    const L = (sx: number, sz: number) => ({ x: cy * sx + sy * sz, z: -sy * sx + cy * sz });
-    const V = (sx: number, y: number, sz: number) => { const w = L(sx, sz); return new THREE.Vector3(w.x, y, w.z); };
-    const gr = (sx: number, sz: number) => { const w = L(sx, sz); return ground(w.x, w.z); };
-    const rot = (roll: number, pitch: number, turn = 0) => new THREE.Euler(roll, yaw + turn, pitch, 'YZX');
-    const col = (sx: number, sz: number, r: number, top: number) => { const w = L(sx, sz); p.cols.push({ x: at.x + w.x, z: at.z + w.z, r, top: at.y + top }); };
-    const hull = new Merge(), paint = new Merge(), burnt = new Merge(), frame = new Merge(), snow = new Merge();
-    const R = 5.5;
-    /** Tubo do casco deitado no eixo x, com um rasgo de `open` rad virado para cima. */
-    const tube = (r: number, open: number) => {
-      const geo = new THREE.CylinderGeometry(r, r, 1, 18, 1, true, -Math.PI / 2 + open / 2, Math.PI * 2 - open);
-      geo.rotateZ(-Math.PI / 2);
-      return geo;
+  // ─── Naves caídas no gelo (Hydra), ver `shipwrecks.ts` ───────────────
+  private wreckHost(): WreckHost {
+    return {
+      piece: (at, r) => this.piece(at, r),
+      caveFree: (at, lx, lz) => { const cs = this.surface.caveAt(at.x + lx, at.z + lz); return !(cs && (cs.m > 0.001 || cs.hm > 0.001)); },
+      beacon: (g, pos, color, rand) => this.beacon(g, pos, color, rand),
+      chest: (g, pos, yaw, snowy) => this.addChest(g, pos, yaw, !!snowy),
+      flicker: (mat) => this.flickers.push({ mat, base: mat.color.clone(), phase: Math.random() * 10 }),
+      blocker: (mesh) => this.blockers.push(mesh),
     };
-    /** Costela (anel) no mesmo eixo, com o mesmo rasgo. */
-    const rib = (r: number, open: number) => {
-      const geo = new THREE.TorusGeometry(r, 0.28, 4, 18, Math.PI * 2 - open);
-      geo.rotateZ(Math.PI / 2 + open / 2);
-      geo.rotateY(Math.PI / 2);
-      return geo;
-    };
-    const disc = new THREE.CircleGeometry(R * 0.96, 18);
-    disc.rotateY(Math.PI / 2);
-    // seção da frente, de bico no gelo
-    const yA = gr(16, 0) + R * 0.5, pA = -0.1;
-    hull.add(tube(R, 0), V(16, yA, 0), rot(0.2, pA), new THREE.Vector3(20, 1, 1));
-    burnt.add(disc, V(6.4, yA + 1, 0), rot(0.2, pA));
-    const nose = new THREE.ConeGeometry(R, 13, 18, 1, true);
-    nose.rotateZ(-Math.PI / 2);
-    hull.add(nose, V(32.5, yA - 1.7, 0), rot(0.2, pA));
-    paint.add(tube(R * 1.03, 0), V(23, yA - 0.7, 0), rot(0.2, pA), new THREE.Vector3(1.6, 1, 1));
-    for (let sx = 7; sx <= 26; sx += 3.8) col(sx, 0, R * 0.95, yA + (16 - sx) * 0.1 + R);
-    for (let sx = 29; sx <= 38; sx += 3) col(sx, 0, R * 0.95 * (1 - (sx - 26) / 14), yA - 1.7 + R * (1 - (sx - 26) / 14));
-    // mastro com a luz de emergência
-    const mast = new THREE.CylinderGeometry(0.12, 0.16, 7, 5);
-    frame.add(mast, V(12, yA + R + 3, 0.8), new THREE.Euler(0.18, yaw, 0.1, 'YZX'));
-    this.beacon(g, V(12.5, yA + R + 6.6, 1.4), 0xff3a2a, rand);
-    // seção do meio, aberta por cima, com as costelas à mostra
-    const yB = gr(-9, 0) + R * 0.45, open = 2.1, rollB = 0.35;
-    hull.add(tube(R, open), V(-9, yB, 0), rot(rollB, 0.03), new THREE.Vector3(20, 1, 1));
-    for (let sx = -18; sx <= 0; sx += 3) frame.add(rib(R * 0.95, open), V(sx, yB, 0), rot(rollB, 0.03));
-    const beam = new THREE.BoxGeometry(1, 0.35, 0.35);
-    for (const [sz, dy] of [[-3.4, -2.4], [3.4, -2.6], [0, -4.4]]) frame.add(beam, V(-9, yB + dy, sz), rot(rollB, 0.03), new THREE.Vector3(21, 1, 1));
-    for (let sx = -18; sx <= 0; sx += 4) col(sx, 0, R * 0.95, yB + R);
-    // seção de trás, torta, com a faixa laranja e os motores
-    const yC = gr(-34, 1) + R * 0.55, turn = 0.14, rollC = -0.15;
-    hull.add(tube(R, 0), V(-34, yC, 1), rot(rollC, 0.05, turn), new THREE.Vector3(20, 1, 1));
-    burnt.add(disc, V(-24.4, yC + 0.4, 1.2), rot(rollC, 0.05, turn));
-    paint.add(tube(R * 1.03, 0), V(-29, yC + 0.2, 1.1), rot(rollC, 0.05, turn), new THREE.Vector3(2.6, 1, 1));
-    paint.add(tube(R * 1.03, 0), V(-39, yC - 0.3, 0.8), rot(rollC, 0.05, turn), new THREE.Vector3(1.2, 1, 1));
-    for (let sx = -44; sx <= -24; sx += 4) col(sx, 1 + (sx + 34) * -turn, R * 0.95, yC + R);
-    const fin = new THREE.BoxGeometry(1, 1, 1);
-    hull.add(fin, V(-37, yC + R + 3.6, 1.4), rot(rollC + 0.25, 0.05, turn), new THREE.Vector3(9, 8, 0.6));
-    const bell = new THREE.LatheGeometry([[0.42, 1.5], [0.46, 1.25], [0.62, 0.9], [0.9, 0.45], [1.15, 0]].map(([x, y]) => new THREE.Vector2(x, y)), 14);
-    bell.rotateZ(-Math.PI / 2);
-    for (const [sz, dy] of [[-2.9, -1.4], [3.1, -1.2], [0.3, 2.0]]) {
-      burnt.add(bell, V(-47.6, yC + dy - 0.2, sz + 1.6), rot(rollC, 0.05, turn), 2.4);
-      col(-48, sz + 1.6, 2.6, yC + dy + 2.6);
-    }
-    // asa arrancada, cravada no chão ao lado, e a outra caída quase reta
-    const yW = gr(-6, 17) + 4.5;
-    hull.add(fin, V(-6, yW, 17), rot(1.05, 0.08, -0.2), new THREE.Vector3(10, 0.8, 19));
-    paint.add(fin, V(-4.2, yW + 0.15, 17.6), rot(1.05, 0.08, -0.2), new THREE.Vector3(1.4, 0.9, 19.2));
-    for (let k = -2; k <= 2; k++) { const sz = 17 + k * 3.6; col(-6 + k * 0.7, sz, 1.6, yW + 4.5 + k * 3.2); }
-    hull.add(fin, V(-11, gr(-11, -13) + 0.7, -13.5), rot(-0.12, 0.05, 0.25), new THREE.Vector3(9, 0.7, 15));
-    for (let k = -1; k <= 1; k++) col(-11 + k * 1.5, -13.5 + k * 5, 2.8, gr(-11, -13) + 2);
-    // neve acumulada no pé do casco
-    for (let i = 0; i < 14; i++) {
-      const sx = -44 + rand() * 80, side = rand() < 0.5 ? -1 : 1, sz = side * (R + 0.5 + rand() * 2);
-      snow.add(rock(rand), V(sx, gr(sx, sz) - 0.4, sz), new THREE.Euler(0, yaw + rand(), 0), new THREE.Vector3(3 + rand() * 4, 1 + rand() * 1.4, 2 + rand() * 2));
-    }
-    snow.add(rock(rand), V(38, gr(38, 0) - 0.6, 0), new THREE.Euler(0, yaw, 0), new THREE.Vector3(9, 3.2, 9));
-    // rastro do arrasto: pedaços de casco, vigas e sucata para trás da nave
-    const plate = new THREE.BoxGeometry(1, 1, 1);
-    for (let i = 0; i < 46; i++) {
-      const sx = -52 - Math.pow(rand(), 0.7) * 75, sz = (rand() - 0.5) * (10 + (-sx - 50) * 0.35);
-      const w = L(sx, sz), cs = this.surface.caveAt(at.x + w.x, at.z + w.z);
-      if (cs && (cs.m > 0.001 || cs.hm > 0.001)) continue;
-      const k = 0.5 + rand() * 1.3, y = ground(w.x, w.z) + 0.1;
-      const e = new THREE.Euler((rand() - 0.5) * 1.2, rand() * Math.PI * 2, (rand() - 0.5) * 1.2);
-      const pick = rand();
-      if (pick < 0.45) hull.add(plate, new THREE.Vector3(w.x, y, w.z), e, new THREE.Vector3(2.4 * k, 0.22, 1.6 * k));
-      else if (pick < 0.62) paint.add(plate, new THREE.Vector3(w.x, y, w.z), e, new THREE.Vector3(1.8 * k, 0.22, 1.2 * k));
-      else if (pick < 0.82) frame.add(beam, new THREE.Vector3(w.x, y, w.z), e, new THREE.Vector3(3 * k, 1, 1));
-      else burnt.add(rock(rand), new THREE.Vector3(w.x, y, w.z), e, 0.6 * k);
-    }
-    g.add(hull.mesh(wreckMat(WRECK_COLORS.hull)));
-    g.add(paint.mesh(wreckMat(WRECK_COLORS.paint)));
-    g.add(burnt.mesh(wreckMat(WRECK_COLORS.burnt, { roughness: 0.85 })));
-    g.add(frame.mesh(wreckMat(WRECK_COLORS.frame, { metalness: 0.4 })));
-    g.add(snow.mesh(std({ color: 0xe4f2ff, roughness: 0.35, emissive: 0x16405e, emissiveIntensity: 0.15 })));
   }
 
-  /** Nave pequena (cápsula de fuga ou nave de carga) caída e meio enterrada. */
-  private buildPod(at: THREE.Vector3, rand: () => number) {
-    const { g, p, ground } = this.piece(at, 14);
-    const yaw = rand() * Math.PI * 2, cy = Math.cos(yaw), sy = Math.sin(yaw);
-    const L = (sx: number, sz: number) => ({ x: cy * sx + sy * sz, z: -sy * sx + cy * sz });
-    const V = (sx: number, y: number, sz: number) => { const w = L(sx, sz); return new THREE.Vector3(w.x, y, w.z); };
-    const hull = new Merge(), paint = new Merge(), burnt = new Merge();
-    const r = 1.8 + rand() * 0.8, len = 8 + rand() * 5, pitch = -0.15 - rand() * 0.25, roll = (rand() - 0.5) * 0.8;
-    const y0 = ground(0, 0) + r * 0.4;
-    const e = new THREE.Euler(roll, yaw, pitch, 'YZX');
-    const body = new THREE.CylinderGeometry(r, r * 1.15, len, 12, 1, true, 0.4, Math.PI * 2 - 0.9);
-    body.rotateZ(-Math.PI / 2);
-    hull.add(body, V(0, y0, 0), e);
-    const nose = new THREE.ConeGeometry(r, r * 2.2, 12, 1, true);
-    nose.rotateZ(-Math.PI / 2);
-    hull.add(nose, V(len / 2 + r * 1.1, y0 + Math.sin(pitch) * (len / 2 + r), 0), e);
-    paint.add(new THREE.CylinderGeometry(r * 1.04, r * 1.04, 0.8, 12, 1, true).rotateZ(-Math.PI / 2), V(len * 0.15, y0 + Math.sin(pitch) * len * 0.15, 0), e);
-    const bell = new THREE.LatheGeometry([[0.42, 1.5], [0.62, 0.9], [1.15, 0]].map(([x, y]) => new THREE.Vector2(x, y)), 10);
-    bell.rotateZ(-Math.PI / 2);
-    burnt.add(bell, V(-len / 2 - 1.2, y0 - Math.sin(pitch) * len / 2, 0), e, r * 0.8);
-    const back = new THREE.CircleGeometry(r * 1.12, 12);
-    back.rotateY(-Math.PI / 2);
-    hull.add(back, V(-len / 2 + 0.3, y0 - Math.sin(pitch) * (len / 2 - 0.3), 0), e);
-    const fin = new THREE.BoxGeometry(1, 1, 1);
-    hull.add(fin, V(-1, ground(L(-1, r + 3).x, L(-1, r + 3).z) + 1.2, r + 3), new THREE.Euler(0.9, yaw + 0.3, 0.1, 'YZX'), new THREE.Vector3(4, 0.4, 5));
-    for (let k = -1; k <= 1; k++) { const w = L(k * len * 0.35, 0); p.cols.push({ x: at.x + w.x, z: at.z + w.z, r: r * 1.05, top: at.y + y0 + r }); }
-    const plate = new THREE.BoxGeometry(1, 1, 1);
-    for (let i = 0; i < 9; i++) {
-      const a = rand() * Math.PI * 2, d = r + 2 + rand() * 7, x = Math.cos(a) * d, z = Math.sin(a) * d;
-      (rand() < 0.7 ? hull : paint).add(plate, new THREE.Vector3(x, ground(x, z) + 0.08, z), new THREE.Euler((rand() - 0.5) * 1, rand() * 6.28, (rand() - 0.5) * 1), new THREE.Vector3(0.8 + rand() * 1.6, 0.16, 0.6 + rand()));
-    }
-    g.add(hull.mesh(wreckMat(WRECK_COLORS.hull)));
-    g.add(paint.mesh(wreckMat(WRECK_COLORS.paint)));
-    g.add(burnt.mesh(wreckMat(WRECK_COLORS.burnt, { roughness: 0.85 })));
-    if (rand() < 0.6) this.beacon(g, V(0.4, y0 + r + 0.35, 0), rand() < 0.5 ? 0xffa020 : 0xff3a2a, rand);
+  /** Baú de nave: o conteúdo vem da semente do lugar (igual para todos). */
+  private addChest(g: THREE.Group, pos: THREE.Vector3, yaw: number, snowy: boolean) {
+    const m = chestModel(snowy);
+    m.root.position.copy(pos);
+    m.root.rotation.y = yaw;
+    g.add(m.root);
+    const id = `${this.planetId}:${this.surface.site}:${this.chests.length}`;
+    let h = 2166136261;
+    for (let i = 0; i < id.length; i++) h = Math.imul(h ^ id.charCodeAt(i), 16777619);
+    const open = this.game.eco.flags.has(`bau:${id}`);
+    const c: WreckChest = { id, lid: m.lid, lamp: m.lamp, loot: rollLoot(mulberry(h)), open, t: open ? 1 : 0 };
+    m.pick.userData.chest = c;
+    this.chestPicks.push(m.pick);
+    this.chests.push(c);
   }
 
-  /** Monte de sucata: costelas de casco, chapas cravadas, contêineres e canos. */
-  private buildScrapPile(at: THREE.Vector3, rand: () => number) {
-    const { g, p, ground } = this.piece(at, 10);
-    const hull = new Merge(), paint = new Merge(), frame = new Merge();
-    const yaw = rand() * Math.PI * 2;
-    frame.add(ribs(Math.floor(rand() * 100)), new THREE.Vector3(0, ground(0, 0) - 0.4, 0), new THREE.Euler((rand() - 0.5) * 0.3, yaw, (rand() - 0.5) * 0.3), 1.8 + rand() * 1.2);
-    const n = 5 + Math.floor(rand() * 5);
-    for (let i = 0; i < n; i++) {
-      const a = rand() * Math.PI * 2, d = 3 + rand() * 6, x = Math.cos(a) * d, z = Math.sin(a) * d, y = ground(x, z);
-      const e = new THREE.Euler((rand() - 0.5) * 0.8, rand() * 6.28, (rand() - 0.5) * 0.8);
-      const k = rand();
-      if (k < 0.5) {
-        (rand() < 0.75 ? hull : paint).add(hullPanel(1 + i), new THREE.Vector3(x, y, z), e, 1 + rand() * 0.9);
-        p.cols.push({ x: at.x + x, z: at.z + z, r: 1.3, top: at.y + y + 2.2 });
-      } else if (k < 0.75) {
-        paint.add(crate(2 + i), new THREE.Vector3(x, y - 0.1, z), new THREE.Euler(0, e.y, (rand() - 0.5) * 0.3), 1 + rand() * 0.5);
-        p.cols.push({ x: at.x + x, z: at.z + z, r: 1.5, top: at.y + y + 1.4 });
-      } else frame.add(pipe(3 + i), new THREE.Vector3(x, y, z), new THREE.Euler(0, e.y, 0), 1 + rand() * 0.8);
-    }
-    if (!hull.empty) g.add(hull.mesh(wreckMat(WRECK_COLORS.hull)));
-    if (!paint.empty) g.add(paint.mesh(wreckMat(WRECK_COLORS.paint)));
-    g.add(frame.mesh(wreckMat(WRECK_COLORS.frame, { metalness: 0.4 })));
+  /** Baú de nave na mira (até onde o raio alcança). */
+  aimChest(ray: THREE.Raycaster): WreckChest | null {
+    if (!this.chestPicks.length) return null;
+    const hit = ray.intersectObjects(this.chestPicks, false)[0];
+    if (!hit) return null;
+    const far = ray.far;
+    ray.far = hit.distance;
+    const wall = ray.intersectObjects(this.blockers, false)[0];
+    ray.far = far;
+    return wall ? null : (hit.object.userData.chest as WreckChest);
   }
+
+  /** Abre o baú e põe os itens no inventário de quem abriu (quem hospeda decide). */
+  loot(id: string): [string, number][] | null {
+    const c = this.chests.find((k) => k.id === id);
+    if (!c || c.open) return null;
+    c.open = true;
+    this.game.eco.flags.add(`bau:${id}`);
+    for (const [it, n] of c.loot) this.game.inventory.add(it, n);
+    return c.loot;
+  }
+
+  /** Para a rede: quais baús daqui já foram abertos. */
+  lootedIdx() { return this.chests.flatMap((c, i) => (c.open ? [i] : [])); }
+  mirrorLooted(idx: number[]) { for (const i of idx) { const c = this.chests[i]; if (c) c.open = true; } }
 
   /** Luz de emergência que pisca (com um halo). */
   private beacon(g: THREE.Group, pos: THREE.Vector3, color: number, rand: () => number) {
@@ -548,7 +402,16 @@ export class Relics implements TargetSource {
     g.add(stem.mesh(std({ color: 0x2c1438, roughness: 0.7, emissive: 0x12051c, emissiveIntensity: 0.6 })));
   }
 
-  /** Colisão do jogador com as estruturas (cilindros verticais). */
+  /** O ponto cai dentro de uma nave caída (a decoração e os recursos do chão desviam)? */
+  blocked(x: number, z: number, pad = 0) {
+    for (const p of this.pieces) {
+      if (!p.clear.length || Math.abs(x - p.x) > p.r + 20 || Math.abs(z - p.z) > p.r + 20) continue;
+      for (const c of p.clear) if (segDist(x, z, c.x1, c.z1, c.x2, c.z2) < c.r + pad) return true;
+    }
+    return false;
+  }
+
+  /** Colisão do jogador com as estruturas (cilindros verticais e paredes das naves). */
   collide(pos: THREE.Vector3, radius: number, vel: THREE.Vector3) {
     for (const p of this.pieces) {
       if (Math.abs(pos.x - p.x) > p.r + 12 || Math.abs(pos.z - p.z) > p.r + 12) continue;
@@ -559,6 +422,23 @@ export class Relics implements TargetSource {
         const nx = dx / d, nz = dz / d;
         pos.x = c.x + nx * min;
         pos.z = c.z + nz * min;
+        const into = vel.x * nx + vel.z * nz;
+        if (into < 0) { vel.x -= nx * into; vel.z -= nz * into; }
+      }
+      // paredes das naves: empurra para fora do segmento (dá para andar por dentro)
+      for (const w of p.walls) {
+        if (pos.y - radius > w.top) continue;
+        const ex = w.x2 - w.x1, ez = w.z2 - w.z1, L2 = ex * ex + ez * ez;
+        const k = L2 > 1e-9 ? Math.max(0, Math.min(1, ((pos.x - w.x1) * ex + (pos.z - w.z1) * ez) / L2)) : 0;
+        const cx = w.x1 + ex * k, cz = w.z1 + ez * k;
+        let dx = pos.x - cx, dz = pos.z - cz;
+        const min = w.r + radius;
+        let d = Math.hypot(dx, dz);
+        if (d >= min) continue;
+        if (d < 1e-5) { const l = Math.sqrt(L2) || 1; dx = -ez / l; dz = ex / l; d = 1; }
+        const nx = dx / d, nz = dz / d;
+        pos.x = cx + nx * min;
+        pos.z = cz + nz * min;
         const into = vel.x * nx + vel.z * nz;
         if (into < 0) { vel.x -= nx * into; vel.z -= nz * into; }
       }
@@ -602,6 +482,18 @@ export class Relics implements TargetSource {
     if (this.shard) {
       this.shard.rotation.y += dt * 0.6;
       this.shard.position.y += Math.sin(t * 1.3) * dt * 0.4;
+    }
+    // baús: a tampa abre devagar; a trava fica âmbar até alguém abrir
+    for (const c of this.chests) {
+      if (c.open && c.t < 1) c.t = Math.min(1, c.t + dt * 2.2);
+      c.lid.rotation.x = -1.95 * (1 - Math.pow(1 - c.t, 3));
+      if (c.open) c.lamp.color.setHex(0x1d5a2a);
+      else c.lamp.color.setRGB(1, 0.6, 0.08).multiplyScalar(0.65 + 0.35 * Math.sin(t * 3));
+    }
+    // luzes de dentro das naves falham de vez em quando
+    for (const fl of this.flickers) {
+      const off = Math.sin(t * 1.7 + fl.phase) > 0.9 && Math.sin(t * 31 + fl.phase * 7) > 0;
+      fl.mat.color.copy(fl.base).multiplyScalar(off ? 0.15 : 1);
     }
     // as luzes de emergência dos destroços ainda piscam
     for (const b of this.beacons) {

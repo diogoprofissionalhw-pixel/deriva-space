@@ -15,6 +15,7 @@ import type { DescentNet } from '../world/Descent';
 import { applyChestOp, decodeChest, emptyChest, encodeChest, type ChestOp } from '../platform/Chest';
 import { ITEMS } from '../resources/items';
 import type { Bag, Inventory } from '../resources/Inventory';
+import { lootText } from '../world/shipwrecks';
 
 export type Action =
   | { k: 'build'; x: number; y: number; z: number; type: ModuleId }
@@ -37,7 +38,9 @@ export type Action =
   | { k: 'cruise'; v: number }
   | { k: 'wire'; a: number[]; b: number[] }
   | { k: 'unwire'; x: number; y: number; z: number }
-  | { k: 'chest'; x: number; y: number; z: number; o: ChestOp };
+  | { k: 'chest'; x: number; y: number; z: number; o: ChestOp }
+  /** Baú de nave caída (Hydra): os itens vão para o inventário de quem abriu. */
+  | { k: 'loot'; id: string };
 
 interface Peer {
   id: string; look: Appearance; avatar: Avatar; holder: THREE.Group;
@@ -386,6 +389,7 @@ export class NetSession {
       }
       case 'unwire': { const c = g.platform.get(a.x, a.y, a.z); if (c) g.build.removeWires(c, true); break; }
       case 'chest': { const c = g.platform.get(a.x, a.y, a.z); if (c?.type === 'bau') applyChestOp(g.inventory, (c.chest ??= emptyChest()), a.o); break; }
+      case 'loot': { const got = g.surface.active ? g.surface.relics.loot(String(a.id)) : null; if (got) this.toastTo(from, lootText(got), 'good'); break; }
     }
   }
 
@@ -405,7 +409,7 @@ export class NetSession {
       surv: [s.energy, s.energyCap, s.oxygen, s.oxygenCap, s.food, s.foodCap, s.powerRatio, s.energyIn, s.energyOut, s.capsuleHealth].map((v) => +v.toFixed(2)),
       iv: this.bagsSnapshot(), q: g.crafting.queues,
       unl: { r: [...g.crafting.unlockedRecipes], m: [...g.crafting.unlockedModules], s: g.crafting.scanProgress },
-      deb: g.descent.inAtmosphere ? [] : g.debris.snapshot(), met: g.descent.inAtmosphere ? [] : g.meteors.snapshot(), nodes: g.surface.active ? g.surface.snapshot() : [], mob: g.surface.active ? g.creatures.snapshot() : [], we: g.weather.netState(),
+      deb: g.descent.inAtmosphere ? [] : g.debris.snapshot(), met: g.descent.inAtmosphere ? [] : g.meteors.snapshot(), nodes: g.surface.active ? g.surface.snapshot() : [], mob: g.surface.active ? g.creatures.snapshot() : [], lt: g.surface.active ? g.surface.relics.lootedIdx() : [], we: g.weather.netState(),
       ev: [g.events.phase, +g.events.timer.toFixed(1)], eco: [g.eco.memory, g.eco.objectiveIndex],
       pl: [...this.members],
     };
@@ -465,7 +469,7 @@ export class NetSession {
     if (!g.descent.inAtmosphere) {
       g.debris.mirror(w.deb as Parameters<typeof g.debris.mirror>[0]);
       g.meteors.mirror(w.met as Parameters<typeof g.meteors.mirror>[0]);
-    } else { g.surface.mirror(w.nodes as number[][]); g.creatures.mirror((w.mob as number[][]) ?? []); g.weather.mirror(w.we as number[] | undefined); }
+    } else { g.surface.mirror(w.nodes as number[][]); g.creatures.mirror((w.mob as number[][]) ?? []); g.surface.relics.mirrorLooted((w.lt as number[] | undefined) ?? []); g.weather.mirror(w.we as number[] | undefined); }
     const ev = w.ev as [typeof g.events.phase, number];
     g.events.phase = ev[0];
     g.events.timer = ev[1];

@@ -13,12 +13,16 @@ function seeded(seed: number) {
   return () => { s = (s * 16807) % 2147483647; return s / 2147483647; };
 }
 
-/** Amassa a peça: cada vértice anda um pouco (geometria indexada, sem rachar). */
+/** Amassa a peça: cada ponto anda um pouco (cópias do mesmo ponto andam juntas, sem rachar). */
 function dent(geo: THREE.BufferGeometry, amount: number, seed: number) {
   const r = seeded(seed);
   const pos = geo.attributes.position as THREE.BufferAttribute;
+  const seen = new Map<string, [number, number, number]>();
   for (let i = 0; i < pos.count; i++) {
-    pos.setXYZ(i, pos.getX(i) + (r() - 0.5) * amount, pos.getY(i) + (r() - 0.5) * amount, pos.getZ(i) + (r() - 0.5) * amount);
+    const key = `${pos.getX(i).toFixed(3)},${pos.getY(i).toFixed(3)},${pos.getZ(i).toFixed(3)}`;
+    let d = seen.get(key);
+    if (!d) { d = [(r() - 0.5) * amount, (r() - 0.5) * amount, (r() - 0.5) * amount]; seen.set(key, d); }
+    pos.setXYZ(i, pos.getX(i) + d[0], pos.getY(i) + d[1], pos.getZ(i) + d[2]);
   }
   geo.computeVertexNormals();
   return geo;
@@ -58,7 +62,8 @@ export function hullPanel(seed = 1) {
 /** Pedaço de fuselagem (tubo partido, aberto de um lado) deitado no chão, ~5 m. */
 export function hullSection(seed = 1) {
   const r = seeded(seed * 13 + 5);
-  const geo = new THREE.CylinderGeometry(1.6, 1.7, 5, 10, 3, true, -Math.PI / 2 + 0.7, Math.PI * 2 - 1.4);
+  // aberto de lado (em cima fica inteiro, para a neve assentar)
+  const geo = new THREE.CylinderGeometry(1.6, 1.7, 5, 10, 3, true, 0.7, Math.PI * 2 - 1.4);
   geo.rotateZ(-Math.PI / 2);
   const pos = geo.attributes.position as THREE.BufferAttribute;
   // pontas rasgadas
@@ -133,4 +138,82 @@ export const WRECK_COLORS = { hull: 0x8a95a2, paint: 0xb8632c, burnt: 0x2a2e35, 
 /** Material de metal (as peças abertas precisam dos dois lados). */
 export function wreckMat(color: number, o: THREE.MeshStandardMaterialParameters = {}) {
   return new THREE.MeshStandardMaterial({ color, roughness: 0.62, metalness: 0.3, flatShading: true, side: THREE.DoubleSide, ...o });
+}
+
+// ─── Neve (Hydra é gelada: tudo que caiu ficou coberto) ────────────────
+
+/**
+ * Capa de neve por cima de um tubo deitado no eixo x: grossa no meio, fina nas
+ * bordas e nas pontas. `thetaC` é o ângulo do meio da capa (−π/2 = em cima).
+ */
+export function snowCap(R: number, len: number, thetaC: number, half: number, thick: number, rand: () => number) {
+  const geo = new THREE.CylinderGeometry(R, R, len, 12, 8, true, thetaC - half, half * 2);
+  geo.rotateZ(-Math.PI / 2);
+  const pos = geo.attributes.position as THREE.BufferAttribute;
+  for (let i = 0; i < pos.count; i++) {
+    const x = pos.getX(i), y = pos.getY(i), z = pos.getZ(i);
+    const th = Math.atan2(-y, z);
+    const k = Math.max(0, 1 - Math.abs(th - thetaC) / half);
+    const endK = 1 - THREE.MathUtils.smoothstep(Math.abs(x), len / 2 - Math.min(1.4, len * 0.25), len / 2);
+    const r = R + 0.06 + thick * Math.pow(k, 0.6) * endK * (0.7 + 0.6 * rand());
+    pos.setXYZ(i, x, (y / R) * r, (z / R) * r);
+  }
+  geo.computeVertexNormals();
+  return geo;
+}
+
+/** Monte de neve (meia cúpula achatada e irregular). */
+function mound(sx: number, sy: number, sz: number, x: number, y: number, z: number, seed: number) {
+  const geo = new THREE.SphereGeometry(1, 10, 4, 0, Math.PI * 2, 0, Math.PI / 2);
+  geo.scale(sx, sy, sz);
+  geo.translate(x, y, z);
+  return dent(geo, 0.12, seed);
+}
+
+/** Neve em cima do pedaço de fuselagem (`hullSection`). */
+export function hullSectionSnow(seed = 1) {
+  const geo = snowCap(1.66, 4.4, -Math.PI / 2, 0.95, 0.32, seeded(seed * 7 + 1));
+  geo.translate(0, 0.9, 0);
+  return geo;
+}
+
+/** Neve acumulada no pé da chapa de casco (do lado de fora da curva). */
+export const panelDrift = (seed = 1) => mound(1.5, 0.55, 0.8, 0, -0.12, 0.3, seed);
+
+/** Neve no pé do bocal de motor. */
+export const nozzleDrift = (seed = 1) => mound(1.35, 0.5, 1.2, 0, -0.35, 0, seed);
+
+/** Camada de neve em cima do contêiner (`crate`). */
+export function crateSnow(seed = 1) {
+  const geo = new THREE.BoxGeometry(2.5, 0.2, 1.25, 4, 1, 2);
+  geo.translate(0, 1.18, 0);
+  return dent(geo, 0.08, seed);
+}
+
+/** Neve em cima da viga de cima das costelas (`ribs`). */
+export function keelSnow(seed = 1) {
+  const geo = new THREE.BoxGeometry(0.42, 0.14, 4.6, 1, 1, 4);
+  geo.translate(0, 1.93, -0.7);
+  geo.rotateX(-0.06);
+  return dent(geo, 0.05, seed);
+}
+
+/** Material da neve. */
+export const snowMat = () => new THREE.MeshStandardMaterial({ color: 0xe8f2fa, roughness: 0.5, emissive: 0x16405e, emissiveIntensity: 0.12 });
+
+/** Monte de neve liso (meia cúpula com a borda no chão), tamanho 1. */
+export function snowMound(rand: () => number) {
+  const geo = new THREE.SphereGeometry(1, 14, 6, 0, Math.PI * 2, 0, Math.PI / 2);
+  const pos = geo.attributes.position as THREE.BufferAttribute;
+  const seen = new Map<string, number>();
+  for (let i = 0; i < pos.count; i++) {
+    const y = pos.getY(i);
+    if (y < 0.02) continue;
+    const key = `${pos.getX(i).toFixed(3)},${y.toFixed(3)},${pos.getZ(i).toFixed(3)}`;
+    let k = seen.get(key);
+    if (k === undefined) { k = 0.85 + rand() * 0.3; seen.set(key, k); }
+    pos.setXYZ(i, pos.getX(i) * k, y * k, pos.getZ(i) * k);
+  }
+  geo.computeVertexNormals();
+  return geo;
 }

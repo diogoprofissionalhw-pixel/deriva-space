@@ -14,7 +14,7 @@ import { Relics } from './Relics';
 import { detailOrigin, withDetail } from './groundDetail';
 import { config } from '../core/Settings';
 import { mergeGeometries, mergeVertices } from 'three/examples/jsm/utils/BufferGeometryUtils.js';
-import { hullPanel, hullSection, nozzle, ribs, pipe, scrapBit, crate, wreckMat, WRECK_COLORS } from './wrecks';
+import { hullPanel, hullSection, nozzle, ribs, pipe, scrapBit, crate, wreckMat, WRECK_COLORS, snowMat, hullSectionSnow, panelDrift, nozzleDrift, crateSnow, keelSnow } from './wrecks';
 
 /** Ruído de valor 2D com várias oitavas (determinístico por semente). */
 function makeNoise(seed: number) {
@@ -596,8 +596,9 @@ export class Surface implements TargetSource {
       groundColor: (x: number, z: number, y: number, slope: number, out: THREE.Color) => this.groundColor(x, z, y, slope, out),
     };
     this.caves.caves.forEach((c, i) => this.group.add(this.caves.build(c, host, this.caveRects[i])));
-    this.buildDecor(p);
+    // as naves caídas primeiro: a decoração do chão desvia delas
     this.relics.build(p);
+    this.buildDecor(p);
     this.shadowT = 0;
   }
 
@@ -702,6 +703,7 @@ export class Surface implements TargetSource {
       if (this.pad && Math.hypot(x - this.pad.x, z - this.pad.z) < o.minR) continue;
       const cs = this.caveAt(x, z);
       if (cs && cs.m > 0.005) continue;
+      if (this.relics.blocked(x, z)) continue;
       const sc = o.scale[0] + r(3) * (o.scale[1] - o.scale[0]);
       q.setFromEuler(new THREE.Euler((r(4) - 0.5) * tilt, r(5) * 6.28, (r(6) - 0.5) * tilt));
       const sy = o.stretch ? sc * (0.55 + r(7) * 0.9) : sc;
@@ -749,16 +751,17 @@ export class Surface implements TargetSource {
       // bocais de motor, contêineres, canos e sucata miúda por todo lado
       const hull = wreckMat(WRECK_COLORS.hull), paint = wreckMat(WRECK_COLORS.paint), burnt = wreckMat(WRECK_COLORS.burnt, { roughness: 0.85 });
       const frame = wreckMat(WRECK_COLORS.frame, { metalness: 0.4 });
-      this.scatter([[hullPanel(1), hull]], { count: 420, scale: [0.7, 2.2], minR, tilt: 0.9, salt: 21, solid: { r: 0.9, h: 2 } });
-      this.scatter([[hullPanel(2), paint]], { count: 150, scale: [0.6, 1.8], minR, tilt: 0.9, salt: 22, solid: { r: 0.9, h: 2 } });
+      const snow = withDetail(snowMat(), p.id, 0.5);
+      this.scatter([[hullPanel(1), hull], [panelDrift(1), snow]], { count: 420, scale: [0.7, 2.2], minR, tilt: 0.6, salt: 21, solid: { r: 0.9, h: 2 } });
+      this.scatter([[hullPanel(2), paint], [panelDrift(2), snow]], { count: 150, scale: [0.6, 1.8], minR, tilt: 0.6, salt: 22, solid: { r: 0.9, h: 2 } });
       const lamp = new THREE.SphereGeometry(0.11, 6, 4);
       lamp.translate(0, 1.1, 0.12);
-      this.scatter([[hullPanel(3), burnt], [lamp, new THREE.MeshBasicMaterial({ color: 0xff3a2a })]], { count: 26, scale: [0.9, 1.6], minR: minR + 12, tilt: 0.35, salt: 23, solid: { r: 0.9, h: 2 } });
-      this.scatter([[hullSection(1), hull]], { count: 90, scale: [0.9, 2.2], minR: minR + 8, tilt: 0.35, sink: 0.25, salt: 30, solid: 'rock' });
-      this.scatter([[hullSection(2), paint]], { count: 35, scale: [0.9, 1.9], minR: minR + 8, tilt: 0.35, sink: 0.25, salt: 31, solid: 'rock' });
-      this.scatter([[ribs(1), frame]], { count: 80, scale: [0.9, 2.3], minR: minR + 10, tilt: 0.3, sink: 0.15, salt: 24 });
-      this.scatter([[nozzle(1), burnt]], { count: 55, scale: [0.8, 2.2], minR: minR + 6, tilt: 0.5, sink: 0.25, salt: 25, solid: 'rock' });
-      this.scatter([[crate(1), paint]], { count: 55, scale: [0.7, 1.2], minR, tilt: 0.6, sink: 0.2, salt: 26, solid: 'rock' });
+      this.scatter([[hullPanel(3), burnt], [lamp, new THREE.MeshBasicMaterial({ color: 0xff3a2a })], [panelDrift(3), snow]], { count: 26, scale: [0.9, 1.6], minR: minR + 12, tilt: 0.35, salt: 23, solid: { r: 0.9, h: 2 } });
+      this.scatter([[hullSection(1), hull], [hullSectionSnow(1), snow]], { count: 90, scale: [0.9, 2.2], minR: minR + 8, tilt: 0.35, sink: 0.25, salt: 30, solid: 'rock' });
+      this.scatter([[hullSection(2), paint], [hullSectionSnow(2), snow]], { count: 35, scale: [0.9, 1.9], minR: minR + 8, tilt: 0.35, sink: 0.25, salt: 31, solid: 'rock' });
+      this.scatter([[ribs(1), frame], [keelSnow(1), snow]], { count: 80, scale: [0.9, 2.3], minR: minR + 10, tilt: 0.3, sink: 0.15, salt: 24 });
+      this.scatter([[nozzle(1), burnt], [nozzleDrift(1), snow]], { count: 55, scale: [0.8, 2.2], minR: minR + 6, tilt: 0.5, sink: 0.25, salt: 25, solid: 'rock' });
+      this.scatter([[crate(1), paint], [crateSnow(1), snow]], { count: 55, scale: [0.7, 1.2], minR, tilt: 0.6, sink: 0.2, salt: 26, solid: 'rock' });
       this.scatter([[pipe(1), frame]], { count: 140, scale: [0.6, 1.4], minR: minR - 2, tilt: 0.3, sink: 0.05, salt: 27, shadow: false });
       this.scatter([[scrapBit(1), hull]], { count: 1600, scale: [0.3, 1.3], minR: minR - 3, tilt: 1.4, sink: 0.05, salt: 28, shadow: false, vary: 0.5 });
       this.scatter([[scrapBit(2), burnt]], { count: 500, scale: [0.3, 0.9], minR: minR - 3, tilt: 1.4, sink: 0.05, salt: 29, shadow: false, vary: 0.4 });
@@ -797,6 +800,7 @@ export class Surface implements TargetSource {
       const item = pickW(p.recursos, this.rand());
       const cs = this.caveAt(x, z);
       if (cs && (cs.m > 0.003 || cs.hm > 0.05)) continue;
+      if (this.relics.blocked(x, z, 0.5)) continue;
       this.addNode(id++, item, x, z, false);
       n++;
     }

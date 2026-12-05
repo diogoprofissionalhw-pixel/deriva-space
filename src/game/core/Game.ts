@@ -50,6 +50,7 @@ import { TouchControls } from '../ui/TouchControls';
 import type { Collider } from '../player/Player';
 import type { NetSession } from '../net/NetSession';
 import type { Appearance } from '../player/Avatar';
+import { lootText } from '../world/shipwrecks';
 
 /** Só o primeiro item de uma carga, 1 unidade (uma puxada do gancho = um item). */
 export function oneItem(loot: Record<string, number>): Record<string, number> {
@@ -345,7 +346,25 @@ export class Game {
       const st = isElectric(c.type) ? this.platform.wires.state(c) : null;
       const tag = st === 'enviando' ? ' · <span class="ok">mandando energia suja para a cápsula</span>' : st === 'limpa' && c.type !== 'acumulador' && (def.energia ?? 0) < 0 ? ' · <span class="ok">energia limpa</span>' : '';
       this.hud.setHint(`${def.nome}${tag}${c.issue ? ` · <span class="bad">${c.issue}</span>` : ''}${c.hp < def.hp * 0.6 ? ' · <span class="bad">danificado</span>' : ''}`);
+    } else if (!c && this.surface?.active && this.wreckChest()) {
+      // baú de nave (Hydra)
     } else this.hud.setHint('');
+  }
+
+  /** Baú de nave na mira: dica e [E] abre (os itens vão para a mochila de quem abriu). */
+  private wreckChest(): boolean {
+    const ch = this.surface.relics.aimChest(this.raycaster);
+    if (!ch) return false;
+    if (ch.open) { this.hud.setHint('Baú da nave · vazio'); return true; }
+    this.hud.setHint('Baú da nave · <kbd>E</kbd> abrir');
+    if (this.input.wasPressed('KeyE')) {
+      if (this.net?.isGuest) this.net.act({ k: 'loot', id: ch.id });
+      else {
+        const got = this.surface.relics.loot(ch.id);
+        if (got) this.hud.toast(lootText(got), 'good');
+      }
+    }
+    return true;
   }
 
   /**
