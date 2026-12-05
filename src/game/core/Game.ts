@@ -488,7 +488,7 @@ export class Game {
   applyItem(id: string) {
     const s = this.survival;
     switch (id) {
-      case 'tanque_o2': s.suitO2 = Math.min(s.suitO2Max, s.suitO2 + 45); this.hud.toast('Tanque de O₂ conectado: +45 s de ar', 'good'); break;
+      case 'tanque_o2': s.suitO2 = Math.min(s.suitO2Max, s.suitO2 + 60); this.hud.toast('Tanque de O₂ conectado: +60 s de ar', 'good'); break;
       case 'kit_medico': s.health = Math.min(100, s.health + 40); this.hud.toast('Kit médico: +40 de saúde', 'good'); break;
       case 'bolsa_termica': s.warmth = 120; this.hud.toast('Bolsa térmica ativada: 2 minutos de calor', 'good'); break;
       case 'sinalizador':

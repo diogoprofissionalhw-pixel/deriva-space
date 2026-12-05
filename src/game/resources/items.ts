@@ -27,7 +27,7 @@ export const ITEMS: Record<string, ItemDef> = Object.fromEntries([
   I('fruta', 'Fruto luminoso', '#4dffd2', 'especial', 'Fruto de Vesper. Comestível [F].'),
   I('fragmento_anel', 'Fragmento do Anel', '#f2f2ff', 'especial', 'Um pedaço de algo que não deveria existir.'),
   // sobrevivência fora da nave (Bancada de Expedição): na mão, clique para usar
-  I('tanque_o2', 'Tanque de O₂ básico', '#7fd4ff', 'especial', '+45 s de ar no traje. Clique com ele na mão; é usado sozinho quando o ar acaba.'),
+  I('tanque_o2', 'Tanque de O₂ básico', '#7fd4ff', 'especial', '+60 s de ar no traje. Clique com ele na mão; é usado sozinho quando o ar acaba.'),
   I('kit_medico', 'Kit médico', '#ff6b7a', 'especial', 'Recupera 40 de saúde. Clique com ele na mão.'),
   I('sinalizador', 'Sinalizador', '#ff8a3d', 'especial', 'Arremessa uma luz que queima por 60 s. Ótimo para cavernas. Clique com ele na mão.'),
   I('bolsa_termica', 'Bolsa térmica', '#ffb020', 'especial', 'Mantém o corpo aquecido por 2 minutos no frio. Clique com ela na mão.'),

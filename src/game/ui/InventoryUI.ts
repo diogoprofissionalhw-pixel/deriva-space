@@ -143,7 +143,7 @@ export class InventoryUI extends Menu {
           const cls = `gslot${id ? '' : ' empty'}${this.held === `g:${k}` ? ' held' : ''}`;
           return `<div class="${cls}" data-g="${k}">${id ? `<img src="${itemIcon(id)}" alt="">` : ''}<small>${name}</small></div>`;
         }).join('')}</div>
-        <div class="muted eqhelp">${TOUCH ? 'O <kbd>T</kbd> ao lado da barra de O₂' : '<kbd>T</kbd>'} puxa o ar de um tanque do cinto (+45 s). Fora da película, quando o ar acaba, um tanque é usado sozinho.</div>
+        <div class="muted eqhelp">${TOUCH ? 'O <kbd>T</kbd> ao lado da barra de O₂' : '<kbd>T</kbd>'} puxa o ar de um tanque do cinto (+60 s). Fora da película, quando o ar acaba, um tanque é usado sozinho.</div>
       </div>
       <div class="bag-side">
         <div class="label">Mochila</div>

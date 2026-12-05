@@ -204,13 +204,11 @@ export class HUD {
     const ePct = s.energyCap > 0 ? s.energy / s.energyCap : 0;
     this.q('.station').innerHTML = `<span>⚡<i><b style="width:${ePct * 100}%;background:${s.powerRatio < 0.5 ? 'var(--bad)' : '#ffd23f'}"></b></i></span><span>O₂<i><b style="width:${(s.oxygen / s.oxygenCap) * 100}%;background:#38bdf8"></b></i></span>`;
 
-    // alerta central só em perigo real
+    // alerta central só em perigo real (o ar fora da película fica só na barra de O₂, a pedido do jogador)
     const alert = this.q('.alert');
-    const outside = !s.pressurized;
     const storm = g.weather.alertText();
-    const o2 = outside ? `FORA DA PELÍCULA DE OXIGÊNIO · ${Math.ceil(s.suitO2)} s` : '';
-    alert.textContent = storm && o2 ? `${storm} · O₂ ${Math.ceil(s.suitO2)} s` : o2 || storm || (g.events.phase === 'warning' ? `Chuva de meteoros em ${Math.ceil(g.events.timer)} s` : '');
-    alert.className = `alert ${outside || (storm && g.weather.phase === 'storm') ? 'bad' : 'warn'}`;
+    alert.textContent = storm || (g.events.phase === 'warning' ? `Chuva de meteoros em ${Math.ceil(g.events.timer)} s` : '');
+    alert.className = `alert ${storm && g.weather.phase === 'storm' ? 'bad' : 'warn'}`;
     alert.style.display = alert.textContent ? 'block' : 'none';
 
     // barra de itens

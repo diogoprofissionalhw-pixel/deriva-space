@@ -38,7 +38,7 @@ export const RECIPES: Recipe[] = [
   { id: 'nucleo_ion', nome: 'Núcleo iônico', estacao: 'fusao', custo: { nucleo: 3, supercondutor: 1, liga: 2 }, produz: { nucleo_ion: 1 }, tempo: 15, bloqueada: true, descricao: 'Coração do motor de ionização.' },
 
   // ── Bancada de Expedição (sobreviver fora da nave) ─────────────────
-  { id: 'tanque_o2', nome: 'Tanque de O₂ básico', estacao: 'expedicao', custo: { placa: 1, agua: 2 }, produz: { tanque_o2: 1 }, tempo: 6, descricao: 'Eletrólise de água num cilindro: +45 s de ar no traje. Vai sozinho quando o ar acaba.' },
+  { id: 'tanque_o2', nome: 'Tanque de O₂ básico', estacao: 'expedicao', custo: { placa: 1, agua: 2 }, produz: { tanque_o2: 1 }, tempo: 6, descricao: 'Eletrólise de água num cilindro: +60 s de ar no traje. Vai sozinho quando o ar acaba.' },
   { id: 'adaga', nome: 'Adaga de expedição', estacao: 'expedicao', custo: { placa: 2, sucata: 4, fiacao: 1 }, produz: { adaga: 1 }, tempo: 8, unica: true, descricao: 'Lâmina curta e rápida com fio de energia. Para os bichos dos planetas.' },
   { id: 'kit_medico', nome: 'Kit médico', estacao: 'expedicao', custo: { agua: 1, cabo: 2, sucata: 1 }, produz: { kit_medico: 1 }, tempo: 5, descricao: 'Curativos e estimulante: +40 de saúde.' },
   { id: 'sinalizador', nome: 'Sinalizador (×3)', estacao: 'expedicao', custo: { sucata: 2, cabo: 1, cristal: 1 }, produz: { sinalizador: 3 }, tempo: 5, descricao: 'Luz de arremesso que queima por 60 s. Ilumina cavernas e espanta o escuro.' },

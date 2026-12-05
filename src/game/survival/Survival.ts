@@ -38,8 +38,8 @@ export class Survival {
   // Kael
   health = 100;
   /** Reserva de O₂ do traje (segundos fora da película). */
-  suitO2 = 30;
-  suitO2Max = 30;
+  suitO2 = 60;
+  suitO2Max = 60;
   /** Tanques de O₂ no cinto do traje (equipados no inventário [Tab]; [T] usa um). */
   o2Tanks = 0;
   satiety = 80;
@@ -140,7 +140,8 @@ export class Survival {
   private simulateKael(dt: number) {
     const p = this.player;
     const suit = this.hasSuit;
-    this.suitO2Max = suit ? 90 : 30;
+    // 60 s de ar fora da película (150 s com o traje reforçado)
+    this.suitO2Max = suit ? 150 : 60;
     // dentro da película de oxigênio Kael respira o ar da plataforma
     const chest = p.position.clone().add(new THREE.Vector3(0, -0.6, 0));
     this.pressurized = this.film.contains(chest) && this.oxygen > 0.5;
@@ -181,7 +182,6 @@ export class Survival {
       this.health = Math.min(100, this.health + (this.pressurized ? (nearDorm ? 2 : 1) : 0) * dt);
     }
 
-    this.warn('o2', this.suitO2 < 15 && !this.pressurized, 'Oxigênio acabando! Volte para dentro da película', 'bad');
     this.warn('frio', this.temperature < 8, 'Temperatura corporal caindo', 'warn');
     this.warn('fome', this.satiety < 20, 'Com fome — aperte [F] para comer', 'warn');
     this.warn('energia', this.powerRatio < 0.5, 'Falta de energia na plataforma', 'warn');
