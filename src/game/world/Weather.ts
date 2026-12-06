@@ -36,6 +36,16 @@ const STORMS: Record<string, StormDef> = {
 export type WeatherPhase = 'calm' | 'warning' | 'storm';
 const PHASES: WeatherPhase[] = ['calm', 'warning', 'storm'];
 const STORM_TIME = 70;
+/**
+ * Frequência das tempestades (o jogador pediu menos, mas nunca impossível): a cada
+ * janela o tempo "tenta" virar; a chance começa em `STORM_CHANCE` e sobe
+ * `STORM_CHANCE_STEP` a cada tentativa que falha, então a tempestade sempre acaba vindo.
+ */
+const FIRST_CHECK: [number, number] = [240, 420];
+const AFTER_STORM: [number, number] = [480, 720];
+const RETRY: [number, number] = [180, 300];
+const STORM_CHANCE = 0.4;
+const STORM_CHANCE_STEP = 0.2;
 const BOX = 44;
 const rand = (a: number, b: number) => a + Math.random() * (b - a);
 
@@ -70,6 +80,8 @@ export class Weather {
   private wind = new THREE.Vector3(1, 0, 0);
   private fogColor = new THREE.Color();
   private hurtAcc = 0;
+  /** Tentativas seguidas sem tempestade (aumentam a chance da próxima). */
+  private misses = 0;
   /** Véu colorido na tela (a tempestade em volta, não só lá longe). */
   private haze = document.createElement('div');
 
@@ -85,7 +97,8 @@ export class Weather {
     this.planetId = id;
     this.def = id ? STORMS[id] ?? null : null;
     this.phase = 'calm';
-    this.timer = rand(150, 240);
+    this.timer = rand(...FIRST_CHECK);
+    this.misses = 0;
     this.k = 0;
     this.exposure = 0;
     this.game.surface.weatherFog = null;
@@ -131,7 +144,12 @@ export class Weather {
     if (id !== this.planetId) this.setPlanet(id);
     if (!this.def) return;
     this.timer -= dt;
-    if (this.phase === 'calm' && this.timer <= 30) {
+    if (this.phase === 'calm' && this.timer <= 30 && Math.random() >= STORM_CHANCE + this.misses * STORM_CHANCE_STEP) {
+      // desta vez o tempo segurou: tenta de novo mais tarde, com mais chance
+      this.misses++;
+      this.timer = 30 + rand(...RETRY);
+    } else if (this.phase === 'calm' && this.timer <= 30) {
+      this.misses = 0;
       this.phase = 'warning';
       g.hud.toast(`${this.def.nome} chegando em 30 s — abrigue-se numa caverna ou na plataforma`, 'warn');
     } else if (this.phase === 'warning' && this.timer <= 0) {
@@ -142,7 +160,7 @@ export class Weather {
       this.wind.applyAxisAngle(new THREE.Vector3(0, 1, 0), rand(-0.8, 0.8));
     } else if (this.phase === 'storm' && this.timer <= 0) {
       this.phase = 'calm';
-      this.timer = rand(300, 480);
+      this.timer = rand(...AFTER_STORM);
       g.hud.toast(`A ${this.def.nome.toLowerCase()} passou`, 'good');
     }
     this.k = this.phase === 'storm' ? Math.min(1, (STORM_TIME - this.timer) / 8, this.timer / 10) : 0;
