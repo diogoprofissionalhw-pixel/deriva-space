@@ -3,6 +3,7 @@ import { RoundedBoxGeometry } from 'three/examples/jsm/geometries/RoundedBoxGeom
 import type { ModuleId } from './modules';
 import { MODULES } from './modules';
 import { model } from '../resources/models';
+import { buildAlgaeTank } from './algaeTank';
 
 const CELL = 2.4;
 const BASE = -CELL / 2; // módulos ficam apoiados no piso da célula de baixo
@@ -11,7 +12,7 @@ const BASE = -CELL / 2; // módulos ficam apoiados no piso da célula de baixo
 export const MODULE_BOX: Record<Exclude<ModuleId, 'estrutura'>, { w: number; h: number }> = {
   rede: { w: CELL, h: 0.3 }, fosso: { w: CELL, h: CELL }, bau: { w: 1.1, h: 0.85 },
   capsula: { w: 1.7, h: 2.3 }, fabricador: { w: 1.8, h: 1.25 }, painel_solar: { w: 0.5, h: 1.6 },
-  gerador: { w: 1.5, h: 2.1 }, coletor_h: { w: 1.2, h: 2.2 }, tanque_algas: { w: 1.5, h: 2.1 },
+  gerador: { w: 1.5, h: 2.1 }, coletor_h: { w: 1.2, h: 2.2 }, tanque_algas: { w: 1.35, h: 2.2 },
   acumulador: { w: 1.6, h: 1.3 }, dormitorio: { w: 2.0, h: 2.0 }, estufa: { w: 2.0, h: 2.0 },
   oficina: { w: 1.8, h: 1.8 }, fabricador_av: { w: 1.9, h: 1.4 }, fusao: { w: 1.6, h: 2.2 }, expedicao: { w: 1.8, h: 1.6 }, motor_ion: { w: 2.0, h: 2.2 },
   leme: { w: 1.2, h: 1.35 }, propulsor: { w: 1.5, h: 1.7 },
@@ -68,8 +69,10 @@ export function buildModuleVisual(type: ModuleId, glow: THREE.MeshStandardMateri
   const white = std(0xdfe5ec, 0.2, 0.45);
   const add = <T extends THREE.Object3D>(o: T, x = 0, y = 0, z = 0): T => { o.position.set(x, BASE + y, z); g.add(o); return o; };
   const mesh = (geo: THREE.BufferGeometry, mat: THREE.Material) => new THREE.Mesh(geo, mat);
-  // base comum: pedestal arredondado
-  add(mesh(new RoundedBoxGeometry(Math.min(1.9, MODULE_BOX[type as keyof typeof MODULE_BOX].w + 0.3), 0.12, Math.min(1.9, MODULE_BOX[type as keyof typeof MODULE_BOX].w + 0.3), 2, 0.04), dark), 0, 0.06, 0);
+  // base comum: pedestal arredondado (o tanque de algas é fino: pedestal comprido)
+  const pad = Math.min(1.9, MODULE_BOX[type as keyof typeof MODULE_BOX].w + 0.3);
+  const [padX, padZ] = type === 'tanque_algas' ? [1.55, 0.7] : [pad, pad];
+  add(mesh(new RoundedBoxGeometry(padX, 0.12, padZ, 2, 0.04), dark), 0, 0.06, 0);
 
   switch (type) {
     case 'bau': {
@@ -172,17 +175,9 @@ export function buildModuleVisual(type: ModuleId, glow: THREE.MeshStandardMateri
       g.userData.animate = (t: number) => { dish.rotation.y = t * 0.3; };
       break;
     }
-    case 'tanque_algas': {
-      add(mesh(new THREE.CylinderGeometry(0.66, 0.66, 0.2, 24), dark), 0, 0.22, 0);
-      add(mesh(new THREE.CylinderGeometry(0.6, 0.6, 1.4, 24, 1, true), glass(0x3cff9e, 0.28)), 0, 1.02, 0);
-      add(mesh(new THREE.CylinderGeometry(0.56, 0.56, 1.3, 20), std(0x0b4d2a, 0, 0.6, { emissive: 0x13a64f, emissiveIntensity: 0.5, transparent: true, opacity: 0.75 })), 0, 1.0, 0);
-      add(mesh(new THREE.CylinderGeometry(0.66, 0.66, 0.2, 24), dark), 0, 1.8, 0);
-      const bubbles: THREE.Mesh[] = [];
-      const bMat = std(0xffffff, 0, 0.2, { emissive: 0xb8ffd8, emissiveIntensity: 1 });
-      for (let i = 0; i < 10; i++) { const b = add(mesh(new THREE.SphereGeometry(0.04, 8, 6), bMat), (Math.random() - 0.5) * 0.7, 0.4 + Math.random() * 1.2, (Math.random() - 0.5) * 0.7); bubbles.push(b); }
-      g.userData.animate = (_t: number, e: number) => { for (const b of bubbles) { b.position.y += 0.012 * (0.3 + e); if (b.position.y > BASE + 1.65) b.position.y = BASE + 0.4; } };
+    case 'tanque_algas':
+      buildAlgaeTank(g, glow, BASE + 0.12);
       break;
-    }
     case 'estufa': {
       add(mesh(new THREE.CylinderGeometry(0.95, 0.95, 0.35, 28), dark), 0, 0.3, 0);
       add(mesh(new THREE.CylinderGeometry(0.88, 0.88, 0.1, 28), std(0x3b2a1a, 0, 0.9)), 0, 0.5, 0);
