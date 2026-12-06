@@ -14,6 +14,7 @@ import { Relics } from './Relics';
 import { WormHoles, HOLE_REACH } from './wormHoles';
 import { GroundPatches } from './groundPatches';
 import { GroundDigs, DIG_STEP } from './groundDigs';
+import { OreVeins, VEIN_ID0, type Vein } from './oreVeins';
 import { detailOrigin, withDetail } from './groundDetail';
 import { config } from '../core/Settings';
 import { mergeGeometries, mergeVertices } from 'three/examples/jsm/utils/BufferGeometryUtils.js';
@@ -57,6 +58,19 @@ interface Node extends Target {
   hang?: { at: THREE.Vector3; len: number; ph: number; vine: THREE.Object3D | null; fs: number };
   /** Arrancado do talo e solto pelo gancho no meio do caminho: cai e fica deitado no chão. */
   drop?: { vy: number; r: number };
+  /** Minério desenterrado de um veio (ver `OreVeins`). */
+  vein?: Vein;
+  /** Minério de caverna preso na rocha: golpes de picareta que faltam para soltar (0 = solto). */
+  stuck?: number;
+}
+
+/** Golpes de picareta para soltar um minério de caverna. */
+export const STUCK_HITS = 3;
+
+/** Gerador simples com semente própria (sorteios que não podem mexer na sequência do pouso). */
+function seeded(seed: number) {
+  let st = Math.abs(Math.floor(seed)) % 2147483646 + 1;
+  return () => { st = (st * 16807) % 2147483647; return st / 2147483647; };
 }
 
 /** Escala do fruto e da bolsa d'água pendurados (sobre o modelo do item). */
@@ -226,6 +240,11 @@ export class Surface implements TargetSource {
   /** Terreno montado (descendo ou pousado). */
   get ready() { return this.def !== null; }
   targets() { return this.nodes; }
+  /** Veios de minério enterrados (só saem cavando). */
+  readonly veins = new OreVeins();
+  /** Quanto já foi cavado em (x, z) (m, negativo). */
+  digOffset(x: number, z: number) { return this.digs.offset(x, z); }
+  nodeById(id: number) { return this.nodes.find((n) => n.id === id); }
   /** Origem do relevo (x, z), para o convidado montar o mesmo chão. */
   get originXZ(): [number, number] { return [this.origin.x, this.origin.z]; }
 
@@ -336,7 +355,13 @@ export class Surface implements TargetSource {
 
   /** Dá para cavar em (x, z)? (`null` = sim; senão o motivo) */
   digBlock(x: number, z: number, r: number): string | null {
-    if (!this.def || !this.pad || !this.planet) return 'Só dá para cavar no chão dos planetas';
+    if (!this.planet) return 'Só dá para cavar no chão dos planetas';
+    return this.groundBlock(x, z, r);
+  }
+
+  /** Como `digBlock`, mas já vale enquanto o pouso é montado (sorteio dos veios). */
+  groundBlock(x: number, z: number, r: number): string | null {
+    if (!this.def || !this.pad) return 'Só dá para cavar no chão dos planetas';
     const pd = this.pad;
     if (Math.hypot(x - pd.x, z - pd.z) < pd.r + 2 + r) return 'Perto demais da nave';
     if (Math.hypot(x - this.center.x, z - this.center.z) > LIMIT - 6) return 'Longe demais da nave';
@@ -380,6 +405,7 @@ export class Surface implements TargetSource {
     for (const [x, z, r] of p.areas) { x0 = Math.min(x0, x - r); x1 = Math.max(x1, x + r); z0 = Math.min(z0, z - r); z1 = Math.max(z1, z + r); }
     const before = (x: number, z: number) => this.flatHeight(x, z) + this.holes.offset(x, z) + this.digs.offsetBefore(x, z, p.before);
     this.groundChanged((x0 + x1) / 2, (z0 + z1) / 2, Math.hypot(x1 - x0, z1 - z0) / 2, before);
+    this.checkVeins((x0 + x1) / 2, (z0 + z1) / 2, Math.hypot(x1 - x0, z1 - z0) / 2);
   }
 
   /**
@@ -1060,19 +1086,7 @@ export class Surface implements TargetSource {
   private spawnNodes(p: PlanetDef) {
     this.nodes = [];
     let id = 0;
-    // na superfície: o que não é minério (os minérios ficam nas cavernas)
-    for (let n = 0, tries = 0; p.recursos.length && n < 72 && tries < 500; tries++) {
-      const ang = this.rand() * Math.PI * 2;
-      const r = (this.pad?.r ?? 12) + 4 + Math.pow(this.rand(), 0.8) * 200;
-      const x = this.center.x + Math.cos(ang) * r, z = this.center.z + Math.sin(ang) * r;
-      const item = pickW(p.recursos, this.rand());
-      const cs = this.caveAt(x, z);
-      if (cs && (cs.m > 0.003 || cs.hm > 0.05)) continue;
-      if (this.relics.blocked(x, z, 0.5)) continue;
-      if (this.holes.inside(x, z, 1.3)) continue;
-      this.addNode(id++, item, x, z, false);
-      n++;
-    }
+    // nada solto em cima do chão: os minérios ficam enterrados em veios (ver `spawnVeins`)
     // Vesper: frutos e bolsas d'água pendurados em alguns pés de cogumelo
     if (p.id === 'vesper') id = this.spawnFruitTrees(id);
     // nas cavernas: minérios espalhados pelo chão das salas
@@ -1087,6 +1101,72 @@ export class Surface implements TargetSource {
         n++;
       }
     }
+    this.spawnVeins(p);
+  }
+
+  /** Veios enterrados em volta do pouso: pistas na terra e os que já foram cavados até o fundo. */
+  private spawnVeins(p: PlanetDef) {
+    this.veins.layout(this, p, this.center.x, this.center.z);
+    const clue = this.veins.clues(this, seeded(this.seed * 7 + 3));
+    if (clue) { this.group.add(clue); this.decor.push(clue); }
+    if (this.game.net?.isGuest) return;
+    for (const v of this.veins.list) if (!v.taken && this.veins.reached(this, v)) this.exposeVein(v, true);
+  }
+
+  /** O fundo do buraco chegou no veio: o minério aparece solto ali (sai com o gancho). */
+  exposeVein(v: Vein, quiet = false) {
+    if (v.exposed || v.taken) return;
+    v.exposed = true;
+    const n = this.addNode(VEIN_ID0 + v.i, v.item, v.x, v.z, false, seeded(this.seed + v.i * 977));
+    // menor que o minério de caverna: cabe no fundo do buraco
+    n.object.scale.setScalar(0.7);
+    n.loot = { [v.item]: v.n };
+    n.vein = v;
+    n.label = v.n > 1 ? `${itemName(v.item)} ×${v.n}` : itemName(v.item);
+    if (!quiet) this.game.digging?.veinExposed(n.object.position, v);
+  }
+
+  /** Quem hospeda: cavou em volta de (x, z); algum veio ficou à mostra? */
+  private checkVeins(x: number, z: number, r: number) {
+    if (this.game.net?.isGuest) return;
+    for (const v of this.veins.list) {
+      if (v.exposed || v.taken || Math.abs(v.x - x) > r + 1 || Math.abs(v.z - z) > r + 1) continue;
+      if (this.veins.reached(this, v)) this.exposeVein(v);
+    }
+  }
+
+  /** Minério de caverna ainda preso na rocha na linha da mira (até `reach` m). */
+  stuckOreAt(o: THREE.Vector3, d: THREE.Vector3, reach: number): Node | null {
+    let best: Node | null = null, bt = Infinity;
+    const c = new THREE.Vector3();
+    for (const n of this.nodes) {
+      if (!n.stuck) continue;
+      c.copy(n.object.position).y += 0.35;
+      c.sub(o);
+      const t = c.dot(d);
+      if (t < 0 || t > reach || t >= bt) continue;
+      if (c.lengthSq() - t * t > 0.75 * 0.75) continue;
+      best = n; bt = t;
+    }
+    return best;
+  }
+
+  /** Golpe de picareta num minério preso (quem hospeda). Devolve true se acertou. */
+  chip(n: Node): boolean {
+    if (!n.stuck) return false;
+    n.stuck--;
+    if (n.stuck <= 0) this.loosen(n);
+    return true;
+  }
+
+  /** Minério de caverna saiu da rocha: pula um pouco e o gancho já pega. */
+  private loosen(n: Node) {
+    n.stuck = 0;
+    n.hookable = true;
+    if (n.hooked) return;
+    n.object.position.y += 0.28;
+    n.baseY += 0.28;
+    n.object.rotation.z = 0.35;
   }
 
   /**
@@ -1207,8 +1287,8 @@ export class Surface implements TargetSource {
     n.hang = undefined;
   }
 
-  private addNode(id: number, item: string, x: number, z: number, cave: boolean) {
-    const { model, lift } = oreObject(item, this.rand);
+  private addNode(id: number, item: string, x: number, z: number, cave: boolean, rand = this.rand): Node {
+    const { model, lift } = oreObject(item, rand);
     const obj = new THREE.Group();
     obj.add(model);
     // encostado no chão: pelo ponto mais baixo em volta (nada de borda no ar)
@@ -1216,20 +1296,23 @@ export class Surface implements TargetSource {
     for (let i = 0; i < 6; i++) { const a = (i / 6) * Math.PI * 2; ground = Math.min(ground, this.heightAt(x + Math.cos(a) * 0.8, z + Math.sin(a) * 0.8)); }
     const y = ground + lift;
     obj.position.set(x, y, z);
-    obj.rotation.y = this.rand() * 6;
+    obj.rotation.y = rand() * 6;
     this.group.add(obj);
     // no escuro da caverna o minério só aparece com a lanterna
     const occU = cave ? shadeObject(obj) : null;
     if (occU) occU.value = this.lightAt(x, y + 0.5, z);
-    this.nodes.push({
-      object: obj, velocity: new THREE.Vector3(), radius: 0.9, label: itemName(item), hookable: true, hooked: false,
-      id, loot: { [item]: 1 }, dead: false, item, baseY: y, cave, occU,
-    });
+    // na caverna o minério nasce preso na rocha: a picareta solta (ver `chip`)
+    const node: Node = {
+      object: obj, velocity: new THREE.Vector3(), radius: 0.9, label: itemName(item), hookable: !cave, hooked: false,
+      id, loot: { [item]: 1 }, dead: false, item, baseY: y, cave, occU, stuck: cave ? STUCK_HITS : 0,
+    };
+    this.nodes.push(node);
+    return node;
   }
 
-  /** Recursos ainda no chão (rede): [id, x, y, z, puxado]. */
+  /** Recursos ainda no chão (rede): [id, x, y, z, puxado, golpes que faltam (caverna)]. */
   snapshot() {
-    return this.nodes.map((n) => [n.id!, +n.object.position.x.toFixed(2), +n.object.position.y.toFixed(2), +n.object.position.z.toFixed(2), n.hooked ? 1 : 0]);
+    return this.nodes.map((n) => [n.id!, +n.object.position.x.toFixed(2), +n.object.position.y.toFixed(2), +n.object.position.z.toFixed(2), n.hooked ? 1 : 0, n.stuck ?? 0]);
   }
 
   /** Convidado: aplica posições/remoções de recursos recebidas. */
@@ -1237,11 +1320,18 @@ export class Surface implements TargetSource {
     const alive = new Map(list.map((r) => [r[0], r]));
     for (const n of this.nodes) {
       const r = alive.get(n.id!);
-      if (!r) { n.dead = true; this.snap(n); this.group.remove(n.object); continue; }
+      if (!r) { n.dead = true; if (n.vein) n.vein.taken = true; this.snap(n); this.group.remove(n.object); continue; }
       n.hooked = !!r[4];
+      if (n.stuck) { const st = r[5] ?? 0; if (st <= 0) this.loosen(n); else n.stuck = st; }
       if (n.hooked) n.object.position.lerp(new THREE.Vector3(r[1], r[2], r[3]), 0.5);
     }
     this.nodes = this.nodes.filter((n) => !n.dead);
+    // veios que quem hospeda desenterrou
+    for (const r of list) {
+      if (r[0] < VEIN_ID0 || this.nodes.some((n) => n.id === r[0])) continue;
+      const v = this.veins.byId(r[0]);
+      if (v && !v.exposed && !v.taken) this.exposeVein(v);
+    }
   }
 
   update(dt: number, pullTo: THREE.Vector3, onCollected: (loot: Record<string, number>, node: Target) => void) {
@@ -1259,7 +1349,7 @@ export class Surface implements TargetSource {
         n.object.position.addScaledVector(d.normalize(), Math.min(dist, (4 + dist * 1.2) * dt));
         n.object.rotation.y += dt * 3;
         if (n.occU) n.occU.value = this.lightAt(n.object.position.x, n.object.position.y, n.object.position.z);
-        if (dist < 1.4) { n.dead = true; onCollected(n.loot, n); }
+        if (dist < 1.4) { n.dead = true; if (n.vein) this.veins.take(n.vein); onCollected(n.loot, n); }
       } else if (n.hang) {
         // balanço lento no talo, preso no chapéu (o talo aponta sempre para o ponto de cima)
         const h = n.hang, w = t * 0.7 + h.ph;
@@ -1363,7 +1453,7 @@ function shard(salt: number, height: number, radius: number, top = 0): THREE.Buf
 }
 
 /** Minérios (e o gelo): brotam do chão em vez de ficar soltos por cima. */
-const ORE_IDS = new Set(['ferro', 'niquel', 'nucleo', 'cristal', 'gelo']);
+const ORE_IDS = new Set(['ferro', 'niquel', 'nucleo', 'cristal', 'gelo', 'hidrogenio']);
 let rubbleGeos: THREE.BufferGeometry[] | null = null;
 const rubbleMat = new THREE.MeshStandardMaterial({ color: 0x5c5650, roughness: 0.95, flatShading: true });
 let crystalGeo: THREE.BufferGeometry | null = null;
@@ -1390,7 +1480,7 @@ function rubble(rand: () => number): THREE.Mesh {
 }
 
 /** Cristal de energia: um aglomerado de prismas que sai do chão, um grande no meio. */
-function crystalCluster(rand: () => number): THREE.Group {
+function crystalCluster(rand: () => number, color = 0x0d3b3a, glow = 0x3dffe2): THREE.Group {
   if (!crystalGeo) {
     const body = new THREE.CylinderGeometry(0.5, 0.5, 0.72, 6);
     body.translate(0, 0.36, 0);
@@ -1399,7 +1489,7 @@ function crystalCluster(rand: () => number): THREE.Group {
     crystalGeo = mergeGeometries([body, tip])!;
   }
   const g = new THREE.Group();
-  const mat = new THREE.MeshStandardMaterial({ color: 0x0d3b3a, emissive: 0x3dffe2, emissiveIntensity: 0.75, roughness: 0.2, flatShading: true });
+  const mat = new THREE.MeshStandardMaterial({ color, emissive: glow, emissiveIntensity: 0.75, roughness: 0.2, flatShading: true });
   const n = 5 + Math.floor(rand() * 3);
   for (let i = 0; i < n; i++) {
     const main = i === 0;
@@ -1451,6 +1541,8 @@ const ORE_TINT: Record<string, number> = { ferro: 0xc98d72, niquel: 0xbfd0c4, nu
 /** Recurso no chão: minério e gelo usam modelos prontos; o resto, o modelo do item. */
 function nodeModel(item: string, rand: () => number): THREE.Group {
   if (item === 'cristal') return crystalCluster(rand);
+  // hidrogênio congelado embaixo do gelo: cristais rosados
+  if (item === 'hidrogenio') { const c = crystalCluster(rand, 0x3a1030, 0xff8ae8); c.scale.setScalar(0.8); return c; }
   if (ORE_TINT[item]) {
     const m = readyModel('ouro', { tint: ORE_TINT[item], edit: (mat) => { if (item === 'nucleo') { mat.emissive.setHex(0xc23aa8); mat.emissiveIntensity = 0.22; } } });
     if (m) { m.scale.setScalar(1.25 + rand() * 0.4); m.userData.real = true; return m; }

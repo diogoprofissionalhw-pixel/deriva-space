@@ -50,6 +50,8 @@ interface SaveData {
   worms?: Record<string, WormMarks>;
   /** Chão cavado com a picareta e o sugador, por planeta (ver `GroundDigs`). */
   digs?: DigMarks;
+  /** Veios de minério já tirados, por planeta (casas da grade do mapa). */
+  veins?: Record<string, string[]>;
   /** Inventário de cada convidado do jogo em grupo, pelo nome (quem hospeda guarda). */
   players?: Record<string, Record<string, number>>;
   cells: { x: number; y: number; z: number; type: ModuleId; hp: number; store?: { kind: string; loot: Record<string, number> }[]; chest?: ChestSlot[]; sed?: SedMix }[];
@@ -154,6 +156,7 @@ export const Save = {
       gear: { ...g.inventory.gear },
       worms: g.worms.marks,
       digs: g.surface.digs.save(),
+      veins: g.surface.veins.save(),
       ...(g.bags.size ? { players: Object.fromEntries([...g.bags].map(([k, inv]) => [k, { ...inv.items }])) } : {}),
       cells: [...g.platform.cells.values()].map((c) => ({ x: c.x, y: c.y, z: c.z, type: c.type, hp: c.hp, ...(c.store?.length ? { store: c.store } : {}), ...(usedSlots(c.chest) ? { chest: c.chest } : {}), ...(c.sed && Object.keys(c.sed).length ? { sed: c.sed } : {}) })),
       survival: Object.fromEntries(SURVIVAL_KEYS.map((k) => [k, s[k]])),
@@ -232,6 +235,7 @@ export const Save = {
     // buracos e túneis das minhocas (antes de montar o chão)
     g.worms.marks = data.worms && typeof data.worms === 'object' ? data.worms : {};
     g.surface.digs.load(data.digs);
+    g.surface.veins.load(data.veins);
     // pousado: o chão é montado depois das peças (a área plana cobre a plataforma inteira)
     if (landed) g.land(landed, true, undefined, ground);
     g.nav.cruise = data.cruise ?? 0;

@@ -51,6 +51,8 @@ export type Action =
   | { k: 'dig'; t: DigTool; x: number; z: number; a: number }
   /** Convidado pede blocos do chão cavado (quem hospeda responde com 'dgc'). */
   | { k: 'dgq'; ks: number[] }
+  /** Golpe de picareta num minério de caverna preso na rocha. */
+  | { k: 'chip'; id: number }
   /** Fosso de sedimentos: despejar o sugador ou puxar a alavanca. */
   | { k: 'fosso'; x: number; y: number; z: number; op: 'put' | 'lever' };
 
@@ -374,6 +376,8 @@ export class NetSession {
       case 'hook': case 'net': {
         const t = this.findTarget(a.src, a.id);
         if (!t || t.hooked) break;
+        // minério de caverna ainda preso na rocha: só depois da picareta
+        if (a.src === 'n' && !t.hookable) break;
         if (a.k === 'net' && t.fragment) break;
         t.hooked = true;
         if (a.k === 'net') t.netted = true;
@@ -435,6 +439,14 @@ export class NetSession {
         if (Math.hypot(p.x - a.x, p.z - a.z) > spec.reach + 3) break;
         const amt = Math.max(0, Math.min(a.t === 'picareta' ? spec.amount : spec.amount * 0.35, +a.a || 0));
         if (amt > 0) g.digging.apply(a.t, +a.x, +a.z, amt);
+        break;
+      }
+      case 'chip': {
+        const n = g.surface.active ? g.surface.nodeById(+a.id) : undefined;
+        if (!n?.stuck || !g.inventory.has('picareta')) break;
+        if (this.peerWorld(from, 'pos').distanceTo(n.object.position) > 6) break;
+        g.effects.burst(n.object.position.clone().setY(n.object.position.y + 0.4), 0x6a6470, 10, 2, 0.5, 0.18);
+        if (g.surface.chip(n) && n.hookable) this.toastTo(from, `${n.label} solto da rocha: puxe com o gancho`, 'good');
         break;
       }
       case 'dgq': if (g.surface.active && Array.isArray(a.ks)) this.send({ t: 'dgc', to: from, c: g.digging.chunksFor(a.ks.map(Number)) }); break;

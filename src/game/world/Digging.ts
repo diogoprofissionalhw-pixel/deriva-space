@@ -4,6 +4,9 @@ import type { Inventory } from '../resources/Inventory';
 import type { Cell } from '../platform/Platform';
 import { config } from '../core/Settings';
 import { planetById } from './planets';
+import { ITEMS, itemName } from '../resources/items';
+import type { Vein } from './oreVeins';
+import type { Target } from './targets';
 
 /**
  * Escavação nos planetas.
@@ -173,6 +176,15 @@ export class Digging {
    */
   use(tool: DigTool, fire: boolean, dt: number) {
     const g = this.game, s = g.surface, inv = g.inventory, spec = DIG_SPEC[tool];
+    // picareta num minério de caverna preso na rocha: os golpes soltam ele
+    this.ore = tool === 'picareta' && s.active ? this.oreInSight(3.4) : null;
+    if (this.ore) {
+      this.aimHas = false;
+      this.why = '';
+      if (fire) this.chipOre(this.ore);
+      this.suck = Math.max(0, this.suck - dt * 6);
+      return;
+    }
     const p = this.aim(spec.reach);
     this.aimHas = !!p;
     this.why = !s.active ? 'Só dá para cavar no chão dos planetas' : p ? s.digBlock(p.x, p.z, spec.r) ?? '' : '';
@@ -199,6 +211,44 @@ export class Digging {
       g.tools.viewModel.firing = fire;
       if (on && p) this.fx.emit(p, spec.r, this.col, dt);
     } else this.suck = Math.max(0, this.suck - dt * 6);
+  }
+
+  /** Minério preso na rocha na mira (só nas cavernas). */
+  private ore: Target | null = null;
+  private oreInSight(reach: number): Target | null {
+    const g = this.game;
+    return g.surface.stuckOreAt(g.camera.getWorldPosition(new V()), g.camera.getWorldDirection(new V()), reach);
+  }
+
+  /** Golpe de picareta num minério preso (quem hospeda solta; o convidado pede). */
+  private chipOre(t: Target) {
+    const g = this.game, item = Object.keys(t.loot)[0] ?? 'ferro';
+    const at = t.object.position.clone().setY(t.object.position.y + 0.4);
+    g.effects.burst(at, new THREE.Color(ITEMS[item]?.cor ?? '#c9b8a8').getHex(), 16, 2.6, 0.5, 0.2);
+    g.effects.burst(at, 0x6a6470, 10, 2, 0.5, 0.18);
+    this.sound.pick();
+    this.sound.clink();
+    g.worms?.bump(0.3);
+    if (g.net?.isGuest) { if (t.id !== undefined) g.net.act({ k: 'chip', id: t.id }); return; }
+    if (this.game.surface.chip(t as Parameters<typeof this.game.surface.chip>[0]) && t.hookable) g.hud.toast(`${t.label} solto da rocha: puxe com o gancho`, 'good');
+  }
+
+  /** Dica para quem mira um minério preso sem a picareta na mão. */
+  stuckHint(): string {
+    const g = this.game;
+    if (!g.surface.active) return '';
+    const t = this.oreInSight(5);
+    return t ? `${t.label} preso na rocha · solte com a <b>Picareta</b>` : '';
+  }
+
+  /** Um veio ficou à mostra (todos veem; avisa quem está perto). */
+  veinExposed(at: THREE.Vector3, v: Vein) {
+    const g = this.game, col = new THREE.Color(ITEMS[v.item]?.cor ?? '#c9b8a8').getHex();
+    const p = at.clone().setY(at.y + 0.4);
+    g.effects.burst(p, col, 34, 3.2, 0.8, 0.26);
+    if (g.player.position.distanceTo(at) > 14) return;
+    this.sound.clink();
+    g.hud.toast(`Minério desenterrado: ${itemName(v.item)}${v.n > 1 ? ` ×${v.n}` : ''} · puxe com o gancho`, 'good');
   }
 
   private warn(text: string) {
@@ -250,11 +300,17 @@ export class Digging {
   /** Texto da dica embaixo da mira com a ferramenta de cavar na mão. */
   hint(tool: DigTool): string {
     const inv = this.game.inventory, n = tankTotal(inv);
+    if (this.ore && tool === 'picareta') {
+      const k = (this.ore as { stuck?: number }).stuck ?? 1;
+      return `${this.ore.label} preso na rocha · <kbd>Clique</kbd> para soltar (${k} ${k === 1 ? 'golpe' : 'golpes'})`;
+    }
     const load = tool === 'sugador' ? `Tanque do sugador <b>${n}/${TANK_CAP}</b>` : 'Picareta';
     if (!this.game.surface.active) return `${load} · só dá para cavar no chão dos planetas`;
     if (tool === 'sugador' && n >= TANK_CAP) return `${load} · <span class="bad">cheio</span>: despeje no Fosso de sedimentos da nave`;
     if (this.why) return `${load} · <span class="bad">${this.why}</span>`;
     if (!this.aimHas) return `${load} · mire no chão`;
+    const a = this.aimP, s = this.game.surface;
+    if (s.digOffset(a.x, a.z) < -0.2 && s.veins.buriedNear(a.x, a.z, 1.4)) return `${load} · <span class="ok">algo brilha na terra: continue cavando</span>`;
     return tool === 'sugador' ? `${load} · segure <kbd>Clique</kbd> para sugar` : `${load} · <kbd>Clique</kbd> para cavar · só o Sugador de solo guarda terra`;
   }
 
@@ -708,6 +764,24 @@ class DigSound {
     o.stop(t + 0.25);
     this.burstNoise(t, 0.12, 2200, 1.2, 0.25);
     this.burstNoise(t + 0.03, 0.45, 700, 0.8, 0.22);
+  }
+
+  /** Metal/cristal batendo: minério aparecendo ou lasca da rocha. */
+  clink() {
+    const ctx = this.ensure();
+    if (!ctx) return;
+    const t = ctx.currentTime;
+    for (const [f, d, g] of [[1650, 0.35, 0.12], [2470, 0.25, 0.07], [3300, 0.18, 0.04]] as const) {
+      const o = ctx.createOscillator();
+      o.type = 'sine';
+      o.frequency.setValueAtTime(f * (0.97 + Math.random() * 0.06), t);
+      const e = ctx.createGain();
+      e.gain.setValueAtTime(g, t);
+      e.gain.exponentialRampToValueAtTime(0.0001, t + d);
+      o.connect(e).connect(this.master!);
+      o.start(t);
+      o.stop(t + d + 0.02);
+    }
   }
 
   /** Golpe no ar (nada para cavar). */

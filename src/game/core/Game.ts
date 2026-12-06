@@ -376,10 +376,18 @@ export class Game {
       const st = isElectric(c.type) ? this.platform.wires.state(c) : null;
       const tag = st === 'enviando' ? ' · <span class="ok">mandando energia suja para a cápsula</span>' : st === 'limpa' && c.type !== 'acumulador' && (def.energia ?? 0) < 0 ? ' · <span class="ok">energia limpa</span>' : '';
       this.hud.setHint(`${def.nome}${tag}${c.issue ? ` · <span class="bad">${c.issue}</span>` : ''}${c.hp < def.hp * 0.6 ? ' · <span class="bad">danificado</span>' : ''}`);
+    } else if (!c && this.surface?.active && this.tools.current !== 'picareta' && this.stuckOreHint()) {
+      // minério de caverna preso na rocha (precisa da picareta)
     } else if (!c && this.surface?.active && this.wreckChest()) {
       // baú de nave (Hydra)
     } else if (!c && isDigTool(this.tools.current)) this.hud.setHint(this.digging.hint(this.tools.current));
     else this.hud.setHint('');
+  }
+
+  private stuckOreHint(): boolean {
+    const h = this.digging.stuckHint();
+    if (h) this.hud.setHint(h);
+    return !!h;
   }
 
   /** Baú de nave na mira: dica e [E] abre (os itens vão para a mochila de quem abriu). */

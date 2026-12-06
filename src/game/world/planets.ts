@@ -33,8 +33,8 @@ export interface PlanetDef {
   verEstrelas: boolean;
   chao: [number, number, number];
   relevo: number;
-  /** Recursos que podem ser puxados do chão [item, peso]. */
-  recursos: [string, number][];
+  /** Minérios enterrados em veios embaixo da terra (só saem cavando) [item, peso]. */
+  minerios: [string, number][];
   /** Minérios dentro das cavernas [item, peso]. */
   cavernas: [string, number][];
 }
@@ -45,15 +45,15 @@ export const PLANETS: PlanetDef[] = [
     pos: new THREE.Vector3(-3400, -940, 4800), raio: 900, cores: ['#8a8d93', '#5d6067', '#b5b8bd'], atmosfera: null, halo: 0xa9b8d4, haloAltura: 55,
     gravidade: 3.2, consumoO2: 1, temperatura: -40, ceu: 0x05060a, neblina: 0x05060a, neblinaDensidade: 0.0006, verEstrelas: true,
     chao: [0x66676e, 0x80818a, 0x4a4b52], relevo: 9,
-    recursos: [['sucata', 6], ['cabo', 1]],
+    minerios: [['ferro', 5], ['niquel', 3], ['cristal', 2]],
     cavernas: [['ferro', 5], ['niquel', 3], ['cristal', 2]],
   },
   {
-    id: 'hydra', nome: 'Hydra', tipo: 'Mundo gelado', descricao: 'Planícies de gelo azul sob névoa fria, cheias de naves caídas do cinturão. Gelo, hidrogênio e sucata.',
+    id: 'hydra', nome: 'Hydra', tipo: 'Mundo gelado', descricao: 'Planícies de gelo azul sob névoa fria, cheias de naves caídas do cinturão. Gelo e hidrogênio enterrados, sucata nas naves.',
     pos: new THREE.Vector3(8400, -1540, 5400), raio: 1500, cores: ['#dff4ff', '#8fc8e8', '#ffffff'], atmosfera: 0x9fd8ff, halo: 0x9fd8ff, haloAltura: 130,
     gravidade: 7.5, consumoO2: 0.6, temperatura: -55, ceu: 0x0b1a26, neblina: 0x2a4a5e, neblinaDensidade: 0.0034, verEstrelas: false,
     chao: [0xb6c8d6, 0x8ea4b6, 0xe0eaf2], relevo: 14,
-    recursos: [['gelo', 5], ['hidrogenio', 3], ['sucata', 4], ['cabo', 2]],
+    minerios: [['gelo', 5], ['hidrogenio', 3], ['cristal', 2], ['niquel', 2]],
     cavernas: [['cristal', 3], ['gelo', 2], ['niquel', 2]],
   },
   {
@@ -62,7 +62,7 @@ export const PLANETS: PlanetDef[] = [
     gravidade: 9.5, consumoO2: 0, temperatura: 24, ceu: 0x0a0312, neblina: 0x2a0f30, neblinaDensidade: 0.0036, verEstrelas: false,
     chao: [0x584672, 0x6c5492, 0x346a64], relevo: 11,
     // frutos e bolsas d'água ficam pendurados nos pés de cogumelo (Surface), não no chão
-    recursos: [],
+    minerios: [['cristal', 3], ['nucleo', 3], ['ferro', 1]],
     cavernas: [['cristal', 3], ['nucleo', 3], ['ferro', 1]],
   },
 ];
