@@ -59,8 +59,8 @@ interface WSpec {
 }
 
 export const WORM_SPEC: Record<WormKind, WSpec> = {
-  normal: { nome: 'Minhoca da Morte', hp: 520, hear: 70, roam: 5, stalk: 8, hunt: 14, H: 23, D: 33, bite: 7, dmg: 55, loom: 1.6, warn: 1.5, respawn: 600, loot: { timpano: 1 }, turn: 1.4 },
-  rei: { nome: 'Minhoca-Rei', hp: 1500, hear: 100, roam: 4.5, stalk: 7.5, hunt: 13, H: 36, D: 52, bite: 10.5, dmg: 80, loom: 2.1, warn: 1.8, respawn: 1200, loot: { timpano: 2, nucleo: 2, cristal: 3 }, turn: 1.1 },
+  normal: { nome: 'Minhoca da Morte', hp: 520, hear: 85, roam: 5, stalk: 8, hunt: 14, H: 23, D: 33, bite: 7, dmg: 55, loom: 1.6, warn: 1.5, respawn: 600, loot: { timpano: 1 }, turn: 1.4 },
+  rei: { nome: 'Minhoca-Rei', hp: 1500, hear: 115, roam: 4.5, stalk: 7.5, hunt: 13, H: 36, D: 52, bite: 10.5, dmg: 80, loom: 2.1, warn: 1.8, respawn: 1200, loot: { timpano: 2, nucleo: 2, cristal: 3 }, turn: 1.1 },
 };
 
 /** Bote planejado: onde sai, para onde mergulha, altura e o chão nos dois pontos. */
@@ -109,6 +109,8 @@ interface Worm {
   /** Corpo caindo (morta): velocidade e destino de cada osso. */
   corpse: { vy: number[]; to: THREE.Vector3[] } | null;
   goal: THREE.Vector3;
+  /** Desistiu de um barulho onde não dá para sair: fica surda por estes segundos. */
+  deaf: number;
 }
 
 interface Sound { x: number; z: number; lvl: number }
@@ -123,6 +125,10 @@ const DUST = 0x8d8478;
 const ICHOR = 0xd9a04a;
 const RISE = 0.75;
 const MAX_TUNNEL = 2500;
+/** Folga entre a borda do chão da nave e o que o buraco do bote mexe no chão (m). */
+const PAD_GAP = 14;
+/** Até onde do barulho ela procura um lugar para sair quando ali não dá (nave, caverna, estrutura). */
+const EDGE_SEARCH = 40;
 
 export class Worms implements TargetSource {
   list: Worm[] = [];
@@ -200,7 +206,9 @@ export class Worms implements TargetSource {
     kinds.forEach((k, i) => {
       const w = this.make(i, k);
       this.list.push(w);
-      this.spawn(w, i === 0 ? 20 + Math.random() * 25 : 60 + Math.random() * 90);
+      // no pouso elas já rondam a 140–260 m (antes nasciam do outro lado do mapa e
+      // demoravam minutos para ouvir alguém)
+      this.spawn(w, i === 0 ? 20 + Math.random() * 25 : 60 + Math.random() * 90, [140, 260]);
     });
     this.hinted = false;
   }
@@ -218,7 +226,7 @@ export class Worms implements TargetSource {
       trail: [], pts: Array.from({ length: L.bones }, () => new THREE.Vector3()),
       open: 0, listen: 0, flash: 0, dead: 0, respawn: 0, showT: 60, dustT: 0,
       lastMark: new THREE.Vector3(1e9, 0, 0), lastTunnel: new THREE.Vector3(1e9, 0, 0),
-      bit: false, slam: false, holeB: false, warned: false, parts, corpse: null, goal: new THREE.Vector3(),
+      bit: false, slam: false, holeB: false, warned: false, parts, corpse: null, goal: new THREE.Vector3(), deaf: 0,
     } as Worm;
     for (let b = 0; b < L.bones; b += b < 6 ? 2 : 3) {
       const s = b * L.S;
@@ -236,16 +244,21 @@ export class Worms implements TargetSource {
     for (const p of w.parts) p.label = p.bone === 0 ? `${t} · cabeça` : t;
   }
 
-  /** Volta a andar por baixo da terra num ponto longe de todo mundo. */
-  private spawn(w: Worm, show = 60 + Math.random() * 90) {
+  /**
+   * Volta a andar por baixo da terra num ponto longe de todo mundo (`ring` = a essa
+   * distância da plataforma, em vez do ponto mais longe).
+   */
+  private spawn(w: Worm, show = 60 + Math.random() * 90, ring?: [number, number]) {
     const s = this.game.surface, c = s.walkCenter;
     const preys = this.preys();
     let best = { x: c.x, z: c.z }, bd = -1;
     for (let n = 0; n < 16; n++) {
-      const a = Math.random() * Math.PI * 2, r = WALK_LIMIT * (0.45 + Math.random() * 0.45);
-      const x = c.x + Math.cos(a) * r, z = c.z + Math.sin(a) * r;
+      const a = Math.random() * Math.PI * 2;
+      const o = ring && s.pad ? s.pad : c, r = ring ? ring[0] + Math.random() * (ring[1] - ring[0]) : WALK_LIMIT * (0.45 + Math.random() * 0.45);
+      const { x, z } = this.clampMap(o.x + Math.cos(a) * r, o.z + Math.sin(a) * r);
       const d = preys.reduce((m, p) => Math.min(m, Math.hypot(p.feet.x - x, p.feet.z - z)), 1e9);
       if (d > bd) { bd = d; best = { x, z }; }
+      if (ring && d > ring[0] * 0.8) break;
     }
     w.hp = w.spec.hp;
     w.sus = 0;
@@ -253,6 +266,7 @@ export class Worms implements TargetSource {
     w.plan = null;
     w.corpse = null;
     w.dead = 0;
+    w.deaf = 0;
     w.depth = 13;
     w.yaw = Math.random() * Math.PI * 2;
     w.head.set(best.x, s.heightAt(best.x, best.z) - w.depth, best.z);
@@ -354,7 +368,7 @@ export class Worms implements TargetSource {
     const pad = s.pad, c = s.walkCenter;
     if (!pad) return false;
     const reach = r * HOLE_REACH;
-    if (Math.hypot(x - pad.x, z - pad.z) < pad.r + 24 + reach) return false;
+    if (Math.hypot(x - pad.x, z - pad.z) < pad.r + PAD_GAP + reach) return false;
     if (Math.hypot(x - c.x, z - c.z) > WALK_LIMIT - 6 - reach) return false;
     for (let k = 0; k < 9; k++) {
       const a = (k / 8) * Math.PI * 2, d = k === 8 ? 0 : reach + 6;
@@ -380,6 +394,38 @@ export class Worms implements TargetSource {
     return null;
   }
 
+  /**
+   * Bote o mais perto possível do barulho: no próprio ponto ou, se ali não dá (perto da
+   * nave, de cavernas ou de estruturas), no lugar mais próximo de onde ela pode sair —
+   * ela surge na borda e ruge. Antes ela ficava presa embaixo do jogador, trocando de
+   * caçar para procurar a cada quadro, sem nunca sair.
+   */
+  private planNear(w: Worm, x: number, z: number): Plan | null {
+    const direct = this.makePlan(w, x, z, true);
+    if (direct) return direct;
+    for (let r = 3; r <= EDGE_SEARCH; r += 3) {
+      const n = Math.max(8, Math.round(r * 0.8)), a0 = Math.random() * Math.PI * 2;
+      for (let k = 0; k < n; k++) {
+        const a = a0 + (k / n) * Math.PI * 2;
+        const plan = this.makePlan(w, x + Math.sin(a) * r, z + Math.cos(a) * r, true);
+        if (plan) return plan;
+      }
+    }
+    return null;
+  }
+
+  /** Nenhum lugar para sair perto do barulho: perde o interesse por um tempo e vai embora. */
+  private giveUp(w: Worm) {
+    const h = w.heard ?? { x: w.head.x, z: w.head.z };
+    w.sus = 0;
+    w.heard = null;
+    w.deaf = 15 + Math.random() * 10;
+    this.set(w, 'roam');
+    const a = Math.atan2(w.head.x - h.x, w.head.z - h.z) + (Math.random() - 0.5);
+    w.way = this.clampMap(h.x + Math.sin(a) * 90, h.z + Math.cos(a) * 90);
+    w.wayT = 30;
+  }
+
   // ─── Quem hospeda ───────────────────────────────────────────────────
   update(dt: number) {
     if (!this.active) return;
@@ -399,10 +445,11 @@ export class Worms implements TargetSource {
   private think(w: Worm, dt: number, sounds: Sound[], preys: Prey[]) {
     const s = this.game.surface, sp = w.spec;
     w.st += dt;
+    if (w.deaf > 0) w.deaf -= dt;
     // ouvir (embaixo da terra)
     if (!SHOWN.has(w.state) && w.state !== 'gone' && w.state !== 'warn') {
       let best: Sound | null = null, bs = 0;
-      for (const so of sounds) {
+      if (w.deaf <= 0) for (const so of sounds) {
         const range = sp.hear * so.lvl;
         const d = Math.hypot(so.x - w.head.x, so.z - w.head.z);
         if (d >= range) continue;
@@ -450,9 +497,9 @@ export class Worms implements TargetSource {
         const d = Math.hypot(h.x - w.head.x, h.z - w.head.z);
         this.burrow(w, h.x, h.z, sp.hunt, 5, dt);
         if (d < 3) {
-          const plan = this.makePlan(w, h.x, h.z, true);
+          const plan = this.planNear(w, h.x, h.z);
           if (plan) { w.plan = plan; w.warned = false; this.set(w, 'warn'); }
-          else { this.set(w, 'search'); }
+          else this.giveUp(w);
           return;
         }
         if (w.heardT > 10 || w.st > 50) this.set(w, 'search');
@@ -471,7 +518,7 @@ export class Worms implements TargetSource {
       case 'search': {
         const c = w.heard ?? { x: w.head.x, z: w.head.z };
         this.circle(w, c.x, c.z, 14, sp.stalk, 7, dt);
-        if (w.sus >= 0.8) { w.sus = 1; this.set(w, 'hunt'); return; }
+        if (w.sus >= 0.8 && w.st > 1) { w.sus = 1; this.set(w, 'hunt'); return; }
         if (w.st > 12) { w.sus = 0; this.set(w, 'roam'); }
         return;
       }
@@ -486,12 +533,12 @@ export class Worms implements TargetSource {
     }
   }
 
-  /** Próximo ponto do passeio: metade das vezes perto de alguém (a tensão), senão qualquer lugar. */
+  /** Próximo ponto do passeio: quase sempre perto de alguém (a tensão), senão qualquer lugar. */
   private wander(w: Worm, preys: Prey[]) {
     const c = this.game.surface.walkCenter;
-    if (preys.length && Math.random() < 0.5) {
+    if (preys.length && Math.random() < 0.65) {
       const p = preys[Math.floor(Math.random() * preys.length)].feet;
-      const a = Math.random() * Math.PI * 2, r = 40 + Math.random() * 80;
+      const a = Math.random() * Math.PI * 2, r = 30 + Math.random() * 70;
       return this.clampMap(p.x + Math.cos(a) * r, p.z + Math.sin(a) * r);
     }
     const a = Math.random() * Math.PI * 2, r = Math.sqrt(Math.random()) * WALK_LIMIT * 0.95;
