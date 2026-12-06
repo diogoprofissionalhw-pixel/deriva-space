@@ -213,9 +213,9 @@ function kinds(p: PlanetDef): DecorKind[] {
       { parts: [[spike, mat({ color: 0xcdeeff, roughness: 0.1, emissive: 0x2a6a9a, emissiveIntensity: 0.25, transparent: true, opacity: 0.85 })]], spacing: 24, scale: [0.8, 3.2], sink: 0, tilt: 0.5 },
       { parts: [[new THREE.BoxGeometry(2, 1.4, 2), mat({ color: 0xeaf6ff, roughness: 0.3 })]], spacing: 30, scale: [1, 3], sink: 0.3, tilt: 0.9 },
       // destroços de naves (vistos na descida): chapas cravadas e cascos caídos
-      { parts: [[hullPanel(4), wreckMat(WRECK_COLORS.hull)]], spacing: 30, scale: [2, 4.5], sink: 0, tilt: 0.9 },
-      { parts: [[hullPanel(5), wreckMat(WRECK_COLORS.paint)]], spacing: 55, scale: [2, 4], sink: 0, tilt: 0.9 },
-      { parts: [[fuselage, wreckMat(WRECK_COLORS.hull)]], spacing: 95, scale: [1, 2.4], sink: 0.8, tilt: 0.5 },
+      { parts: [[hullPanel(4), wreckMat(WRECK_COLORS.hull)]], spacing: 60, scale: [1.6, 3.2], sink: 0, tilt: 0.5 },
+      { parts: [[hullPanel(5), wreckMat(WRECK_COLORS.paint)]], spacing: 110, scale: [1.6, 3], sink: 0, tilt: 0.5 },
+      { parts: [[fuselage, wreckMat(WRECK_COLORS.hull)]], spacing: 170, scale: [1, 1.8], sink: 0.8, tilt: 0.3 },
     ];
   } else {
     const trunk = new THREE.CylinderGeometry(0.25, 0.5, 9, 7);

@@ -18,7 +18,7 @@ import { OreVeins, VEIN_ID0, type Vein } from './oreVeins';
 import { detailOrigin, withDetail } from './groundDetail';
 import { config } from '../core/Settings';
 import { mergeGeometries, mergeVertices } from 'three/examples/jsm/utils/BufferGeometryUtils.js';
-import { hullPanel, hullSection, nozzle, ribs, pipe, scrapBit, crate, wreckMat, WRECK_COLORS, snowMat, hullSectionSnow, panelDrift, nozzleDrift, crateSnow, keelSnow } from './wrecks';
+import { hullPanel, hullSection, nozzle, ribs, pipe, scrapBit, crate, wreckMat, WRECK_COLORS, snowMat, hullSectionSnow, panelDrift, nozzleDrift, crateSnow, keelSnow, RIB_LEGS } from './wrecks';
 
 /** Ruído de valor 2D com várias oitavas (determinístico por semente). */
 function makeNoise(seed: number) {
@@ -107,7 +107,30 @@ interface ScatterOpts {
   vary?: number;
   /** Colisão: rocha (elipsoide) ou cilindro de pé (raio e altura por unidade de escala). */
   solid?: 'rock' | { r: number; h: number };
+  /**
+   * Assenta a peça no chão: mede a altura nas pontas (meia-largura x e meio-fundo z
+   * da peça, por unidade de escala) e deita a peça na inclinação do terreno, para
+   * nenhuma ponta ficar no ar. O `tilt` vira só uma inclinação a mais, da peça.
+   */
+  seat?: [number, number];
+  /** Raio livre em volta (m por unidade de escala): destroços grandes não nascem uns dentro dos outros. */
+  space?: number;
+  /** Só nasce fora dos destroços grandes já postos (sucata miúda). */
+  avoid?: boolean;
+  /** Marca o lugar (raio por unidade de escala) para os destroços não nascerem dentro (gelo, pedras). */
+  mark?: number;
+  /** Colisões próprias da peça (cilindros de pé `[x, z, raio, altura]` por unidade de escala, no giro da peça). */
+  cols?: [number, number, number, number][];
+  /**
+   * Pés da peça (pontos `[x, z]` por unidade de escala, enterrados `depth` abaixo do
+   * y = 0 dela): com `seat`, a peça desce até todos tocarem o chão; se precisar
+   * descer demais, não nasce ali.
+   */
+  feet?: { at: [number, number][]; depth: number };
 }
+
+/** Parte de uma peça espalhada; `upright` = fica de pé no chão (a neve no pé), sem a inclinação a mais. */
+type ScatterPart = [THREE.BufferGeometry, THREE.Material, boolean?];
 
 /** Lado do terreno detalhado (m) e até onde dá para andar a partir do ponto de pouso. */
 const SIZE = 900;
@@ -178,6 +201,8 @@ export class Surface implements TargetSource {
   private rockColor = new THREE.Color();
   /** Colisões das pedras, troncos e colunas, numa grade de `SOLID_CELL` m. */
   private solids = new Map<number, Solid[]>();
+  /** Destroços grandes já espalhados (para o `space` / `avoid` do `scatter`). */
+  private wreckSpots: { x: number; z: number; r: number }[] = [];
   /** Tempo até remarcar o que projeta sombra (peças novas, bichos). */
   private shadowT = 0;
   /** Tempestade (ver `Weather`): mistura a cor e a densidade da neblina. */
@@ -955,15 +980,19 @@ export class Surface implements TargetSource {
    * posição sorteada fixa): ao assentar, o que já estava à vista continua no lugar.
    * As maiores ganham colisão (`solid`) e todas podem projetar sombra.
    */
-  private scatter(parts: [THREE.BufferGeometry, THREE.Material][], o: ScatterOpts) {
+  private scatter(parts: ScatterPart[], o: ScatterOpts) {
     const count = Math.round(o.count * decorK());
     const tilt = o.tilt ?? 0.15, sink = o.sink ?? 0, salt = o.salt ?? 1;
     const cell = Math.sqrt((Math.PI * LIMIT * LIMIT) / count);
     // grade presa ao mapa do planeta (mesmo lugar, mesmas pedras)
     const ox = this.origin.x - this.anchor.x, oz = this.origin.z - this.anchor.z;
     const mats: THREE.Matrix4[] = [];
+    const ups: THREE.Matrix4[] = [];
     const tints: number[] = [];
-    const q = new THREE.Quaternion();
+    const q = new THREE.Quaternion(), qUp = new THREE.Quaternion(), qSlope = new THREE.Quaternion(), qLean = new THREE.Quaternion();
+    const tX = new THREE.Vector3(), tZ = new THREE.Vector3(), nrm = new THREE.Vector3();
+    const spots = this.wreckSpots;
+    const near = (x: number, z: number, extra: number, k = 1) => spots.some((sp) => Math.abs(sp.x - x) < sp.r * k + extra && Math.abs(sp.z - z) < sp.r * k + extra && Math.hypot(sp.x - x, sp.z - z) < sp.r * k + extra);
     const i0 = Math.floor((this.center.x - LIMIT - ox) / cell), i1 = Math.ceil((this.center.x + LIMIT - ox) / cell);
     const j0 = Math.floor((this.center.z - LIMIT - oz) / cell), j1 = Math.ceil((this.center.z + LIMIT - oz) / cell);
     for (let i = i0; i <= i1; i++) for (let j = j0; j <= j1; j++) {
@@ -976,22 +1005,65 @@ export class Surface implements TargetSource {
       if (this.relics.blocked(x, z)) continue;
       if (this.holes.inside(x, z, 1.15)) continue;
       const sc = o.scale[0] + r(3) * (o.scale[1] - o.scale[0]);
-      q.setFromEuler(new THREE.Euler((r(4) - 0.5) * tilt, r(5) * 6.28, (r(6) - 0.5) * tilt));
+      // destroços: longe dos outros grandes, das naves e da sucata miúda dentro deles
+      if (o.space && (near(x, z, o.space * sc + 0.8) || this.relics.blocked(x, z, o.space * sc))) continue;
+      if (o.avoid && (near(x, z, 0.2, 0.9) || this.relics.blocked(x, z, 1))) continue;
       const sy = o.stretch ? sc * (0.55 + r(7) * 0.9) : sc;
       const sz = o.stretch ? sc * (0.7 + r(8) * 0.6) : sc;
-      const y = this.topAt(x, z) - sink * sc;
-      mats.push(new THREE.Matrix4().compose(new THREE.Vector3(x, y, z), q, new THREE.Vector3(sc, sy, sz)));
+      const yaw = r(5) * 6.28;
+      let y = this.topAt(x, z) - sink * sc;
+      if (o.seat) {
+        // deita na inclinação do chão medida nas pontas da peça (nada de ponta no ar)
+        const ax = o.seat[0] * sc, az = o.seat[1] * sz, c = Math.cos(yaw), si = Math.sin(yaw);
+        const hx1 = this.topAt(x + c * ax, z - si * ax), hx0 = this.topAt(x - c * ax, z + si * ax);
+        const hz1 = this.topAt(x + si * az, z + c * az), hz0 = this.topAt(x - si * az, z - c * az);
+        tX.set(c * 2 * ax, hx1 - hx0, -si * 2 * ax);
+        tZ.set(si * 2 * az, hz1 - hz0, c * 2 * az);
+        nrm.crossVectors(tZ, tX).normalize();
+        qSlope.setFromUnitVectors(UP, nrm);
+        qUp.setFromAxisAngle(UP, yaw).premultiply(qSlope);
+        qLean.setFromEuler(new THREE.Euler((r(4) - 0.5) * tilt, 0, (r(6) - 0.5) * tilt));
+        q.copy(qUp).multiply(qLean);
+        // chão torto demais embaixo da peça (crista ou cova): pula, senão ela fica
+        // enterrada até o topo ou com o meio no ar
+        const hc = this.topAt(x, z), avg = (hx0 + hx1 + hz0 + hz1) / 4;
+        if (Math.abs(hc - avg) > 0.12 * sc + 0.15) continue;
+        y = Math.min(hc, avg) - sink * sc;
+        if (o.feet) {
+          // cada pé tem que tocar o chão (nada de perna no ar em chão ondulado)
+          let drop = 0;
+          for (const [lx, lz] of o.feet.at) {
+            const dx = (lx * c + lz * si) * sc, dz = (-lx * si + lz * c) * sz;
+            const footY = y - (nrm.x * dx + nrm.z * dz) / nrm.y - o.feet.depth * sc;
+            drop = Math.max(drop, footY - (this.topAt(x + dx, z + dz) - 0.05));
+          }
+          if (drop > 0.6 * sc) continue;
+          y -= drop;
+        }
+      } else {
+        q.setFromEuler(new THREE.Euler((r(4) - 0.5) * tilt, yaw, (r(6) - 0.5) * tilt));
+        qUp.setFromAxisAngle(UP, yaw);
+      }
+      const size = new THREE.Vector3(sc, sy, sz), at = new THREE.Vector3(x, y, z);
+      mats.push(new THREE.Matrix4().compose(at, q, size));
+      ups.push(new THREE.Matrix4().compose(at, qUp, size));
       tints.push(1 + (r(9) - 0.5) * (o.vary ?? 0.35));
+      if (o.space || o.mark) spots.push({ x, z, r: (o.space ?? o.mark!) * sc });
       if (o.solid && sc >= 0.55) {
         if (o.solid === 'rock') this.addSolid({ x, y, z, ax: 0.85 * (sc + sz) / 2, ay: 0.68 * sy, az: 0.85 * (sc + sz) / 2, cyl: false });
         else this.addSolid({ x, y, z, ax: o.solid.r * sc, ay: o.solid.h * sy, az: 0, cyl: true });
       }
+      if (o.cols) {
+        const c = Math.cos(yaw), si = Math.sin(yaw);
+        for (const [lx, lz, cr, ch] of o.cols) this.addSolid({ x: x + (lx * c + lz * si) * sc, y, z: z + (-lx * si + lz * c) * sz, ax: cr * sc, ay: ch * sy, az: 0, cyl: true });
+      }
     }
     const col = new THREE.Color();
-    for (const [geo, mat] of parts) {
+    for (const [geo, mat, upright] of parts) {
       const inst = new THREE.InstancedMesh(geo, mat, Math.max(1, mats.length));
       inst.count = mats.length;
-      mats.forEach((m, k) => { inst.setMatrixAt(k, m); inst.setColorAt(k, col.setScalar(tints[k])); });
+      const list = upright ? ups : mats;
+      list.forEach((m, k) => { inst.setMatrixAt(k, m); inst.setColorAt(k, col.setScalar(tints[k])); });
       inst.castShadow = o.shadow ?? true;
       inst.receiveShadow = true;
       this.group.add(inst);
@@ -1001,6 +1073,7 @@ export class Surface implements TargetSource {
 
   private buildDecor(p: PlanetDef) {
     const minR = (this.pad?.r ?? 0) + 6;
+    this.wreckSpots = [];
     const mat = (o: THREE.MeshStandardMaterialParameters) => new THREE.MeshStandardMaterial({ flatShading: true, roughness: 0.85, ...o });
     /** Pedra com o mesmo detalhe (grão, pedrinhas, musgo) do chão do planeta. */
     const stone = (color: number, roughness = 0.92, fineScale = 0.55) => withDetail(new THREE.MeshStandardMaterial({ color, roughness, metalness: 0 }), p.id, fineScale);
@@ -1012,31 +1085,36 @@ export class Surface implements TargetSource {
       this.scatter([[boulder(4, 0, 3), stone(0x8a8d94, 0.95, 0.35)]], { count: 2600, scale: [0.08, 0.38], minR: minR - 3, tilt: 1.5, sink: 0.3, salt: 9, stretch: true, shadow: false, vary: 0.6 });
     } else if (p.id === 'hydra') {
       const ice = mat({ color: 0xcdeeff, roughness: 0.1, emissive: 0x2a6a9a, emissiveIntensity: 0.25, transparent: true, opacity: 0.88 });
-      this.scatter([[shard(5, 6, 0.8), ice]], { count: 130, scale: [0.4, 2.2], minR, tilt: 0.5, salt: 3, solid: { r: 0.55, h: 5 } });
+      this.scatter([[shard(5, 6, 0.8), ice]], { count: 130, scale: [0.4, 2.2], minR, tilt: 0.5, salt: 3, solid: { r: 0.55, h: 5 }, mark: 0.8 });
       // blocos de gelo quebrados, rocha escura saindo da neve e cascalho
-      this.scatter([[boulder(5, 1, 7), withDetail(mat({ color: 0xdff1ff, roughness: 0.25, emissive: 0x16405e, emissiveIntensity: 0.2 }), p.id, 0.5)]], { count: 130, scale: [0.6, 3], minR, tilt: 0.7, sink: 0.3, salt: 4, stretch: true, solid: 'rock' });
-      this.scatter([[boulder(6, 2, 6), stone(0x56697c, 0.85)]], { count: 90, scale: [0.8, 4.2], minR, tilt: 0.4, sink: 0.4, salt: 14, stretch: true, solid: 'rock' });
+      this.scatter([[boulder(5, 1, 7), withDetail(mat({ color: 0xdff1ff, roughness: 0.25, emissive: 0x16405e, emissiveIntensity: 0.2 }), p.id, 0.5)]], { count: 130, scale: [0.6, 3], minR, tilt: 0.7, sink: 0.3, salt: 4, stretch: true, solid: 'rock', mark: 1 });
+      this.scatter([[boulder(6, 2, 6), stone(0x56697c, 0.85)]], { count: 90, scale: [0.8, 4.2], minR, tilt: 0.4, sink: 0.4, salt: 14, stretch: true, solid: 'rock', mark: 1 });
       const col = shard(7, 9, 1.1, 0.65);
-      this.scatter([[col, ice]], { count: 28, scale: [0.6, 1.6], minR: minR + 8, tilt: 0.25, sink: 0.5, salt: 10, stretch: true, solid: { r: 0.85, h: 8 } });
-      // destroços de naves que caíram do cinturão: chapas de casco cravadas no
-      // gelo (algumas com a luz de emergência ainda acesa), costelas de estrutura,
-      // bocais de motor, contêineres, canos e sucata miúda por todo lado
+      this.scatter([[col, ice]], { count: 28, scale: [0.6, 1.6], minR: minR + 8, tilt: 0.25, sink: 0.5, salt: 10, stretch: true, solid: { r: 0.85, h: 8 }, mark: 1.2 });
+      // destroços de naves que caíram do cinturão (poucos e espaçados: o jogador
+      // achou bagunçado demais): pedaços de fuselagem, costelas de estrutura, bocais
+      // de motor, contêineres, chapas de casco cravadas no gelo (algumas com a luz de
+      // emergência ainda acesa), canos e sucata miúda. Os grandes primeiro, cada um
+      // com espaço livre em volta; todos deitados na inclinação do chão (`seat`).
       const hull = wreckMat(WRECK_COLORS.hull), paint = wreckMat(WRECK_COLORS.paint), burnt = wreckMat(WRECK_COLORS.burnt, { roughness: 0.85 });
       const frame = wreckMat(WRECK_COLORS.frame, { metalness: 0.4 });
       const snow = withDetail(snowMat(), p.id, 0.5);
-      this.scatter([[hullPanel(1), hull], [panelDrift(1), snow]], { count: 420, scale: [0.7, 2.2], minR, tilt: 0.6, salt: 21, solid: { r: 0.9, h: 2 } });
-      this.scatter([[hullPanel(2), paint], [panelDrift(2), snow]], { count: 150, scale: [0.6, 1.8], minR, tilt: 0.6, salt: 22, solid: { r: 0.9, h: 2 } });
+      const tube: [number, number, number, number][] = [[-1.6, 0, 1.45, 2.5], [0, 0, 1.55, 2.6], [1.6, 0, 1.45, 2.5]];
+      const TUBE_FEET = { at: [[-2.2, 0], [2.2, 0], [0, -1.2], [0, 1.2]] as [number, number][], depth: 0.5 };
+      this.scatter([[hullSection(1), hull], [hullSectionSnow(1), snow]], { count: 22, scale: [0.9, 1.5], minR: minR + 8, tilt: 0.12, sink: 0.25, salt: 30, seat: [2.3, 1.4], space: 3, cols: tube, feet: TUBE_FEET });
+      this.scatter([[hullSection(2), paint], [hullSectionSnow(2), snow]], { count: 8, scale: [0.9, 1.4], minR: minR + 8, tilt: 0.12, sink: 0.25, salt: 31, seat: [2.3, 1.4], space: 3, cols: tube, feet: TUBE_FEET });
+      this.scatter([[ribs(1), frame], [keelSnow(1), snow]], { count: 18, scale: [0.9, 1.8], minR: minR + 10, tilt: 0.08, sink: 0.1, salt: 24, seat: [2, 3], space: 3, cols: RIB_LEGS, feet: { at: RIB_LEGS.map(([x, z]) => [x, z]), depth: 0.25 } });
+      this.scatter([[nozzle(1), burnt], [nozzleDrift(1), snow, true]], { count: 16, scale: [0.8, 1.8], minR: minR + 6, tilt: 0.3, sink: 0.25, salt: 25, seat: [1, 1], space: 1.4, solid: 'rock' });
+      this.scatter([[crate(1), paint], [crateSnow(1), snow]], { count: 18, scale: [0.7, 1.2], minR, tilt: 0.08, sink: 0.2, salt: 26, seat: [1.2, 0.6], space: 1.5, feet: { at: [[-1.1, -0.5], [1.1, -0.5], [-1.1, 0.5], [1.1, 0.5]], depth: 0.15 }, cols: [[-0.65, 0, 0.62, 1.1], [0.65, 0, 0.62, 1.1]] });
+      const panel: [number, number, number, number][] = [[0, 0, 0.45, 2], [-0.95, -0.2, 0.42, 2], [0.95, -0.2, 0.42, 2]];
+      this.scatter([[hullPanel(1), hull], [panelDrift(1), snow, true]], { count: 110, scale: [0.7, 1.9], minR, tilt: 0.35, salt: 21, seat: [1.3, 0.3], space: 1.5, cols: panel });
+      this.scatter([[hullPanel(2), paint], [panelDrift(2), snow, true]], { count: 40, scale: [0.6, 1.6], minR, tilt: 0.35, salt: 22, seat: [1.3, 0.3], space: 1.5, cols: panel });
       const lamp = new THREE.SphereGeometry(0.11, 6, 4);
       lamp.translate(0, 1.1, 0.12);
-      this.scatter([[hullPanel(3), burnt], [lamp, new THREE.MeshBasicMaterial({ color: 0xff3a2a })], [panelDrift(3), snow]], { count: 26, scale: [0.9, 1.6], minR: minR + 12, tilt: 0.35, salt: 23, solid: { r: 0.9, h: 2 } });
-      this.scatter([[hullSection(1), hull], [hullSectionSnow(1), snow]], { count: 90, scale: [0.9, 2.2], minR: minR + 8, tilt: 0.35, sink: 0.25, salt: 30, solid: 'rock' });
-      this.scatter([[hullSection(2), paint], [hullSectionSnow(2), snow]], { count: 35, scale: [0.9, 1.9], minR: minR + 8, tilt: 0.35, sink: 0.25, salt: 31, solid: 'rock' });
-      this.scatter([[ribs(1), frame], [keelSnow(1), snow]], { count: 80, scale: [0.9, 2.3], minR: minR + 10, tilt: 0.3, sink: 0.15, salt: 24 });
-      this.scatter([[nozzle(1), burnt], [nozzleDrift(1), snow]], { count: 55, scale: [0.8, 2.2], minR: minR + 6, tilt: 0.5, sink: 0.25, salt: 25, solid: 'rock' });
-      this.scatter([[crate(1), paint], [crateSnow(1), snow]], { count: 55, scale: [0.7, 1.2], minR, tilt: 0.6, sink: 0.2, salt: 26, solid: 'rock' });
-      this.scatter([[pipe(1), frame]], { count: 140, scale: [0.6, 1.4], minR: minR - 2, tilt: 0.3, sink: 0.05, salt: 27, shadow: false });
-      this.scatter([[scrapBit(1), hull]], { count: 1600, scale: [0.3, 1.3], minR: minR - 3, tilt: 1.4, sink: 0.05, salt: 28, shadow: false, vary: 0.5 });
-      this.scatter([[scrapBit(2), burnt]], { count: 500, scale: [0.3, 0.9], minR: minR - 3, tilt: 1.4, sink: 0.05, salt: 29, shadow: false, vary: 0.4 });
+      this.scatter([[hullPanel(3), burnt], [lamp, new THREE.MeshBasicMaterial({ color: 0xff3a2a })], [panelDrift(3), snow, true]], { count: 12, scale: [0.9, 1.5], minR: minR + 12, tilt: 0.25, salt: 23, seat: [1.3, 0.3], space: 1.5, cols: panel });
+      this.scatter([[pipe(1), frame]], { count: 40, scale: [0.6, 1.3], minR: minR - 2, tilt: 0.06, sink: 0.05, salt: 27, shadow: false, seat: [1.7, 0.3], space: 1.9, feet: { at: [[-1.7, 0], [0, 0], [1.6, 0]], depth: 0.02 } });
+      this.scatter([[scrapBit(1), hull]], { count: 420, scale: [0.3, 1.1], minR: minR - 3, tilt: 1.4, sink: 0.05, salt: 28, shadow: false, vary: 0.5, avoid: true });
+      this.scatter([[scrapBit(2), burnt]], { count: 130, scale: [0.3, 0.8], minR: minR - 3, tilt: 1.4, sink: 0.05, salt: 29, shadow: false, vary: 0.4, avoid: true });
       this.scatter([[new THREE.OctahedronGeometry(0.5, 0), ice]], { count: 500, scale: [0.2, 0.6], minR: minR - 3, tilt: 1.2, sink: 0.1, salt: 11, stretch: true, shadow: false });
       this.scatter([[boulder(8, 0, 3), stone(0x9fb6c9, 0.6, 0.35)]], { count: 1500, scale: [0.08, 0.3], minR: minR - 3, tilt: 1.5, sink: 0.3, salt: 15, stretch: true, shadow: false, vary: 0.5 });
     } else {

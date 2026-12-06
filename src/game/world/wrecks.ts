@@ -81,6 +81,24 @@ export function nozzle(seed = 2) {
   return dent(geo, 0.08, seed);
 }
 
+/** Raio de cada costela (diminui para a ponta, como o casco afinando). */
+const ribRad = (i: number) => 2.1 - i * 0.18;
+/** Altura do topo da costela `i` (o arco nasce a 0,25 m abaixo do chão). */
+const ribTop = (i: number) => -0.25 + ribRad(i) + 0.13;
+/**
+ * Quilha (viga de cima) apoiada no topo das costelas 0 a 3: desce junto com elas
+ * e passa um pouco da costela 3, quebrada. (Antes ela era reta e ficava flutuando
+ * em cima das costelas menores.)
+ */
+const KEEL = (() => {
+  const z0 = -3.4, z1 = 2.1, ya = ribTop(0) - 0.06, yb = ribTop(3) - 0.06;
+  const slope = (yb - ya) / 4.5; // da costela 0 (z = −3) à 3 (z = 1,5)
+  const zc = (z0 + z1) / 2;
+  return { len: z1 - z0, zc, yc: ya + (zc + 3) * slope, ang: -Math.atan(slope) };
+})();
+/** Pés das costelas no chão (cilindros de colisão `[x, z, raio, altura]`, por unidade de escala). */
+export const RIB_LEGS: [number, number, number, number][] = [0, 1, 3].flatMap((i) => [-1, 1].map((sx) => [sx * ribRad(i), (i - 2) * 1.5, 0.24, 1.4] as [number, number, number, number]));
+
 /** Costelas de estrutura saindo do chão, como o esqueleto de um casco. */
 export function ribs(seed = 3) {
   const r = seeded(seed * 17 + 3);
@@ -88,18 +106,17 @@ export function ribs(seed = 3) {
   const n = 5;
   for (let i = 0; i < n; i++) {
     if (i === 2 && r() < 0.6) continue; // uma costela caída
-    const rad = 2.1 - i * 0.18;
     const arc = i === n - 1 ? Math.PI * (0.45 + r() * 0.25) : Math.PI;
-    const t = new THREE.TorusGeometry(rad, 0.13, 4, 12, arc);
+    const t = new THREE.TorusGeometry(ribRad(i), 0.13, 4, 12, arc);
     t.translate(0, -0.25, (i - (n - 1) / 2) * 1.5);
     parts.push(t);
   }
-  // viga de cima (a quilha), quebrada no fim
-  const keel = new THREE.BoxGeometry(0.22, 0.22, 5.2);
-  keel.translate(0, 1.75, -0.7);
-  keel.rotateX(-0.06);
+  // viga de cima (a quilha), apoiada nas costelas e quebrada no fim
+  const keel = new THREE.BoxGeometry(0.22, 0.22, KEEL.len);
+  keel.rotateX(KEEL.ang);
+  keel.translate(0, KEEL.yc, KEEL.zc);
   parts.push(keel);
-  return dent(join(parts), 0.06, seed);
+  return dent(join(parts), 0.05, seed);
 }
 
 /** Cano com cotovelo, caído no chão. */
@@ -133,7 +150,7 @@ export function crate(seed = 6) {
 }
 
 /** Cores das peças: metal do casco, tinta laranja de aviso e queimado. */
-export const WRECK_COLORS = { hull: 0x8a95a2, paint: 0xb8632c, burnt: 0x2a2e35, frame: 0x5a636e };
+export const WRECK_COLORS = { hull: 0x8a95a2, paint: 0xb8632c, burnt: 0x4b5059, frame: 0x5a636e };
 
 /** Material de metal (as peças abertas precisam dos dois lados). */
 export function wreckMat(color: number, o: THREE.MeshStandardMaterialParameters = {}) {
@@ -192,11 +209,14 @@ export function crateSnow(seed = 1) {
 
 /** Neve em cima da viga de cima das costelas (`ribs`). */
 export function keelSnow(seed = 1) {
-  const geo = new THREE.BoxGeometry(0.42, 0.14, 4.6, 1, 1, 4);
-  geo.translate(0, 1.93, -0.7);
-  geo.rotateX(-0.06);
+  const geo = new THREE.BoxGeometry(0.42, 0.14, KEEL.len - 0.6, 1, 1, 4);
+  geo.rotateX(KEEL.ang);
+  geo.translate(0, KEEL.yc + 0.15, KEEL.zc - 0.2);
   return dent(geo, 0.05, seed);
 }
+
+/** Onde fica a neve da quilha (centro, inclinação e comprimento), para quem monta as costelas à mão. */
+export const KEEL_SNOW = { y: KEEL.yc + 0.15, z: KEEL.zc - 0.2, ang: KEEL.ang, len: KEEL.len - 0.6 };
 
 /** Material da neve. */
 export const snowMat = () => new THREE.MeshStandardMaterial({ color: 0xe8f2fa, roughness: 0.5, emissive: 0x16405e, emissiveIntensity: 0.12 });

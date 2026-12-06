@@ -74,7 +74,7 @@ export class Relics {
       const host = this.wreckHost();
       if ((c = at(95, 240, 50))) buildFreighter(host, c, rand);
       for (let i = 0; i < 3; i++) if ((c = at(45, 330, 16))) buildShuttle(host, c, rand);
-      for (let i = 0; i < 7; i++) if ((c = at(30, 360, 10))) buildScrapPile(host, c, rand);
+      for (let i = 0; i < 4; i++) if ((c = at(30, 360, 10))) buildScrapPile(host, c, rand);
       for (let i = 0; i < 3; i++) if ((c = at(50, 360, 12))) this.buildFins(c, rand);
     } else {
       if ((c = at(70, 210, 34))) this.buildFossil(c, rand, 58, std({ color: 0x3b2c3e, roughness: 0.9 }), new THREE.MeshBasicMaterial({ color: 0x3dffb4 }));

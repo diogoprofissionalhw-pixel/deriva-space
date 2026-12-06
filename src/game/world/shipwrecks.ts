@@ -1,6 +1,6 @@
 import * as THREE from 'three';
 import { Merge, RichMerge, mulberry, rock, type Piece } from './relicKit';
-import { crate, hullPanel, pipe, ribs, snowCap, snowMat, snowMound, wreckMat, WRECK_COLORS } from './wrecks';
+import { crate, hullPanel, KEEL_SNOW, pipe, ribs, snowCap, snowMat, snowMound, wreckMat, WRECK_COLORS } from './wrecks';
 import { DECAL, decalUV, HULL_TILE, screenTexture, wreckMats } from './wreckLook';
 import { ITEMS, itemName } from '../resources/items';
 
@@ -983,7 +983,7 @@ export function buildScrapPile(host: WreckHost, at: THREE.Vector3, seed: () => n
   const k0 = 1.8 + rand() * 1.2;
   const ry = new THREE.Euler(0, f.yaw, 0), base = new THREE.Vector3(0, ground(0, 0) - 0.4, 0);
   ctx.frame.add(ribs(Math.floor(rand() * 100)), base, ry, k0, { tint: 0.85 });
-  ctx.snow.add(BOX(), base.clone().add(new THREE.Vector3(0, 1.94 * k0, -0.7 * k0).applyEuler(ry)), ry, new THREE.Vector3(0.45 * k0, 0.16 * k0, 4.4 * k0));
+  ctx.snow.add(BOX(), base.clone().add(new THREE.Vector3(0, KEEL_SNOW.y * k0, KEEL_SNOW.z * k0).applyEuler(ry)), new THREE.Euler(KEEL_SNOW.ang, f.yaw, 0, 'YXZ'), new THREE.Vector3(0.45 * k0, 0.16 * k0, KEEL_SNOW.len * k0));
   const n = 5 + Math.floor(rand() * 5);
   for (let i = 0; i < n; i++) {
     const a = rand() * Math.PI * 2, d = 3 + rand() * 6, x = Math.cos(a) * d, z = Math.sin(a) * d, y = ground(x, z);
