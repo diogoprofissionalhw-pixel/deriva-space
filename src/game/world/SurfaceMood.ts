@@ -1,4 +1,5 @@
 import * as THREE from 'three';
+import { AuroraSky } from './auroraSky';
 import { buildHydraBeltArc } from './hydraBelt';
 import type { Game } from '../core/Game';
 import type { PlanetDef, PlanetId } from './planets';
@@ -8,7 +9,7 @@ import { Space, glowTexture } from './Space';
 /**
  * Clima visual de cada planeta: luz (sol baixo, céu escuro), cúpula do céu com
  * brilho no horizonte, névoa e o que aparece lá em cima — o Anel Fantasma enorme
- * como um olho, a aurora de Hydra e o eclipse vermelho de Vesper.
+ * como um olho, o céu de aurora de Hydra (`AuroraSky`) e o eclipse vermelho de Vesper.
  */
 export interface Look {
   /** Cúpula: cor no alto e no horizonte; opacidade no alto (0 = céu do espaço aparece) e no horizonte. */
@@ -32,12 +33,14 @@ export const LOOKS: Record<PlanetId, Look> = {
     sun: [205, 7], sunColor: 0xe4ebff, sunI: 3.6, sunSize: 0.8,
     hemiSky: 0x56668c, hemiGround: 0x2a2c36, hemiI: 2.5, fillColor: 0x7a62e0, fillI: 0.9, ring: 1,
   },
-  // crepúsculo eterno: céu verde-azulado escuro, sol pálido no horizonte, aurora e névoa fria
+  // noite de aurora (o céu do `ceu_aurora.blend` do jogador, ver `AuroraSky`): estrelas, Via Láctea,
+  // cortinas verdes e violeta, sem disco de sol; a luz fria continua vindo de perto do horizonte
+  // e a aurora acende um contorno verde (a luz de preenchimento vem dela)
   hydra: {
-    zenith: 0x01040a, horizon: 0x1b4656, zAlpha: 0.82, hAlpha: 1,
+    zenith: 0x01040a, horizon: 0x112a36, zAlpha: 1, hAlpha: 1,
     fog: 0x163246, density: 0.0021, mist: 0.12, mistFall: 5, mistBase: -2,
-    sun: [140, 3], sunColor: 0xc4d8ff, sunI: 2.1, sunSize: 0.5,
-    hemiSky: 0x6a8eaa, hemiGround: 0x1c2a36, hemiI: 1.6, fillColor: 0x6a8cff, fillI: 0.4, ring: 0.55,
+    sun: [140, 3], sunColor: 0xc4d8ff, sunI: 2.1, sunSize: 0,
+    hemiSky: 0x6a8eaa, hemiGround: 0x1c2a36, hemiI: 1.6, fillColor: 0x40ff80, fillI: 0.45, ring: 0.55,
   },
   // noite sob um eclipse vermelho: luz cor de sangue, névoa roxa grossa, o que brilha se destaca
   vesper: {
@@ -106,25 +109,8 @@ export class SurfaceMood {
       }`,
   }));
   private ring = new THREE.Mesh(new THREE.PlaneGeometry(2, 2), this.ringMat);
-  /** Cortinas de aurora (Hydra). */
-  private aurora: THREE.Mesh | null = null;
-  private auroraMat = additive(skyMat({
-    side: THREE.DoubleSide,
-    uniforms: { uTime: { value: 0 } },
-    vertexShader: `
-      uniform float uTime; varying vec2 vUv;
-      void main(){ vUv = uv; vec3 p = position; float w = sin(uv.x * 9.0 + uTime * 0.35) * 22.0 + sin(uv.x * 23.0 - uTime * 0.6) * 7.0;
-        p.xz += normalize(p.xz) * w * (0.4 + uv.y); gl_Position = projectionMatrix * modelViewMatrix * vec4(p, 1.0); }`,
-    fragmentShader: `
-      uniform float uTime; varying vec2 vUv;
-      void main(){
-        float rays = 0.55 + 0.45 * sin(vUv.x * 140.0 + sin(vUv.x * 13.0 + uTime * 0.4) * 6.0 + uTime * 0.8);
-        float fade = smoothstep(0.0, 0.06, vUv.y) * pow(clamp(1.0 - vUv.y, 0.0, 1.0), 1.6) * smoothstep(0.0, 0.08, vUv.x) * smoothstep(1.0, 0.92, vUv.x);
-        float pulse = 0.7 + 0.3 * sin(uTime * 0.25 + vUv.x * 4.0);
-        vec3 col = mix(vec3(0.15, 1.0, 0.55), vec3(0.55, 0.25, 1.0), smoothstep(0.25, 0.9, vUv.y));
-        gl_FragColor = vec4(col * rays * fade * pulse * 0.55, 1.0);
-      }`,
-  }));
+  /** Céu de aurora de Hydra: cúpula estrelada própria e as três cortinas. */
+  private aurora: AuroraSky | null = null;
   /** Eclipse vermelho (Vesper): disco preto com a coroa cor de sangue. */
   private eclipse: THREE.Group | null = null;
   /** Cinturão de asteroides de Hydra cruzando o céu. */
@@ -176,7 +162,12 @@ export class SurfaceMood {
 
     this.dropExtras();
     if (p.id === 'hydra') {
-      this.group.add((this.aurora = this.buildAurora(az + Math.PI * 0.8)));
+      // a aurora fica 40° à esquerda do sol baixo, do lado oposto ao arco do cinturão (que sobe
+      // em sol + 153°) e longe do Anel Fantasma: as cortinas ocupam de −59° a +51° em volta disso
+      this.aurora = new AuroraSky(g.renderer, THREE.MathUtils.degToRad(L.sun[0] - 40));
+      this.dome.material = this.aurora.dome;
+      this.group.add(this.aurora.group);
+      sp.fill.position.copy(this.aurora.center).multiplyScalar(100);
       // o cinturão sobe do lado oposto ao sol, cruzando o céu de horizonte a horizonte
       this.belt = buildHydraBeltArc(THREE.MathUtils.degToRad(L.sun[0]) + Math.PI * 0.85);
       this.group.add(this.belt.mesh);
@@ -215,6 +206,7 @@ export class SurfaceMood {
     const thin = L.zAlpha > 0 ? 0.25 + 0.75 * air : 1;
     u.uZA.value = L.zAlpha * thin;
     u.uHA.value = L.hAlpha * (L.zAlpha > 0 ? 0.5 + 0.5 * air : 1);
+    this.aurora?.sky(u.uZA.value, u.uHA.value, u.uHorizon.value, storm, k);
     if (storm && k > 0) {
       u.uZenith.value.lerp(storm, k * 0.8);
       u.uHorizon.value.lerp(storm, k);
@@ -229,42 +221,16 @@ export class SurfaceMood {
   update(dt: number) {
     this.time += dt;
     this.ringMat.uniforms.uTime.value = this.time;
-    this.auroraMat.uniforms.uTime.value = this.time;
+    this.aurora?.update(this.time);
   }
 
   private dropExtras() {
-    for (const o of [this.aurora, this.eclipse, this.belt?.mesh]) if (o) this.group.remove(o);
-    this.aurora?.geometry.dispose();
+    for (const o of [this.aurora?.group, this.eclipse, this.belt?.mesh]) if (o) this.group.remove(o);
+    this.aurora?.dispose();
     this.aurora = null;
+    this.dome.material = this.domeMat;
     if (this.belt) { this.belt.mesh.geometry.dispose(); this.belt.material.dispose(); this.belt = null; }
     this.eclipse = null;
-  }
-
-  /** Três cortinas de aurora num arco do céu. */
-  private buildAurora(az0: number): THREE.Mesh {
-    const pos: number[] = [], uv: number[] = [], idx: number[] = [];
-    const R = 700, N = 90;
-    const bands: [number, number, number, number][] = [[az0, 1.5, 10, 230], [az0 + 0.9, 1.1, 16, 180], [az0 - 1.0, 0.9, 8, 150]];
-    for (const [a0, span, elDeg, H] of bands) {
-      const base = pos.length / 3;
-      const y0 = R * Math.tan(THREE.MathUtils.degToRad(elDeg));
-      for (let i = 0; i <= N; i++) {
-        const t = i / N, a = a0 + (t - 0.5) * span;
-        const rr = R * (1 + 0.08 * Math.sin(t * 5 + a0));
-        const x = Math.sin(a) * rr, z = Math.cos(a) * rr;
-        pos.push(x, y0, z, x, y0 + H, z);
-        uv.push(t, 0, t, 1);
-        if (i < N) { const k = base + i * 2; idx.push(k, k + 1, k + 2, k + 1, k + 3, k + 2); }
-      }
-    }
-    const geo = new THREE.BufferGeometry();
-    geo.setAttribute('position', new THREE.Float32BufferAttribute(pos, 3));
-    geo.setAttribute('uv', new THREE.Float32BufferAttribute(uv, 2));
-    geo.setIndex(idx);
-    const m = new THREE.Mesh(geo, this.auroraMat);
-    m.renderOrder = -8.8;
-    m.frustumCulled = false;
-    return m;
   }
 
   /** Disco preto com coroa vermelha, onde fica a "luz" de Vesper. */
