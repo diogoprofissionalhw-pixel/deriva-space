@@ -39,3 +39,6 @@ qa/*/tmp/
 
 # Prédio dos Agentes: eventos e estado ficam só na máquina
 predio/dados/
+
+# imagens de referência dos testes ficam só na máquina
+qa/*/referencia/

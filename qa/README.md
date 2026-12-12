@@ -5,6 +5,7 @@ Todos os agentes de QA leem este arquivo e o `AGENTS.md` antes de começar.
 ## Pastas
 
 - `qa/plano.md`: plano de testes e prioridades (lider-qa).
+- `qa/ultima-rodada.json`: commit da última rodada consolidada (lider-qa).
 - `qa/<area>/`: pasta própria de cada testador (`jogabilidade`, `codigo-console`, `visual`, `desempenho`, `equilibrio`, `save-compatibilidade`), com o relatório `AAAA-MM-DD.md`, `prints/`, `scripts/` e `tmp/`. Cada testador salva **só** na sua.
 - `qa/bugs/BUG-NNN-titulo-curto.md`: um arquivo por bug (relator-bugs).
 - `qa/relatorio.md`: relatório consolidado (lider-qa).
@@ -34,6 +35,17 @@ Prints e `tmp/` ficam só na máquina (`.gitignore`), porque o repositório é p
    ```
 
    **Um modelo ou vídeo ainda não publicado vai dar 404 nos testes**, mesmo que o código local já aponte para ele. Nesse caso, registre como "asset não publicado", não como bug do jogo.
+
+## Rodadas com scripts (testadores)
+
+Para gastar pouco, o que já foi testado uma vez vira script e roda sem IA.
+
+1. Com o jogo no ar: `node qa/lib/rodar.mjs <area> <url>`.
+2. **Tudo passou:** escreva um relatório de duas linhas e termine. Não abra logs, prints nem código.
+3. **Falhou algo:** analise só essas falhas. Se o erro for do script (o jogo mudou de propósito), corrija o script.
+4. **`SEM SCRIPTS` (primeira rodada):** escreva os `check-*.mjs` em `qa/<area>/scripts/`, um por tema, e rode-os. Depois, só acrescente scripts para o que o plano apontar como novo.
+
+Regras dos scripts: leem `process.env.DERIVA_URL`, usam o `playwright` do projeto e `usarAssetsPublicados`, saem com 0 se passou e 1 se falhou, imprimem só uma linha `FALHOU: ...` por problema (com o print, se houver) e fecham o navegador. Valores esperados ficam em `qa/<area>/referencia.json`; imagens de referência em `qa/<area>/referencia/` (só locais). Referência só é atualizada quando a mudança for intencional.
 
 ## Formato de um achado
 
