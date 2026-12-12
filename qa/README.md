@@ -1,0 +1,50 @@
+# QA do Deriva: regras comuns
+
+Todos os agentes de QA leem este arquivo e o `AGENTS.md` antes de começar.
+
+## Pastas
+
+- `qa/plano.md`: plano de testes e prioridades (lider-qa).
+- `qa/resultados/AAAA-MM-DD-<area>.md`: achados de cada testador.
+- `qa/prints/AAAA-MM-DD-<area>/`: prints e evidências.
+- `qa/bugs/BUG-NNN-titulo-curto.md`: um arquivo por bug (relator-bugs).
+- `qa/relatorio.md`: relatório consolidado (lider-qa).
+
+## Regra geral
+
+- Testadores **só leem o código**. Não editam `src/`, `supabase/`, `drizzle/`, `public/`, configurações nem `package.json`/lockfiles. Só escrevem em `qa/`.
+- Scripts de teste e ferramentas vão para uma pasta temporária **fora do repositório**.
+- Só o `corretor-bugs` altera código, sempre numa branch separada. Merge na `main` só com aprovação explícita do dono.
+
+## Como rodar o jogo
+
+1. Se não existir `node_modules`: `npm install --no-package-lock` (não cria nem altera lockfile).
+2. `npm run dev` em segundo plano e use a URL que o Vite imprimir. Se já houver um servidor de outro agente, reaproveite. Encerre só o que você iniciou.
+3. Navegador: não há Playwright no projeto. Instale `playwright-core` numa pasta temporária e use o Chrome instalado (`channel: 'chrome'`), sempre com perfil novo, para não tocar nos saves do dono.
+4. Atalhos de URL: `?teste=hydra|cinza|vesper` (jogo descartável já pousado, sem menu e sem salvar), `?semabertura`, `?toque`, `?mouse`.
+5. No console, `window.__game` e `window.__planets` expõem o estado do jogo. Use para preparar cenários e medir; diga no resultado quando um achado dependeu de alterar o estado assim.
+6. Sem bloqueio de ponteiro, o jogo entra em modo de mouse livre (arrastar com o botão direito para olhar).
+7. Os modelos 3D e o vídeo são assets do Lovable (`src/assets/*.asset.json`, URLs `/__l5e/...`) e podem não carregar localmente. Confirme isso antes de chamar de bug um modelo ausente.
+
+## Formato de um achado
+
+- **Título**
+- **Área** e cena (planeta, espaço, menu...)
+- **Passos para reproduzir**
+- **Esperado** e **obtido**
+- **Gravidade**: `crítica` (trava, fecha, perde save), `alta` (impede uma função), `média` (atrapalha, há contorno), `baixa` (cosmético)
+- **Evidência**: print, log do console ou `arquivo:linha`
+- **Reproduzido?** sim / não (só análise de código) / intermitente
+
+Antes de registrar, confira no `AGENTS.md` se o comportamento é intencional (ex.: Hydra sem criaturas, cavernas escondidas, interior de naufrágio escuro, sem aviso de O₂).
+Informe o que **não** conseguiu testar. Não apresente análise de código como teste executado.
+
+## Trava de escrita
+
+O hook `.claude/hooks/guard-writes.mjs` (ligado em `.claude/settings.json`) aplica estas regras aos agentes de QA e de marketing:
+
+- Testadores, `lider-qa`, `relator-bugs` e marketing escrevem só em `qa/`, `marketing/` e na pasta temporária, e não executam comandos git que alterem o repositório.
+- `corretor-bugs` altera código e faz commit/push só numa branch `fix/`. Merge, force push e push para a `main` são bloqueados.
+- A conversa principal não é afetada.
+
+Write e Edit são conferidos pelo caminho. Em comandos de terminal a checagem é por padrões e não pega um script que grave arquivos por dentro. Agente novo precisa ser incluído na lista do hook.
