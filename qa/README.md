@@ -26,7 +26,14 @@ Prints e `tmp/` ficam só na máquina (`.gitignore`), porque o repositório é p
 4. Atalhos de URL: `?teste=hydra|cinza|vesper` (jogo descartável já pousado, sem menu e sem salvar), `?semabertura`, `?toque`, `?mouse`.
 5. No console, `window.__game` e `window.__planets` expõem o estado do jogo. Use para preparar cenários e medir; diga no resultado quando um achado dependeu de alterar o estado assim.
 6. Sem bloqueio de ponteiro, o jogo entra em modo de mouse livre (arrastar com o botão direito para olhar).
-7. Os modelos 3D e o vídeo são assets do Lovable (`src/assets/*.asset.json`, URLs `/__l5e/...`) e podem não carregar localmente. Confirme isso antes de chamar de bug um modelo ausente.
+7. Os modelos 3D e o vídeo são assets do Lovable (`src/assets/*.asset.json`, URLs `/__l5e/...`) e dão 404 no servidor local. Todo script de teste usa o helper `qa/lib/assets-publicados.mjs`, que busca **só** esses arquivos no site publicado (`page.route`):
+
+   ```js
+   import { usarAssetsPublicados } from '../../lib/assets-publicados.mjs'; // de qa/<area>/scripts/
+   await usarAssetsPublicados(context); // antes de page.goto
+   ```
+
+   **Um modelo ou vídeo ainda não publicado vai dar 404 nos testes**, mesmo que o código local já aponte para ele. Nesse caso, registre como "asset não publicado", não como bug do jogo.
 
 ## Formato de um achado
 
