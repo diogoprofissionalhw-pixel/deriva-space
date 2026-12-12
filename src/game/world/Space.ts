@@ -12,6 +12,7 @@ export class Space {
   readonly sun: THREE.Mesh;
   readonly halo: THREE.Sprite;
   /** Nebulosa e estrelas (o céu de um planeta com ar as cobre em parte). */
+  readonly nebula: THREE.Mesh;
   readonly stars: THREE.Points;
   /** Direção do sol no espaço. */
   static readonly SUN_DIR = new THREE.Vector3(0.6, 0.35, -0.7).normalize();
@@ -39,8 +40,8 @@ export class Space {
     }
     const tex = new THREE.CanvasTexture(c);
     tex.colorSpace = THREE.SRGBColorSpace;
-    const sky = new THREE.Mesh(new THREE.SphereGeometry(900, 32, 16), new THREE.MeshBasicMaterial({ map: tex, side: THREE.BackSide, depthWrite: false }));
-    skyAdd(sky);
+    this.nebula = new THREE.Mesh(new THREE.SphereGeometry(900, 32, 16), new THREE.MeshBasicMaterial({ map: tex, side: THREE.BackSide, depthWrite: false }));
+    skyAdd(this.nebula);
 
     // estrelas
     const n = 4000;

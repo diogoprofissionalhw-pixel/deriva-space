@@ -52,7 +52,7 @@ export const PLANETS: PlanetDef[] = [
     id: 'hydra', nome: 'Hydra', tipo: 'Mundo gelado', descricao: 'Planícies de gelo azul sob névoa fria, cheias de naves caídas do cinturão. Gelo e hidrogênio enterrados, sucata nas naves.',
     pos: new THREE.Vector3(8400, -1540, 5400), raio: 1500, cores: ['#dff4ff', '#8fc8e8', '#ffffff'], atmosfera: 0x9fd8ff, halo: 0x9fd8ff, haloAltura: 130,
     gravidade: 7.5, consumoO2: 0.6, temperatura: -55, ceu: 0x0b1a26, neblina: 0x2a4a5e, neblinaDensidade: 0.0034, verEstrelas: false,
-    chao: [0xb6c8d6, 0x8ea4b6, 0xe0eaf2], relevo: 14,
+    chao: [0xeef3f7, 0xc9d6e2, 0xf6f9fb], relevo: 14,
     minerios: [['gelo', 5], ['hidrogenio', 3], ['cristal', 2], ['niquel', 2]],
     cavernas: [['cristal', 3], ['gelo', 2], ['niquel', 2]],
   },

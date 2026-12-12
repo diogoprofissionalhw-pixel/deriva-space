@@ -219,7 +219,7 @@ export function keelSnow(seed = 1) {
 export const KEEL_SNOW = { y: KEEL.yc + 0.15, z: KEEL.zc - 0.2, ang: KEEL.ang, len: KEEL.len - 0.6 };
 
 /** Material da neve. */
-export const snowMat = () => new THREE.MeshStandardMaterial({ color: 0xe8f2fa, roughness: 0.5, emissive: 0x16405e, emissiveIntensity: 0.12 });
+export const snowMat = () => new THREE.MeshStandardMaterial({ color: 0xe8f2fa, roughness: 0.75, emissive: 0x16405e, emissiveIntensity: 0.12 });
 
 /** Monte de neve liso (meia cúpula com a borda no chão), tamanho 1. */
 export function snowMound(rand: () => number) {

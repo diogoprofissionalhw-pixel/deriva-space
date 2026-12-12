@@ -13,6 +13,11 @@ import { AURORA_CURTAINS, type CurtainData } from './auroraSkyData';
  * cima) e girado para o azimute `az0` do jogo. A Via Láctea (o ruído caro, 13 oitavas) é
  * assada uma vez numa textura; as estrelas são calculadas por pixel com tamanho mínimo de
  * um pixel e o brilho conservado, para não piscarem.
+ *
+ * Hydra 2.0: um sol baixo branco-dourado (disco e brilho na cúpula) e o mapa de ambiente
+ * 360° (`env`, luz e reflexos do `scene.environment`) gerado aqui mesmo com o
+ * `PMREMGenerator`: céu da aurora, sol, montanhas nevadas no horizonte e neve clara embaixo.
+ * Não é o fundo visível (o céu animado continua sendo a cúpula e as cortinas).
  */
 
 /** Ruído de Perlin como o do Blender (gradientes das 12 arestas, curva quíntica) e FBM normalizado. */
@@ -117,7 +122,7 @@ function bakeMilky(renderer: THREE.WebGLRenderer): THREE.Texture {
 /* ------------------------------------------------------------------ cúpula */
 
 const DOME_FRAG = /* glsl */ `
-  uniform sampler2D uMilky; uniform mat3 uToB; uniform vec3 uAxis, uHaze, uStorm;
+  uniform sampler2D uMilky; uniform mat3 uToB; uniform vec3 uAxis, uHaze, uStorm, uSunDir, uSunCol;
   uniform float uZA, uHA, uK, uHazeK;
   varying vec3 vDir;
   // hash de célula para as estrelas (3 valores em 0..1)
@@ -173,6 +178,11 @@ const DOME_FRAG = /* glsl */ `
     float hz = pow(1.0 - clamp(g.y, 0.0, 1.0), 14.0);
     if (g.y < 0.0) hz = 1.0;
     col = mix(col, uHaze, hz * uHazeK);
+    // sol baixo: disco (~1,1°), brilho em volta e um clarão dourado rente ao horizonte (some na nevasca)
+    float sd = dot(g, uSunDir), s1 = max(sd, 0.0);
+    float low = 1.0 - smoothstep(0.0, 0.5, max(g.y, 0.0));
+    col += uSunCol * (pow(s1, 5.0) * 0.07 * low + pow(s1, 60.0) * 0.22 + pow(s1, 900.0) * 0.9
+                      + smoothstep(0.99978, 0.99988, sd) * 7.0) * (1.0 - uK);
     col = mix(col, uStorm, uK * 0.9);
     float a = mix(uZA, uHA, pow(1.0 - clamp(g.y, 0.0, 1.0), 5.0));
     gl_FragColor = vec4(col, a);
@@ -268,6 +278,60 @@ function curtainGeometry(c: CurtainData, toGame: (x: number, y: number, z: numbe
   return geo;
 }
 
+/* ------------------------------------------------------------------ mapa de ambiente */
+
+/**
+ * Esfera do mapa de ambiente 360° (coordenadas do jogo, valores lineares): céu azul-noite,
+ * brilho verde e violeta da aurora, sol branco-dourado, montanhas nevadas no horizonte
+ * (o lado virado para o sol mais claro) e neve clara (#EEF3F7 iluminada, ~0,3) embaixo.
+ */
+const ENV_FRAG = /* glsl */ `
+  uniform vec3 uSunDir, uSunCol, uAur; varying vec3 vDir;
+  float ridge(float a) {
+    return 0.032 + 0.022 * sin(a * 3.0 + 1.3) + 0.014 * sin(a * 7.0 + 0.4) + 0.007 * sin(a * 17.0 + 2.0) + 0.004 * sin(a * 41.0 + 0.7);
+  }
+  void main(){
+    vec3 d = normalize(vDir);
+    float y = d.y;
+    vec2 h = normalize(d.xz + vec2(1e-5, 0.0));
+    float toSun = dot(h, normalize(uSunDir.xz)), toAur = dot(h, uAur.xz);
+    vec3 col;
+    if (y < 0.0) {
+      col = vec3(0.27, 0.29, 0.31) + vec3(0.05, 0.035, 0.0) * max(toSun, 0.0);
+      col *= mix(0.8, 1.0, smoothstep(0.0, -0.3, y));
+    } else if (y < ridge(atan(d.x, d.z))) {
+      col = mix(vec3(0.07, 0.09, 0.12), vec3(0.34, 0.31, 0.27), smoothstep(-0.3, 0.9, toSun));
+    } else {
+      col = mix(vec3(0.004, 0.008, 0.02), vec3(0.05, 0.085, 0.12), pow(1.0 - y, 5.0));
+      float aw = smoothstep(0.25, 0.95, toAur);
+      col += vec3(0.03, 0.36, 0.18) * aw * smoothstep(0.04, 0.2, y) * (1.0 - smoothstep(0.45, 0.8, y));
+      col += vec3(0.09, 0.02, 0.16) * aw * smoothstep(0.4, 0.6, y) * (1.0 - smoothstep(0.7, 0.9, y));
+    }
+    float sd = dot(d, uSunDir), s1 = max(sd, 0.0);
+    col += uSunCol * (pow(s1, 6.0) * 0.12 * (1.0 - abs(y)) + pow(s1, 60.0) * 0.5 + smoothstep(0.9996, 0.9998, sd) * 10.0);
+    gl_FragColor = vec4(col, 1.0);
+  }
+`;
+
+/** Gera o mapa de ambiente (PMREM) uma vez por pouso em Hydra. */
+function bakeEnv(renderer: THREE.WebGLRenderer, sunDir: THREE.Vector3, sunCol: THREE.Color, aur: THREE.Vector3): THREE.WebGLRenderTarget {
+  const mat = new THREE.ShaderMaterial({
+    side: THREE.BackSide, depthWrite: false, depthTest: false,
+    uniforms: { uSunDir: { value: sunDir.clone() }, uSunCol: { value: sunCol.clone() }, uAur: { value: aur.clone() } },
+    vertexShader: 'varying vec3 vDir; void main(){ vDir = position; gl_Position = projectionMatrix * modelViewMatrix * vec4(position, 1.0); }',
+    fragmentShader: ENV_FRAG,
+  });
+  const scene = new THREE.Scene();
+  const ball = new THREE.Mesh(new THREE.SphereGeometry(50, 64, 32), mat);
+  scene.add(ball);
+  const pm = new THREE.PMREMGenerator(renderer);
+  const rt = pm.fromScene(scene, 0.015, 0.1, 100);
+  pm.dispose();
+  ball.geometry.dispose();
+  mat.dispose();
+  return rt;
+}
+
 /** Material do céu: desenhado antes do mundo, sem profundidade (fica na lista opaca). */
 function skyShader(p: THREE.ShaderMaterialParameters, add: boolean): THREE.ShaderMaterial {
   return new THREE.ShaderMaterial({
@@ -285,9 +349,13 @@ export class AuroraSky {
   readonly dome: THREE.ShaderMaterial;
   /** Direção (no jogo) do meio da aurora, para a luz verde de contorno. */
   readonly center: THREE.Vector3;
+  /** Mapa de ambiente 360° (luz e reflexos), para o `scene.environment` enquanto estiver em Hydra. */
+  readonly env: THREE.Texture;
+  private envRT: THREE.WebGLRenderTarget;
   private mats: THREE.ShaderMaterial[] = [];
 
-  constructor(renderer: THREE.WebGLRenderer, az0: number) {
+  /** `az0`: azimute do meio da aurora; `sunDir`/`sunColor`: o sol baixo (direção no jogo, cor). */
+  constructor(renderer: THREE.WebGLRenderer, az0: number, sunDir: THREE.Vector3, sunColor: THREE.Color) {
     const { F, R, U } = basis(az0);
     const toB = new THREE.Matrix3().set(R.x, R.y, R.z, F.x, F.y, F.z, U.x, U.y, U.z);
     this.dome = skyShader({
@@ -296,6 +364,7 @@ export class AuroraSky {
         uMilky: { value: bakeMilky(renderer) }, uToB: { value: toB }, uAxis: { value: MILKY_AXIS },
         uHaze: { value: new THREE.Color() }, uStorm: { value: new THREE.Color() },
         uZA: { value: 1 }, uHA: { value: 1 }, uK: { value: 0 }, uHazeK: { value: 1 },
+        uSunDir: { value: sunDir.clone().normalize() }, uSunCol: { value: sunColor.clone() },
       },
       vertexShader: 'varying vec3 vDir; void main(){ vDir = position; gl_Position = projectionMatrix * modelViewMatrix * vec4(position, 1.0); }',
       fragmentShader: DOME_FRAG,
@@ -329,6 +398,8 @@ export class AuroraSky {
     // a luz de contorno verde do Blender (LGT_Aurora_Rim_Green) vem da aurora, 29° acima do horizonte
     const el = THREE.MathUtils.degToRad(29);
     this.center = F.clone().multiplyScalar(Math.cos(el)).add(U.clone().multiplyScalar(Math.sin(el)));
+    this.envRT = bakeEnv(renderer, sunDir.clone().normalize(), sunColor, F);
+    this.env = this.envRT.texture;
   }
 
   update(time: number) {
@@ -354,5 +425,6 @@ export class AuroraSky {
     for (const o of this.group.children) (o as THREE.Mesh).geometry.dispose();
     for (const m of this.mats) m.dispose();
     this.dome.dispose();
+    this.envRT.dispose();
   }
 }

@@ -11,6 +11,7 @@ import { shadeObject } from './caveLight';
 import { HeightFog } from './heightFog';
 import { SurfaceMood } from './SurfaceMood';
 import { Relics } from './Relics';
+import { SurfaceFeel } from './surfaceFeel';
 import { WormHoles, HOLE_REACH } from './wormHoles';
 import { GroundPatches } from './groundPatches';
 import { GroundDigs, DIG_STEP } from './groundDigs';
@@ -191,6 +192,8 @@ export class Surface implements TargetSource {
   readonly mood: SurfaceMood;
   /** Fósseis, naves caídas de Hydra e o colosso de Cinza (ver `Relics`). */
   readonly relics: Relics;
+  /** Física do chão do planeta (pulo, neve funda, escorregão, queda, pegadas). */
+  readonly feel: SurfaceFeel;
   /** Ar do lugar (0 = alto da atmosfera, 1 = chão), para a neblina. */
   private air = 1;
   /** Cavernas do lugar (vêm da semente e da origem, iguais para a dupla). */
@@ -229,6 +232,7 @@ export class Surface implements TargetSource {
   constructor(private game: Game) {
     this.mood = new SurfaceMood(game);
     this.relics = new Relics(game, this);
+    this.feel = new SurfaceFeel(game);
     const self = this;
     this.patches = new GroundPatches({
       get group() { return self.group; },
@@ -374,7 +378,7 @@ export class Surface implements TargetSource {
   }
 
   /** Chão afundado (buraco ou escavação): pedras e plantas dali somem. */
-  private sunk(x: number, z: number) {
+  sunk(x: number, z: number) {
     return this.holes.inside(x, z, 1.1) || this.digs.offset(x, z) < -0.3;
   }
 
@@ -786,6 +790,7 @@ export class Surface implements TargetSource {
     const g = this.game;
     this.planet = this.def;
     g.player.gravity = this.planet!.gravidade;
+    this.feel.enter(this.planet!);
     g.eco.flags.add('landed');
     this.setAir(1);
   }
@@ -830,6 +835,7 @@ export class Surface implements TargetSource {
     g.space.sky.visible = true;
     g.skyPlanets.show(null);
     g.player.gravity = 7.5;
+    this.feel.leave();
     this.planet = null;
     this.pad = null;
     this.holes.clear();
@@ -866,7 +872,7 @@ export class Surface implements TargetSource {
       x0: gx + Math.floor((c.x0 - gx) / step) * step, x1: gx + Math.ceil((c.x1 - gx) / step) * step,
       z0: gz + Math.floor((c.z0 - gz) / step) * step, z1: gz + Math.ceil((c.z1 - gz) / step) * step, coarse: step,
     }));
-    const ground = withDetail(new THREE.MeshStandardMaterial({ vertexColors: true, roughness: p.id === 'hydra' ? 0.55 : 0.9, metalness: 0 }), p.id);
+    const ground = withDetail(new THREE.MeshStandardMaterial({ vertexColors: true, roughness: p.id === 'hydra' ? 0.72 : 0.9, metalness: 0 }), p.id);
     this.groundMat = ground;
     const near = this.terrainMesh(SIZE, segs, 0, 0, ground);
     near.castShadow = true;
@@ -1415,6 +1421,7 @@ export class Surface implements TargetSource {
   update(dt: number, pullTo: THREE.Vector3, onCollected: (loot: Record<string, number>, node: Target) => void) {
     if (this.def) { this.mood.update(dt); this.updateShadows(dt); }
     if (!this.planet) return;
+    this.feel.update(dt);
     this.flushDigs();
     this.applyFog();
     this.relics.update(dt);

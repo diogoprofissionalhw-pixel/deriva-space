@@ -3,7 +3,9 @@ import * as THREE from 'three';
 /**
  * Escuridão das cavernas. O sol e a luz ambiente são multiplicados por `occ`
  * (1 = céu aberto, 0 = fundo da caverna); a lanterna do capacete (luz pontual)
- * e o que brilha sozinho (minérios, cristais) continuam valendo.
+ * e o que brilha sozinho (minérios, cristais) continuam valendo. A luz e os reflexos
+ * do mapa de ambiente (`scene.environment`, só em Hydra) também apagam com `occ`,
+ * para o interior das naves e as cavernas continuarem escuros.
  */
 const LIGHTS = THREE.ShaderChunk.lights_fragment_begin.replace(
   'getDirectionalLightInfo( directionalLight, directLight );',
@@ -14,7 +16,11 @@ function patch(sh: THREE.WebGLProgramParametersWithUniforms, vertexLine: string,
   sh.vertexShader = `${decl}\nvarying float vOcc;\n` + sh.vertexShader.replace('#include <begin_vertex>', `#include <begin_vertex>\n${vertexLine}`);
   sh.fragmentShader = 'varying float vOcc;\n' + sh.fragmentShader
     .replace('#include <lights_fragment_begin>', LIGHTS)
-    .replace('#include <lights_fragment_end>', '#if defined( RE_IndirectDiffuse )\nirradiance *= mix( 0.2, 1.0, vOcc );\n#endif\n#include <lights_fragment_end>');
+    .replace('#include <lights_fragment_end>', [
+      '#if defined( RE_IndirectDiffuse )\nirradiance *= mix( 0.2, 1.0, vOcc );\n#endif',
+      '#if defined( USE_ENVMAP ) && defined( STANDARD )\niblIrradiance *= vOcc;\nradiance *= vOcc;\n#endif',
+      '#include <lights_fragment_end>',
+    ].join('\n'));
 }
 
 /** Material cujo escuro vem do atributo `occ` da geometria (malhas e instâncias das cavernas). */

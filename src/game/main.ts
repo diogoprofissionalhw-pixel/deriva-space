@@ -21,9 +21,10 @@ export function startDeriva(app: HTMLElement) {
   setupDevice();
   // a abertura toca enquanto os modelos 3D carregam; o jogo só monta depois dos dois
   const models = loadModels().catch(() => undefined);
-  // sem abertura: ?semabertura, desligada nas configurações ou voltando do menu de pausa
+  // sem abertura: ?semabertura, ?teste=<planeta>, desligada nas configurações ou voltando do menu de pausa
   let backToMenu = false;
   try { backToMenu = sessionStorage.getItem('deriva.skipOpening') === '1'; sessionStorage.removeItem('deriva.skipOpening'); } catch { /* sem sessionStorage */ }
-  const skipOpening = backToMenu || !config.opening || new URLSearchParams(location.search).has('semabertura');
+  const q = new URLSearchParams(location.search);
+  const skipOpening = backToMenu || !config.opening || q.has('semabertura') || q.has('teste');
   void Promise.all([models, skipOpening ? undefined : playOpening()]).finally(() => boot(app));
 }

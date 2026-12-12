@@ -22,7 +22,8 @@ const WALK = 4.2;
 const RUN = 6.8;
 /** Andando agachado [C]: devagar e quase sem barulho (as minhocas de Cinza). */
 const SNEAK = 1.9;
-const JUMP = 7.6;     // ~3,8 m de altura
+/** Velocidade do pulo na plataforma (~3,8 m de altura com a gravidade 7,5); cada planeta pode trocar (`jumpSpeed`). */
+export const JUMP = 7.6;
 
 /**
  * Kael Voss anda sobre a plataforma. As placas geram gravidade artificial;
@@ -46,6 +47,16 @@ export class Player {
   inputEnabled = true;
   /** Gravidade atual: fraca na plataforma (pulos altos), varia em cada planeta. */
   gravity = 7.5;
+  /** Velocidade inicial do pulo (o chão de cada planeta ajusta, ver `SurfaceFeel`). */
+  jumpSpeed = JUMP;
+  /** Multiplica a velocidade de andar (ex.: neve funda). */
+  speedMul = 1;
+  /** Velocidade extra no chão (ex.: escorregando ladeira abaixo). */
+  push = new THREE.Vector3();
+  /** Velocidade (m/s, para baixo) com que tocou o chão neste passo; 0 se não pousou agora. */
+  impact = 0;
+  /** Câmera abaixada por um pouso pesado (m); volta sozinha. */
+  private dip = 0;
   private bob = 0;
   private dead = false;
 
@@ -61,8 +72,12 @@ export class Player {
     this.dead = false;
   }
 
+  /** Abaixa a câmera de uma vez (pouso pesado). */
+  kick(d: number) { this.dip = Math.max(this.dip, d); }
+
   update(dt: number) {
     const inp = this.input;
+    this.impact = 0;
     if (inp.active) {
       const sens = 0.0022 * config.sensitivity;
       this.yaw -= inp.mouseDX * sens;
@@ -86,16 +101,19 @@ export class Player {
     const run = inp.isDown('ShiftLeft') || stick > 0.94;
     if (run && wish.lengthSq() > 0) this.sneak = false;
     const speed = run ? RUN : this.sneak ? SNEAK : WALK;
-    if (wish.lengthSq() > 0) wish.normalize().multiplyScalar(stick > 0 ? speed * Math.max(0.35, stick) : speed);
+    if (wish.lengthSq() > 0) wish.normalize().multiplyScalar((stick > 0 ? speed * Math.max(0.35, stick) : speed) * this.speedMul);
+    const walking = wish.lengthSq() > 0;
+    wish.add(this.push); // quem liga o empurrão (`SurfaceFeel`) só liga rente ao chão
     const control = this.grounded ? 12 : 3.5; // algum controle no ar
     const k = 1 - Math.exp(-control * dt);
     this.velocity.x += (wish.x - this.velocity.x) * k;
     this.velocity.z += (wish.z - this.velocity.z) * k;
 
-    if (this.inputEnabled && this.grounded && inp.wasPressed('Space')) { this.velocity.y = JUMP; this.grounded = false; }
+    if (this.inputEnabled && this.grounded && inp.wasPressed('Space')) { this.velocity.y = this.jumpSpeed; this.grounded = false; }
     this.velocity.y = Math.max(-18, this.velocity.y - this.gravity * dt);
 
     this.position.addScaledVector(this.velocity, dt);
+    const wasGrounded = this.grounded, fallV = -this.velocity.y;
 
     // colisão: pés e cabeça (duas esferas)
     const feetC = this.position.clone().add(new THREE.Vector3(0, -EYE + R, 0));
@@ -107,6 +125,7 @@ export class Player {
     this.position.add(headC.sub(before));
     if (headUp !== -Infinity && headUp < -0.5 && this.velocity.y > 0) this.velocity.y = 0; // bateu a cabeça
     this.grounded = up > 0.6;
+    if (this.grounded && !wasGrounded && fallV > 0) this.impact = fallV;
     if (this.grounded && this.velocity.y < 0) this.velocity.y = 0;
 
     // caiu da plataforma
@@ -116,13 +135,14 @@ export class Player {
     }
 
     // câmera com leve balanço ao andar
-    const moving = this.grounded && wish.lengthSq() > 0;
+    const moving = this.grounded && walking;
     this.moving = moving;
     this.running = moving && speed > WALK;
     this.bob += moving ? dt * (speed > WALK ? 13 : speed < WALK ? 5 : 9) : 0;
     const bobY = moving ? Math.sin(this.bob) * (this.sneak ? 0.02 : 0.04) : 0;
     this.crouch += ((this.sneak ? 1 : 0) - this.crouch) * Math.min(1, dt * 8);
+    this.dip *= Math.exp(-6 * dt);
     this.camera.quaternion.setFromEuler(new THREE.Euler(this.pitch, this.yaw, 0, 'YXZ'));
-    this.camera.position.copy(this.position).add(new THREE.Vector3(0, bobY - this.crouch * 0.45, 0));
+    this.camera.position.copy(this.position).add(new THREE.Vector3(0, bobY - this.crouch * 0.45 - this.dip, 0));
   }
 }

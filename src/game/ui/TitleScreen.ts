@@ -10,6 +10,7 @@ import { itemIcon } from './icons';
 import { Ambience } from './Ambience';
 import { music } from './Music';
 import { TOUCH } from '../core/device';
+import { PLANETS, type PlanetDef } from '../world/planets';
 
 const FEATURES: [icon: string, title: string, text: string][] = [
   ['gancho', 'Pesque destroços', 'Lance o gancho e puxe sucata, cabos e suprimentos.'],
@@ -270,7 +271,7 @@ export function showTitle(game: Game) {
   });
 
   /** `slot`: jogo salvo a carregar (null = jogo novo, que vira um save novo). */
-  async function begin(opts: { slot: string | null; look: Appearance; net?: { role: 'host' | 'guest'; room: string } }) {
+  async function begin(opts: { slot: string | null; look: Appearance; net?: { role: 'host' | 'guest'; room: string }; test?: PlanetDef }) {
     const server = (document.getElementById('server') as HTMLInputElement | null)?.value.trim() ?? '';
     ambience.stop(900);
     await dark(true, opts.net ? 'Conectando à sala…' : '');
@@ -295,7 +296,9 @@ export function showTitle(game: Game) {
     }
     game.paused = false;
     game.input.lock();
-    if (!game.net?.isGuest) {
+    // atalho de teste: já pousado no planeta e sem salvar (não cria jogo salvo)
+    if (opts.test) game.land(opts.test, true);
+    else if (!game.net?.isGuest) {
       const id = slot ?? Save.newId();
       game.enableAutosave((g) => Save.write(g, id));
     }
@@ -335,4 +338,8 @@ export function showTitle(game: Game) {
     const look = await character(`Entrando na sala <b>${room}</b>`);
     void begin({ slot: null, look, net: { role: 'guest', room } });
   });
+
+  // ?teste=hydra (ou cinza, vesper): pula o menu e começa um jogo de teste já pousado lá
+  const test = PLANETS.find((p) => p.id === new URLSearchParams(location.search).get('teste'));
+  if (test) void begin({ slot: null, look: defaultAppearance(), test });
 }

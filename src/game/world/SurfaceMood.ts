@@ -23,6 +23,8 @@ export interface Look {
   fillColor: number; fillI: number;
   /** Quanto o Anel Fantasma aparece através do ar (0..1). */
   ring: number;
+  /** Força do mapa de ambiente 360° (`scene.environment`); só Hydra tem um. */
+  envI?: number;
 }
 
 export const LOOKS: Record<PlanetId, Look> = {
@@ -33,14 +35,14 @@ export const LOOKS: Record<PlanetId, Look> = {
     sun: [205, 7], sunColor: 0xe4ebff, sunI: 3.6, sunSize: 0.8,
     hemiSky: 0x56668c, hemiGround: 0x2a2c36, hemiI: 2.5, fillColor: 0x7a62e0, fillI: 0.9, ring: 1,
   },
-  // noite de aurora (o céu do `ceu_aurora.blend` do jogador, ver `AuroraSky`): estrelas, Via Láctea,
-  // cortinas verdes e violeta, sem disco de sol; a luz fria continua vindo de perto do horizonte
-  // e a aurora acende um contorno verde (a luz de preenchimento vem dela)
+  // céu de aurora (o `ceu_aurora.blend` do jogador, ver `AuroraSky`) com o sol baixo branco-dourado
+  // do plano Hydra 2.0: azul só na sombra, neve quase branca, mapa de ambiente 360° para luz e
+  // reflexos (`envI`); a aurora acende um contorno verde (a luz de preenchimento vem dela)
   hydra: {
-    zenith: 0x01040a, horizon: 0x112a36, zAlpha: 1, hAlpha: 1,
-    fog: 0x163246, density: 0.0021, mist: 0.12, mistFall: 5, mistBase: -2,
-    sun: [140, 3], sunColor: 0xc4d8ff, sunI: 2.1, sunSize: 0,
-    hemiSky: 0x6a8eaa, hemiGround: 0x1c2a36, hemiI: 1.6, fillColor: 0x40ff80, fillI: 0.45, ring: 0.55,
+    zenith: 0x01040a, horizon: 0x22404f, zAlpha: 1, hAlpha: 1,
+    fog: 0x2a4458, density: 0.0021, mist: 0.12, mistFall: 5, mistBase: -2,
+    sun: [140, 10], sunColor: 0xffe9cf, sunI: 2.6, sunSize: 0,
+    hemiSky: 0x8fa8c8, hemiGround: 0xb7c6d4, hemiI: 1.6, fillColor: 0x40ff80, fillI: 0.45, ring: 0.3, envI: 0.6,
   },
   // noite sob um eclipse vermelho: luz cor de sangue, névoa roxa grossa, o que brilha se destaca
   vesper: {
@@ -164,10 +166,14 @@ export class SurfaceMood {
     if (p.id === 'hydra') {
       // a aurora fica 40° à esquerda do sol baixo, do lado oposto ao arco do cinturão (que sobe
       // em sol + 153°) e longe do Anel Fantasma: as cortinas ocupam de −59° a +51° em volta disso
-      this.aurora = new AuroraSky(g.renderer, THREE.MathUtils.degToRad(L.sun[0] - 40));
+      this.aurora = new AuroraSky(g.renderer, THREE.MathUtils.degToRad(L.sun[0] - 40), this.sunDir, new THREE.Color(L.sunColor));
       this.dome.material = this.aurora.dome;
       this.group.add(this.aurora.group);
       sp.fill.position.copy(this.aurora.center).multiplyScalar(100);
+      // luz e reflexos do mapa 360°; a nebulosa roxa do espaço some (o céu de Hydra é limpo)
+      g.scene.environment = this.aurora.env;
+      g.scene.environmentIntensity = L.envI ?? 0;
+      sp.nebula.visible = false;
       // o cinturão sobe do lado oposto ao sol, cruzando o céu de horizonte a horizonte
       this.belt = buildHydraBeltArc(THREE.MathUtils.degToRad(L.sun[0]) + Math.PI * 0.85);
       this.group.add(this.belt.mesh);
@@ -226,6 +232,9 @@ export class SurfaceMood {
 
   private dropExtras() {
     for (const o of [this.aurora?.group, this.eclipse, this.belt?.mesh]) if (o) this.group.remove(o);
+    const g = this.game;
+    if (this.aurora && g.scene.environment === this.aurora.env) g.scene.environment = null;
+    g.space.nebula.visible = true;
     this.aurora?.dispose();
     this.aurora = null;
     this.dome.material = this.domeMat;

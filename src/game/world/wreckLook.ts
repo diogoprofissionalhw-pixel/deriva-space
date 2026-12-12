@@ -404,7 +404,7 @@ function makeMats() {
     floor: occAttribute(new THREE.MeshStandardMaterial({ color: 0x59606a, roughness: 0.9, metalness: 0.05, vertexColors: true, polygonOffset: true, polygonOffsetFactor: -1, polygonOffsetUnits: -2 })),
     frame: occAttribute(new THREE.MeshStandardMaterial({ color: 0x4f5761, roughness: 0.6, metalness: 0.45, flatShading: true, side: THREE.DoubleSide, vertexColors: true })),
     burnt: occAttribute(new THREE.MeshStandardMaterial({ color: 0x24282e, roughness: 0.85, metalness: 0.3, flatShading: true, side: THREE.DoubleSide, vertexColors: true })),
-    snow: occAttribute(new THREE.MeshStandardMaterial({ color: 0xe8f2fa, roughness: 0.5, emissive: 0x16405e, emissiveIntensity: 0.12 })),
+    snow: occAttribute(new THREE.MeshStandardMaterial({ color: 0xe8f2fa, roughness: 0.75, emissive: 0x16405e, emissiveIntensity: 0.12 })),
     suit: occAttribute(new THREE.MeshStandardMaterial({ color: 0xaab0b8, roughness: 0.92, metalness: 0.02, vertexColors: true })),
     visor: occAttribute(new THREE.MeshStandardMaterial({ color: 0x070a0e, roughness: 0.08, metalness: 0.85, vertexColors: true })),
     decal: occAttribute(new THREE.MeshStandardMaterial({ map: decalAtlas(), transparent: true, depthWrite: false, polygonOffset: true, polygonOffsetFactor: -3, polygonOffsetUnits: -3, roughness: 0.75, metalness: 0, side: THREE.DoubleSide, vertexColors: true })),

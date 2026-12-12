@@ -385,17 +385,16 @@ export class Descent {
     this.removeClouds();
     const g = this.game;
     const p = this.planet ?? g.surface.def;
-    if (!p || p.atmosfera === null) return;
+    // Hydra fica sem nuvens: o céu de aurora é limpo (pedido do plano Hydra 2.0)
+    if (!p || p.atmosfera === null || p.id === 'hydra') return;
     const gp = g.platform.group.position;
     const base = g.surface.baseHeight(gp.x, gp.z);
-    // em Hydra é noite de aurora: nuvens escuras que só apagam as estrelas atrás delas
-    const night = p.id === 'hydra';
-    const color = night ? new THREE.Color(0x0a141d) : new THREE.Color(p.neblina).lerp(new THREE.Color(0xffffff), 0.6);
+    const color = new THREE.Color(p.neblina).lerp(new THREE.Color(0xffffff), 0.6);
     const group = new THREE.Group();
     let s = this.seed;
     const R = () => { s = (s * 16807) % 2147483647; return s / 2147483647; };
     for (let i = 0; i < 46; i++) {
-      const mat = new THREE.SpriteMaterial({ map: cloudTexture(), color, transparent: true, opacity: (night ? 0.3 : 0.35) + R() * 0.35, depthWrite: false });
+      const mat = new THREE.SpriteMaterial({ map: cloudTexture(), color, transparent: true, opacity: 0.35 + R() * 0.35, depthWrite: false });
       const c = new THREE.Sprite(mat);
       const a = R() * Math.PI * 2, r = 30 + R() * 520;
       const size = 70 + R() * 130;

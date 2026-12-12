@@ -426,7 +426,9 @@ export function buildSkyPlanets(scene: THREE.Scene) {
     group,
     /** Mostra o céu visto de `home` (ou esconde, no espaço). */
     show(home: PlanetDef | null) {
-      group.visible = !!home;
+      // de Hydra não aparecem: o céu de aurora fica limpo (Vesper parecia uma galáxia roxa e
+      // Cinza uma bolha, segundo a avaliação do plano Hydra 2.0)
+      group.visible = !!home && home.id !== 'hydra';
       if (!home) return;
       const others = items.filter((i) => i.p !== home).sort((a, b) => a.p.pos.distanceTo(home.pos) - b.p.pos.distanceTo(home.pos));
       for (const i of items) i.g.visible = i.p !== home;
