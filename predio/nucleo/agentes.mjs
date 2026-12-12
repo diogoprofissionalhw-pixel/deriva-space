@@ -4,6 +4,7 @@ import path from 'node:path';
 
 // agente → [área, pasta onde os resultados dele ficam]
 const CONHECIDOS = {
+  orquestrador: ['direcao', null],
   'diretor-marketing': ['marketing', 'marketing'],
   roteirista: ['marketing', 'marketing/roteiros'],
   'analista-skills-video': ['marketing', 'marketing'],

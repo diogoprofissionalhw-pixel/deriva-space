@@ -36,6 +36,10 @@ try {
   await print('1-passando-tarefa');
   await pagina.waitForTimeout(9000);
   await print('2-geral');
+  await pagina.getByRole('switch').click();
+  await pagina.waitForTimeout(800);
+  await print('2b-aprovacao-desligada');
+  await pagina.getByRole('switch').click();
   await vista('Marketing');
   await print('3-marketing');
   await vista('QA');

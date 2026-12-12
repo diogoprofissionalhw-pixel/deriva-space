@@ -66,6 +66,7 @@ O hook `.claude/hooks/guard-writes.mjs` (ligado em `.claude/settings.json`) apli
 
 - Testadores, `lider-qa`, `relator-bugs` e marketing escrevem só em `qa/`, `marketing/` e na pasta temporária, e não executam comandos git que alterem o repositório.
 - `corretor-bugs` altera código e faz commit/push só numa branch `fix/`. Merge, force push e push para a `main` são bloqueados.
+- O `orquestrador` segue a regra dos testadores, e chamar o `corretor-bugs` por ele sempre pede o aval do dono.
 - A conversa principal não é afetada.
 
 Write e Edit são conferidos pelo caminho. Em comandos de terminal a checagem é por padrões e não pega um script que grave arquivos por dentro. Agente novo precisa ser incluído na lista do hook.

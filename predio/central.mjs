@@ -2,17 +2,18 @@
 //   node predio/central.mjs     (abra o endereço com #chave=... que ela imprimir)
 import { execFile } from 'node:child_process';
 import { randomBytes, timingSafeEqual } from 'node:crypto';
-import { closeSync, createReadStream, openSync, readdirSync, readFileSync, readSync, statSync } from 'node:fs';
+import { appendFileSync, closeSync, createReadStream, openSync, readdirSync, readFileSync, readSync, statSync } from 'node:fs';
 import { createServer } from 'node:http';
 import path from 'node:path';
 import { StringDecoder } from 'node:string_decoder';
 import { fileURLToPath } from 'node:url';
-import { Agenda } from './nucleo/agenda.mjs';
+import { Agenda, pedidoDoFluxo } from './nucleo/agenda.mjs';
 import { arquivosDaPasta, lerAgentes } from './nucleo/agentes.mjs';
 import { Aprovacoes } from './nucleo/aprovacoes.mjs';
-import { aplicar, criarEstado, diaDe, fotografar } from './nucleo/estado.mjs';
+import { avaliar } from './nucleo/automatico.mjs';
+import { aplicar, criarEstado, diaDe, fotografar, ORQUESTRADOR } from './nucleo/estado.mjs';
 import { pendencias } from './nucleo/pendencias.mjs';
-import { curto } from './nucleo/resumo.mjs';
+import { curto, mascarar } from './nucleo/resumo.mjs';
 import { Reuniao } from './nucleo/reuniao.mjs';
 import { Tarefas } from './nucleo/tarefas.mjs';
 
@@ -28,6 +29,13 @@ const CHAVE = randomBytes(24).toString('hex');
 const agentes = lerAgentes(RAIZ);
 const agenda = new Agenda(process.env.PREDIO_AGENDA || path.join(PREDIO, 'agenda.json'));
 let ligada = false;
+// "Pedir aprovação": só na memória, então toda central abre pedindo.
+let pedirAprovacao = true;
+const AUTOMATICAS = path.join(DADOS, 'aprovacoes-automaticas.jsonl');
+let automaticas = [];
+try {
+  automaticas = readFileSync(AUTOMATICAS, 'utf8').trim().split('\n').slice(-30).map((l) => JSON.parse(l));
+} catch { /* ainda não há registro */ }
 let aviso = '';
 
 const estado = criarEstado(agentes);
@@ -57,9 +65,29 @@ function acompanhar() {
 const aprovacoes = new Aprovacoes((p) => {
   const t = tarefas.lista.find((x) => x.id === p.tarefa);
   // pedido cancelado por DESLIGAR não é uma decisão sua
-  if (t && p.motivo !== 'tarefa interrompida') tarefas.evento(t, 'Decisao', { ag: p.agente, aid: p.idAgente, ok: p.decisao === 'allow', d: curto(p.resumo, 160) });
+  if (t && p.motivo !== 'tarefa interrompida') tarefas.evento(t, 'Decisao', { ag: p.agente, aid: p.idAgente, ok: p.decisao === 'allow', auto: p.auto, d: curto(p.resumo, 160) });
 });
 const tarefas = new Tarefas({ raiz: RAIZ, dados: DADOS, agentes, urlCentral: URL_CENTRAL, aoEncerrar: (t) => aprovacoes.cancelarDaTarefa(t.id) });
+
+/**
+ * Com "Pedir aprovação" desligado, aprova o que é rotina e anota no histórico.
+ * Se não der para anotar, não aprova: nada passa sem registro.
+ */
+function decidirSozinha(p) {
+  if (pedirAprovacao || p.decisao) return;
+  const { auto, motivo } = avaliar({ ferramenta: p.ferramenta, entrada: p.entrada, raiz: RAIZ });
+  if (!auto) { p.porque = motivo; return; }
+  const linha = { t: Date.now(), agente: p.agente ?? null, tarefa: p.tarefa, ferramenta: p.ferramenta, detalhe: mascarar(p.detalhe).slice(0, 2000) };
+  try {
+    appendFileSync(AUTOMATICAS, JSON.stringify(linha) + '\n');
+  } catch (e) {
+    p.porque = `não consegui registrar no histórico (${e.message})`;
+    return;
+  }
+  automaticas = [...automaticas, linha].slice(-30);
+  p.auto = true;
+  aprovacoes.decidir(p.id, true, 'automático');
+}
 
 const reuniao = new Reuniao({ raiz: RAIZ, agentes, estado });
 let pausadas = [];
@@ -102,10 +130,12 @@ function foto() {
     reuniao: reuniao.atual,
     ligada,
     aviso,
+    pedirAprovacao,
+    automaticas: automaticas.slice().reverse(),
     tarefas: tarefas.resumo(),
     interrompidas: tarefas.interrompidas().length,
     pedidos: aprovacoes.abertos().length,
-    agenda: agenda.ler().map((i) => ({ id: i.id, nome: i.nome ?? i.id, agente: i.agente, horario: i.horario, dias: i.dias, ativa: i.ativa === true })),
+    agenda: agenda.ler().map((i) => ({ id: i.id, nome: i.nome ?? i.id, fluxo: i.fluxo, agente: i.agente, horario: i.horario, dias: i.dias, ativa: i.ativa === true })),
     agentes: agentes.map((a) => a.nome),
     esperandoEmArquivo: { posts: postsEsperando(), prs },
   };
@@ -137,8 +167,13 @@ function retomar(lista) {
   if (falhas.length) aviso = `Algumas tarefas não voltaram: ${falhas[0]}`;
 }
 
+/** Tudo o que vem da agenda passa pelo orquestrador. */
+function rodarDaAgenda(item) {
+  tarefas.nova({ agente: ORQUESTRADOR, fluxo: item.fluxo, pedido: pedidoDoFluxo(item), origem: 'agenda', agenda: item.id });
+}
+
 function daAgendaAgora(item) {
-  try { tarefas.nova({ agente: item.agente, pedido: item.pedido, origem: 'agenda', agenda: item.id }); } catch (e) { aviso = `Agenda: ${e.message}`; }
+  try { rodarDaAgenda(item); } catch (e) { aviso = `Agenda: ${e.message}`; }
 }
 
 function desligar() {
@@ -151,6 +186,13 @@ function desligar() {
 }
 
 const ACOES = {
+  '/api/modo': ({ pedir }) => {
+    if (typeof pedir !== 'boolean') throw new Error('Diga se é para pedir aprovação.');
+    pedirAprovacao = pedir;
+    // o que já estava esperando segue a regra nova
+    if (!pedir) aprovacoes.abertos().forEach(decidirSozinha);
+    else aprovacoes.abertos().forEach((p) => { delete p.porque; });
+  },
   '/api/desligar': () => desligar(),
   '/api/reuniao/iniciar': () => {
     if (reuniao.aberta) throw new Error('A reunião já está aberta.');
@@ -188,7 +230,7 @@ const ACOES = {
     if (!ligada) throw new Error('A central está desligada.');
     const item = agenda.ler().find((i) => i.id === id);
     if (!item) throw new Error('Tarefa agendada não encontrada.');
-    tarefas.nova({ agente: item.agente, pedido: item.pedido, origem: 'agenda', agenda: item.id });
+    rodarDaAgenda(item);
   },
   '/api/decidir': ({ id, permitir }) => {
     if (!aprovacoes.decidir(id, permitir === true, permitir === true ? undefined : 'negado por você')) throw new Error('Esse pedido já foi resolvido.');
@@ -246,9 +288,11 @@ async function atender(req, res) {
       const p = aprovacoes.criar({
         tarefa: t.id, sessao: c.sessao ?? t.sessao, agente: c.agente ?? t.agente ?? undefined, idAgente: c.idAgente,
         ferramenta: String(c.ferramenta),
-        resumo: `${c.ferramenta} ${entrada.command ?? entrada.file_path ?? entrada.url ?? ''}`.trim(),
+        entrada,
+        resumo: `${c.ferramenta} ${entrada.command ?? entrada.file_path ?? entrada.url ?? entrada.subagent_type ?? ''}`.trim(),
         detalhe: (typeof entrada.command === 'string' ? entrada.command : JSON.stringify(entrada, null, 2)).slice(0, 20_000),
       });
+      decidirSozinha(p);
       publicar();
       return json(res, 200, { id: p.id });
     }
@@ -275,7 +319,7 @@ async function atender(req, res) {
   if (url === '/api/estado') return json(res, 200, atual);
   if (url === '/api/pedidos') {
     if (!temChave(req)) return json(res, 401, { erro: 'sem chave' });
-    return json(res, 200, aprovacoes.abertos().map((p) => ({ id: p.id, agente: p.agente, ferramenta: p.ferramenta, detalhe: p.detalhe, criado: p.criado })));
+    return json(res, 200, aprovacoes.abertos().map((p) => ({ id: p.id, agente: p.agente, ferramenta: p.ferramenta, detalhe: p.detalhe, criado: p.criado, porque: p.porque })));
   }
   if (url === '/eventos') {
     res.writeHead(200, { 'content-type': 'text/event-stream', 'cache-control': 'no-store' });

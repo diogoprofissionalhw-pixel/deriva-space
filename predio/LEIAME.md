@@ -18,15 +18,40 @@ O hook `predio/hooks/registrar.mjs` (ligado em `.claude/settings.json`) grava um
 - **Autônoma:** disparada pela agenda.
 - Sem sinal por 15 minutos, o agente volta a "parado".
 
+## Orquestrador
+
+`.claude/agents/orquestrador.md` distribui o trabalho e não faz a tarefa de ninguém. No terminal: `claude --agent orquestrador`.
+
+- **Marketing:** diretor-marketing → analista-skills-video → roteirista → captador-cenas → produtor-video → revisor-conteudo → publicador-instagram. Para em "Aguardando aprovação"; no máximo 2 devoluções do revisor.
+- **QA:** lider-qa (plano) → testadores do plano → relator-bugs → lider-qa (relatório).
+- **corretor-bugs:** só com o seu aval. No terminal o Claude Code pergunta; na central o pedido vai para **Sua mesa**, mesmo com "Pedir aprovação" desligado.
+
 ## Central
 
 - **LIGAR** pergunta: continuar o que foi interrompido ou começar com uma mensagem nova.
 - **DESLIGAR** encerra na hora as tarefas da central e o que elas abriram. Fechar a central faz o mesmo. Pedidos feitos no seu terminal não são afetados.
-- Cada tarefa é um `claude -p` (até 3 ao mesmo tempo). Sem perguntar, ela só lê dentro do projeto e escreve em `marketing/` ou `qa/`. O resto aparece em **Sua mesa** para aprovar (vale uma vez) ou negar; sem resposta em 30 minutos, é negado.
-- As tarefas não carregam suas permissões pessoais do Claude Code nem seus conectores (Gmail, Drive etc.).
+- Cada tarefa é um `claude -p` (até 3 ao mesmo tempo). Em "Nova tarefa", **Orquestrador** usa o agente; **Conversa livre** roda sem agente. Sem perguntar, ela só lê dentro do projeto e escreve em `marketing/` ou `qa/`. O resto aparece em **Sua mesa** para aprovar (vale uma vez) ou negar; sem resposta em 30 minutos, é negado.
+- As tarefas não carregam suas permissões pessoais do Claude Code nem seus conectores (Gmail, Drive etc.). Fora do QA, elas recebem só os plugins `motion-*` sincronizados na sua conta.
 - A chave de aprovação existe só na memória da central e no endereço impresso. Não a cole no chat de um agente nem rode a central por um agente.
-- **Agenda:** `predio/agenda.json` (os exemplos vêm desligados). Só roda com a central aberta e ligada; horário perdido não é reposto. `corretor-bugs` nunca entra na agenda.
+- **Agenda:** `predio/agenda.json` (os exemplos vêm desligados). Todo item roda como `claude -p --agent orquestrador` e precisa de `"fluxo": "marketing"` ou `"qa"`. Com `"agente"`, o orquestrador chama só ele; sem, roda o fluxo inteiro. Cabe uma tarefa do orquestrador por fluxo de cada vez. Só roda com a central aberta e ligada; horário perdido não é reposto. `corretor-bugs` nunca entra na agenda.
 - Cada tarefa gasta o uso do seu plano.
+
+## Pedir aprovação
+
+Interruptor no topo do painel esquerdo. **Toda central abre LIGADA** (nada fica salvo).
+
+- **LIGADO:** tudo que não é pré-liberado vai para a sua mesa.
+- **DESLIGADO:** a central aprova sozinha só o que reconhece como rotina (`nucleo/automatico.mjs`):
+  - ler dentro do projeto, `git status/log/diff/show`;
+  - criar e editar em `marketing/` e `qa/`;
+  - `npm run dev/build/preview/test/lint`, `npx tsc --noEmit`, `npx vitest run`;
+  - `node` de um script que está em `marketing/` ou `qa/`, com caminhos só nessas pastas;
+  - `npm install -D <pacote>` (altera `package.json`).
+- Todo o resto vai para a mesa, com o motivo no cartão.
+- Cada aprovação automática aparece em **Aprovadas sozinhas**, no histórico do agente e em `dados/aprovacoes-automaticas.jsonl`.
+- Vale só para as tarefas da central. O seu terminal não muda.
+
+**Limite:** um script é código. A central lê o texto dele (e o que ele importa) atrás de publicação, git, PR/issue e chaves, mas não tem como garantir o que ele faz ao rodar: um script em `qa/` poderia apagar ou alterar arquivos sem passar pela mesa. O mesmo vale para a instalação de um pacote. Se isso não for aceitável numa rodada, deixe LIGADO.
 
 ## Reunião
 

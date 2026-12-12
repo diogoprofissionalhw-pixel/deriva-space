@@ -12,6 +12,7 @@ import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 
 const RESTRITOS = new Set([
+  'orquestrador',
   // QA
   'lider-qa', 'testador-jogabilidade', 'analista-codigo-console', 'testador-visual-3d',
   'testador-desempenho', 'testador-equilibrio', 'testador-save-compatibilidade', 'relator-bugs',
@@ -205,6 +206,14 @@ try {
   const dados = JSON.parse(readFileSync(0, 'utf8'));
   agente = dados.agent_type;
   if (agente !== CORRETOR && !RESTRITOS.has(agente)) process.exit(0);
+  // o orquestrador só chama o corretor com o dono aprovando: no terminal vira pergunta, na central vai para a mesa
+  // (nas tarefas da central, quem pergunta é o predio/hooks/aprovar.mjs: aqui um "ask" viraria recusa sem passar pela mesa)
+  if (agente === 'orquestrador' && dados.tool_input?.subagent_type === CORRETOR && !process.env.PREDIO_SEGREDO) {
+    process.stdout.write(JSON.stringify({
+      hookSpecificOutput: { hookEventName: 'PreToolUse', permissionDecision: 'ask', permissionDecisionReason: 'O orquestrador quer chamar o corretor-bugs, que altera código e abre PR.' },
+    }));
+    process.exit(0);
+  }
   const entrada = dados.tool_input ?? {};
   const cwd = dados.cwd ?? RAIZ;
   if (typeof entrada.command === 'string') conferirComando(agente, entrada.command, cwd);

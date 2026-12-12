@@ -25,6 +25,7 @@ let recebidaEm = performance.now();
 let escolhido = null;
 let vista = 'geral';
 const inicio = Date.now();
+const entregues = new Map();
 
 const reuniao = criarReuniao({
   predio, camera, canvas, central,
@@ -118,6 +119,11 @@ function dirigir() {
       p.irPara(chave, dentro ? [...saida.caminho.slice(0, -1).reverse(), saida.porta, ...predio.rota(saida.porta, alvo)] : predio.rota(p.raiz.position, alvo));
     }
     predio.desenharTela(a.id, a);
+    // cada chamada do orquestrador vira um envelope, uma vez só
+    if (a.distribuindo && entregues.get(a.id) !== a.distribuindo.desde) {
+      entregues.set(a.id, a.distribuindo.desde);
+      predio.entregar(a.id, a.distribuindo.para);
+    }
 
     const filtrado = !filtros.areas.has(a.area)
       || (a.origem && !filtros[a.origem])
@@ -190,6 +196,7 @@ renderer.setAnimationLoop((ms) => {
   antes = ms;
   quadros++;
   dirigir();
+  predio.moverEnvelopes(dt);
   const altura = canvas.clientHeight;
   for (const p of predio.pessoas.values()) {
     p.animar(ms / 1000, dt);

@@ -43,6 +43,15 @@
   #balao.problema { border-color: #e2483d; }
   #balao[hidden], #faixa[hidden] { display: none; }
   #aviso { position: absolute; left: 12px; bottom: 10px; background: #000a; padding: 4px 9px; border-radius: 6px; pointer-events: none; }
+  button.interruptor { display: flex; justify-content: space-between; align-items: center; margin-top: 10px; border-width: 2px; font-weight: 600; }
+  button.interruptor.pedindo, button.interruptor.pedindo:hover:enabled { background: #1f6b47; border-color: #46c98c; }
+  button.interruptor.sozinha, button.interruptor.sozinha:hover:enabled { background: #9a5200; border-color: #ffb03a; }
+  #selo-modo { position: absolute; top: 52px; left: 50%; transform: translateX(-50%); width: max-content; max-width: 92%; text-align: center; padding: 7px 16px; border-radius: 20px; font-weight: 700; pointer-events: none; border: 2px solid #46c98c; background: #12351f; color: #c9f7de; }
+  #selo-modo.sozinha { font-size: 17px; border-color: #ffd08a; background: #b35f00; color: #fff; box-shadow: 0 4px 20px #0008; }
+  #selo-modo[hidden] { display: none; }
+  main.sozinha::after { content: ''; position: absolute; inset: 0; border: 6px solid #ff9d1f; pointer-events: none; }
+  #automaticas { max-height: 220px; overflow-y: auto; }
+  #automaticas .comando { font: 12px Consolas, monospace; overflow-wrap: anywhere; max-height: 54px; overflow: hidden; }
 </style>
 <script type="importmap">{ "imports": { "three": "/vendor/three/build/three.module.js", "three/addons/": "/vendor/three/addons/" } }</script>
 </head>
@@ -51,11 +60,14 @@
   <h1>Prédio dos Agentes</h1>
   <div id="conexao" class="fraco">conectando…</div>
   <button id="tela-cheia" title="Atalho: F (Esc sai)">⛶ Tela cheia (F)</button>
+  <div id="modo"></div>
   <h2>Central</h2>
   <div id="central"></div>
   <h2>Sua mesa</h2>
   <div id="mesa"></div>
   <div id="aviso-manual" class="fraco" hidden>Aprovações do seu terminal continuam no terminal.</div>
+  <h2>Aprovadas sozinhas</h2>
+  <div id="automaticas"></div>
   <h2>Agenda</h2>
   <div id="agenda"></div>
   <h2>Câmera</h2>
@@ -65,6 +77,7 @@
 </aside>
 <main>
   <canvas id="cena"></canvas>
+  <div id="selo-modo" hidden></div>
   <div id="faixa" hidden></div>
   <div id="balao" hidden></div>
   <div id="aviso">Arraste para girar · roda para zoom · botão direito para mover · clique numa pessoa</div>

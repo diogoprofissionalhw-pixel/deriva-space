@@ -55,7 +55,7 @@ export function criarCentral() {
   // ---------- diálogo de ligar / nova tarefa ----------
   function abrirDialogo(ligando) {
     const d = id('dialogo');
-    const agente = el('select', {}, el('option', { value: '', textContent: 'Orquestrador' }),
+    const agente = el('select', {}, el('option', { value: '', textContent: 'Conversa livre (sem agente)' }),
       ...central.agentes.map((a) => el('option', { value: a, textContent: nomeDe(a) })));
     const texto = el('textarea', { rows: 5, placeholder: 'O que você quer que seja feito?' });
     const fechar = () => d.close();
@@ -92,6 +92,29 @@ export function criarCentral() {
     desenhado = marca;
 
     const bloqueado = semAcesso;
+    const pedindo = central.pedirAprovacao;
+    preencher(id('modo'),
+      el('button', {
+        className: `interruptor ${pedindo ? 'pedindo' : 'sozinha'}`,
+        role: 'switch', ariaChecked: String(pedindo), disabled: bloqueado,
+        title: pedindo ? 'Clique para a central aprovar sozinha o trabalho rotineiro' : 'Clique para voltar a pedir aprovação',
+        onclick: () => agir('/api/modo', { pedir: !pedindo }),
+      }, el('span', { textContent: 'Pedir aprovação' }), el('strong', { textContent: pedindo ? 'LIGADO' : 'DESLIGADO' })),
+      el('div', { className: 'fraco', textContent: pedindo
+        ? 'Tudo que não é pré-liberado vai para a sua mesa.'
+        : 'A rotina é aprovada sozinha. Publicar, git, PR/issue, apagar, src/, fora do projeto e senhas continuam na mesa.' }),
+    );
+    const selo = id('selo-modo');
+    selo.textContent = pedindo ? '🔒 Pedindo aprovação' : '⚡ APROVAÇÃO AUTOMÁTICA — a rotina passa sem você';
+    selo.className = pedindo ? 'pedindo' : 'sozinha';
+    selo.hidden = false;
+    id('cena').parentElement.classList.toggle('sozinha', !pedindo);
+    id('automaticas').replaceChildren(...(central.automaticas.length
+      ? central.automaticas.map((a) => el('div', { className: 'item' },
+        el('span', { className: 'fraco', textContent: `${new Date(a.t).toLocaleString('pt-BR')} · ${nomeDe(a.agente ?? 'orquestrador')} · ${a.ferramenta}` }),
+        el('div', { className: 'comando', textContent: a.detalhe }),
+      ))
+      : [el('div', { className: 'fraco', textContent: 'Nenhuma ainda.' })]));
     preencher(id('central'),
       el('button', {
         className: central.ligada ? 'desligar' : 'ligar',
@@ -115,6 +138,7 @@ export function criarCentral() {
       ...pedidos.map((p) => el('div', { className: 'cartao esperando' },
         el('strong', { textContent: nomeDe(p.agente ?? 'orquestrador') }),
         el('div', { textContent: `quer usar ${p.ferramenta}:` }),
+        p.porque && el('div', { className: 'fraco', textContent: `Ficou para você: ${p.porque}` }),
         el('pre', { textContent: p.detalhe }),
         el('button', { className: 'ligar', textContent: '✔ Aprovar (só esta vez)', onclick: () => agir('/api/decidir', { id: p.id, permitir: true }) }),
         el('button', { className: 'desligar', textContent: '✘ Negar', onclick: () => agir('/api/decidir', { id: p.id, permitir: false }) }),
@@ -131,7 +155,7 @@ export function criarCentral() {
       const quando = `${i.dias ? i.dias.map((d) => ['dom', 'seg', 'ter', 'qua', 'qui', 'sex', 'sáb'][d]).join(', ') : 'todo dia'} às ${i.horario}`;
       return el('div', { className: 'cartao' },
         el('label', {}, marcar, ` ${i.nome}`),
-        el('div', { className: 'fraco', textContent: `${nomeDe(i.agente)} · ${quando}` }),
+        el('div', { className: 'fraco', textContent: `Orquestrador → ${i.agente ? nomeDe(i.agente) : `fluxo ${i.fluxo}`} · ${quando}` }),
         central.ligada && !central.reuniao && el('button', { textContent: 'Rodar agora', disabled: bloqueado, onclick: () => agir('/api/rodar', { id: i.id }) }),
       );
     }));

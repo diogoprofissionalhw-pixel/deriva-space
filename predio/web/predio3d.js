@@ -2,6 +2,7 @@
 import * as THREE from 'three';
 import { Construtor, mat, liso, quadro, quebrar, texturaTexto, CILINDRO, ESFERA } from './kit.js';
 import { Pessoa } from './pessoa.js';
+import { nomeDe } from './textos.js';
 
 export const ALTURA = 6.2;
 export const ANDARES = { terreo: 0, qa: ALTURA, marketing: ALTURA * 2, cobertura: ALTURA * 3 };
@@ -89,6 +90,7 @@ export class Predio {
     this.telas = new Map();
     this.pessoas = new Map();
     this.lugares = new Map();
+    this.envelopes = [];
     this.vagas = {};
     this.mats = {
       posters: [poster('DERIVA', 'novo vídeo', '#ff7a59', '#7b3fa0'), poster('HYDRA', 'o guardião', '#39c6c0', '#27407a'), poster('VESPER', 'noite viva', '#8a4fd0', '#1f9d6b')],
@@ -454,6 +456,34 @@ export class Predio {
     return pontos;
   }
 
+  /** Um envelope sai da mesa de quem distribui e pousa na de quem recebe. */
+  entregar(de, para) {
+    const a = this.lugares.get(de)?.mesa;
+    const b = this.lugares.get(para)?.mesa;
+    if (!a || !b) return;
+    const envelope = new THREE.Group();
+    const papel = new THREE.Mesh(new THREE.BoxGeometry(0.9, 0.6, 0.08), new THREE.MeshBasicMaterial({ color: 0xfff1c9 }));
+    const lacre = new THREE.Mesh(ESFERA, new THREE.MeshBasicMaterial({ color: 0xf2a01e }));
+    lacre.scale.setScalar(0.13);
+    lacre.position.z = 0.07;
+    envelope.add(papel, lacre);
+    envelope.scale.setScalar(1.7);
+    this.cena.add(envelope);
+    this.envelopes.push({ envelope, de: v(a.x, a.y + 2, a.z + 3), para: v(b.x, b.y + 2, b.z + 3), t: 0 });
+  }
+
+  moverEnvelopes(dt) {
+    this.envelopes = this.envelopes.filter((e) => {
+      e.t = Math.min(e.t + dt / 3, 1);
+      e.envelope.position.lerpVectors(e.de, e.para, e.t);
+      e.envelope.position.y += Math.sin(e.t * Math.PI) * 2;
+      e.envelope.rotation.z = Math.sin(e.t * Math.PI * 4) * 0.25;
+      if (e.t < 1) return true;
+      this.cena.remove(e.envelope);
+      return false;
+    });
+  }
+
   desenharTela(id, ator) {
     const tela = this.telas.get(id);
     if (tela) this.desenhar(tela, ator);
@@ -461,10 +491,12 @@ export class Predio {
 
   /** Monitor: faixa com o estado e a tarefa em letra grande. */
   desenhar(tela, ator) {
-    const linha = ator.estado === 'erro' ? ator.resultado ?? 'Parou com erro'
+    const distribui = ator.distribuindo && ator.estado === 'trabalhando';
+    const linha = distribui ? `para ${nomeDe(ator.distribuindo.para)}`
+      : ator.estado === 'erro' ? ator.resultado ?? 'Parou com erro'
       : ator.estado === 'esperando' ? ator.pedido
       : ator.tarefa ?? 'Trabalhando';
-    const chave = ator.estado === 'parado' ? 'parado' : `${ator.estado}|${linha}|${ator.origem}`;
+    const chave = ator.estado === 'parado' ? 'parado' : `${ator.estado}|${distribui}|${linha}|${ator.origem}`;
     if (chave === tela.chave) return;
     tela.chave = chave;
     tela.malha.material.map?.dispose();
@@ -490,7 +522,8 @@ export class Predio {
       g.fillStyle = '#fff';
       g.font = '800 40px system-ui';
       g.textAlign = 'left';
-      g.fillText(titulo, 14, 46);
+      if (distribui) g.font = '800 30px system-ui';
+      g.fillText(distribui ? 'DISTRIBUINDO' : titulo, 14, 44);
       if (ator.origem) {
         g.textAlign = 'right';
         g.font = '700 30px system-ui';

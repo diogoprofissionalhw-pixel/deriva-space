@@ -10,11 +10,11 @@ mkdirSync(pasta, { recursive: true });
 const arquivo = path.join(pasta, 'eventos.jsonl');
 writeFileSync(arquivo, '');
 
-const emitir = (ev, s, ag, extra = {}) => appendFileSync(arquivo, JSON.stringify({ t: Date.now(), ev, s, ag, aid: ag && !extra.tarefa ? `a-${ag}` : undefined, ...extra }) + '\n');
-const chamar = (ag, desc) => { emitir('PreToolUse', 'principal', undefined, { f: 'Agent', alvo: ag, desc, d: desc }); emitir('SubagentStart', 'principal', ag); };
+const emitir = (ev, s, ag, extra = {}) => appendFileSync(arquivo, JSON.stringify({ t: Date.now(), ev, s, ag, aid: ag && ag !== 'orquestrador' && !extra.tarefa ? `a-${ag}` : undefined, ...extra }) + '\n');
+const chamar = (ag, desc) => { emitir('PreToolUse', 'principal', 'orquestrador', { f: 'Agent', alvo: ag, desc, d: desc }); emitir('SubagentStart', 'principal', ag); };
 const usar = (ag, f, d, extra = {}, s = 'principal') => { emitir('PreToolUse', s, ag, { f, d, ...extra }); emitir('PostToolUse', s, ag, { f, d, ...extra }); };
 
-emitir('UserPromptSubmit', 'principal', undefined, { desc: 'Preparar o vídeo sobre o Ermitão-Guardião e revisar o save' });
+emitir('UserPromptSubmit', 'principal', 'orquestrador', { desc: 'Preparar o vídeo sobre o Ermitão-Guardião e revisar o save' });
 chamar('roteirista', 'Roteiro do vídeo do Ermitão-Guardião');
 usar('roteirista', 'Write', 'marketing/roteiros/exemplo.md', { arq: 'marketing/roteiros/exemplo.md' });
 chamar('testador-save-compatibilidade', 'Testar save e carregamento');

@@ -2,7 +2,7 @@
 import assert from 'node:assert/strict';
 import { spawn, spawnSync } from 'node:child_process';
 import { mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
-import { request } from 'node:http';
+import { createServer, request } from 'node:http';
 import { tmpdir } from 'node:os';
 import path from 'node:path';
 import { after, before, test } from 'node:test';
@@ -15,8 +15,10 @@ const pasta = mkdtempSync(path.join(tmpdir(), 'predio-'));
 const LOG = path.join(pasta, 'falso.jsonl');
 const AGENDA = path.join(pasta, 'agenda.json');
 writeFileSync(AGENDA, JSON.stringify([
-  { id: 'um', agente: 'analista-metricas', horario: '09:00', ativa: false, pedido: 'feito' },
-  { id: 'proibido', agente: 'corretor-bugs', horario: '09:00', ativa: true, pedido: 'feito' },
+  { id: 'qa-inteiro', fluxo: 'qa', horario: '09:00', ativa: false, pedido: 'feito' },
+  { id: 'sem-fluxo', agente: 'roteirista', horario: '09:00', ativa: true, pedido: 'feito' },
+  { id: 'um', fluxo: 'marketing', agente: 'analista-metricas', horario: '09:00', ativa: false, pedido: 'feito' },
+  { id: 'proibido', fluxo: 'qa', agente: 'corretor-bugs', horario: '09:00', ativa: true, pedido: 'feito' },
 ]));
 const env = {
   ...process.env, PREDIO_PORTA: String(PORTA), PREDIO_DADOS: path.join(pasta, 'dados'), PREDIO_AGENDA: AGENDA,
@@ -120,13 +122,24 @@ test('falha vira erro', async () => {
 });
 
 test('agenda: corretor fora, ativar grava e "rodar agora" é autônoma', async () => {
-  assert.deepEqual((await estado()).agenda.map((i) => i.id), ['um']);
+  assert.deepEqual((await estado()).agenda.map((i) => i.id), ['qa-inteiro', 'um']);
   assert.equal((await post('/api/agenda', { id: 'um', ativa: true })).status, 200);
-  assert.equal((await estado()).agenda[0].ativa, true);
+  assert.equal((await estado()).agenda.find((i) => i.id === 'um').ativa, true);
   await post('/api/agenda', { id: 'um', ativa: false });
   assert.equal((await post('/api/rodar', { id: 'um' })).status, 200);
   await ultima('concluida');
   assert.equal((await estado()).tarefas.at(-1).origem, 'agenda');
+  assert.equal((await estado()).tarefas.at(-1).agente, 'orquestrador');
+  let feita = registro().filter((l) => l.args).at(-1);
+  assert.equal(sessaoDe(feita.args, '--agent'), 'orquestrador');
+  assert.equal(feita.pedido, 'Fluxo: marketing\nEtapa única: analista-metricas\nPedido: feito');
+  assert.deepEqual(feita.args.slice(feita.args.indexOf('--allowedTools') + 1), ['Edit(marketing/**)']);
+
+  assert.equal((await post('/api/rodar', { id: 'qa-inteiro' })).status, 200);
+  await ultima('concluida');
+  feita = registro().filter((l) => l.args).at(-1);
+  assert.equal(feita.pedido, 'Fluxo: qa\nFluxo completo\nPedido: feito');
+  assert.deepEqual(feita.args.slice(feita.args.indexOf('--allowedTools') + 1), ['Edit(qa/**)']);
 });
 
 test('reunião: pausa, uma única chamada haiku sem ferramentas, pergunta só leitura e retoma', async () => {
@@ -166,6 +179,36 @@ test('reunião: pausa, uma única chamada haiku sem ferramentas, pergunta só le
   assert.equal((await estado()).reuniao, null);
 });
 
+test('pedir aprovação: começa ligado; desligado aprova a rotina, registra, e o resto continua na mesa', async () => {
+  assert.equal((await estado()).pedirAprovacao, true);
+  assert.equal((await post('/api/modo', { pedir: false }, {})).status, 401);
+  assert.equal((await post('/api/modo', { pedir: 'nao' })).status, 400);
+  await post('/api/ligar', { modo: 'so' });
+
+  // ligado: até a rotina pede
+  await post('/api/nova', { agente: 'testador-desempenho', pedido: 'rotina' });
+  const [na] = await ate(async () => { const l = await pedidos(); return l.length && l; }, 'pedido na mesa');
+  assert.equal(na.detalhe, 'git status');
+  // desligar o modo resolve o que já esperava
+  assert.equal((await post('/api/modo', { pedir: false })).status, 200);
+  await ultima('concluida');
+  assert.equal(registro().filter((l) => l.decisao).at(-1).decisao, 'allow');
+
+  await post('/api/nova', { agente: 'testador-desempenho', pedido: 'rotina' });
+  await ultima('concluida');
+  assert.deepEqual(await pedidos(), []);
+  const feitas = (await estado()).automaticas;
+  assert.deepEqual(feitas.map((a) => a.detalhe), ['git status', 'git status']);
+  assert.equal(readFileSync(path.join(env.PREDIO_DADOS, 'aprovacoes-automaticas.jsonl'), 'utf8').trim().split('\n').length, 2);
+  await ate(() => readFileSync(path.join(env.PREDIO_DADOS, 'eventos.jsonl'), 'utf8').includes('"auto":true'), 'evento no histórico');
+
+  await post('/api/nova', { agente: 'testador-desempenho', pedido: 'aprovar' });
+  const [p] = await ate(async () => { const l = await pedidos(); return l.length && l; }, 'git push na mesa');
+  assert.equal(p.porque, 'git push');
+  await post('/api/decidir', { id: p.id, permitir: false });
+  await ultima('concluida');
+});
+
 test('se a central cair, a próxima encerra o que sobrou', async () => {
   const antes = registro().filter((l) => l.neto).length;
   await post('/api/nova', { agente: 'roteirista', pedido: 'dormir' });
@@ -177,6 +220,7 @@ test('se a central cair, a próxima encerra o que sobrou', async () => {
   await abrir();
   await ate(() => !vivo(pid) && !vivo(neto), 'sobras encerradas');
   assert.equal((await estado()).ligada, false);
+  assert.equal((await estado()).pedirAprovacao, true, 'abre sempre pedindo');
   const ultimaTarefa = (await estado()).tarefas.at(-1);
   assert.deepEqual([ultimaTarefa.agente, ultimaTarefa.status], ['roteirista', 'interrompida']);
 });
@@ -187,4 +231,36 @@ test('sem central, o hook nega', () => {
     env: { ...process.env, PREDIO_CENTRAL: 'http://127.0.0.1:9', PREDIO_SEGREDO: 'x' },
   });
   assert.equal(JSON.parse(r.stdout).hookSpecificOutput.decision.behavior, 'deny');
+});
+
+test('o corretor-bugs chamado pelo orquestrador sempre pergunta ao dono', () => {
+  const guarda = (agente, subagent_type) => spawnSync(process.execPath, [path.join(testes, '..', '..', '.claude', 'hooks', 'guard-writes.mjs')], {
+    input: JSON.stringify({ agent_type: agente, tool_name: 'Agent', tool_input: { subagent_type } }), encoding: 'utf8',
+  });
+  const pede = guarda('orquestrador', 'corretor-bugs');
+  assert.equal(JSON.parse(pede.stdout).hookSpecificOutput.permissionDecision, 'ask');
+  for (const r of [guarda('orquestrador', 'roteirista'), guarda(undefined, 'corretor-bugs')]) assert.deepEqual([r.status, r.stdout], [0, '']);
+});
+
+test('o hook da central só segura o corretor chamado pelo orquestrador, e nega sem central', () => {
+  const hook = (subagent_type) => spawnSync(process.execPath, [path.join(testes, '..', 'hooks', 'aprovar.mjs')], {
+    input: JSON.stringify({ hook_event_name: 'PreToolUse', agent_type: 'orquestrador', tool_name: 'Agent', tool_input: { subagent_type } }), encoding: 'utf8',
+    env: { ...process.env, PREDIO_CENTRAL: 'http://127.0.0.1:9', PREDIO_SEGREDO: 'x' },
+  });
+  assert.equal(hook('roteirista').stdout, '');
+  assert.equal(JSON.parse(hook('corretor-bugs').stdout).hookSpecificOutput.permissionDecision, 'deny');
+});
+
+test('aprovado na mesa, o hook libera o corretor no formato do PreToolUse', async () => {
+  const falsa = createServer((req, res) => res.end(JSON.stringify(req.method === 'POST' ? { id: 'p1' } : { decisao: 'allow' })));
+  await new Promise((ok) => falsa.listen(0, '127.0.0.1', ok));
+  const filho = spawn(process.execPath, [path.join(testes, '..', 'hooks', 'aprovar.mjs')], {
+    env: { ...process.env, PREDIO_CENTRAL: `http://127.0.0.1:${falsa.address().port}`, PREDIO_SEGREDO: 'x' },
+  });
+  let saida = '';
+  filho.stdout.on('data', (d) => { saida += d; });
+  filho.stdin.end(JSON.stringify({ hook_event_name: 'PreToolUse', agent_type: 'orquestrador', tool_name: 'Agent', tool_input: { subagent_type: 'corretor-bugs' } }));
+  await new Promise((ok) => filho.on('close', ok));
+  falsa.close();
+  assert.equal(JSON.parse(saida).hookSpecificOutput.permissionDecision, 'allow');
 });

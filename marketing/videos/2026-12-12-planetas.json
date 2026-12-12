@@ -1,0 +1,19 @@
+{
+  "saida": "2026-12-12-planetas.mp4",
+  "clipes": [
+    { "arquivo": "../cenas/2026-12-12-planetas/cinza.mp4", "inicio": 1.2, "dur": 2 },
+    { "arquivo": "../cenas/2026-12-12-planetas/cinza.mp4", "inicio": 4.6, "dur": 4 },
+    { "arquivo": "../cenas/2026-12-12-planetas/hydra.mp4", "inicio": 1.2, "dur": 4 },
+    { "arquivo": "../cenas/2026-12-12-planetas/vesper.mp4", "inicio": 0.4, "dur": 4 },
+    { "arquivo": "../cenas/2026-12-12-planetas/vesper.mp4", "inicio": 2, "dur": 4, "cor": "drawbox=c=black@0.4:t=fill" }
+  ],
+  "textos": [
+    { "texto": "Você está à deriva.", "de": 0.3, "ate": 2, "y": 860, "tam": 82 },
+    { "texto": "CINZA", "de": 2.3, "ate": 5.8, "y": 1400, "tam": 110, "espaco": 14 },
+    { "texto": "HYDRA", "de": 6.3, "ate": 9.8, "y": 1400, "tam": 110, "espaco": 14 },
+    { "texto": "VESPER", "de": 10.3, "ate": 13.8, "y": 1400, "tam": 110, "espaco": 14 },
+    { "texto": "DERIVA", "de": 14.1, "ate": 18, "y": 600, "tam": 170, "peso": 700, "espaco": 22 },
+    { "texto": "Explore. Construa. Sobreviva.\nCo-op até 4 jogadores.", "de": 15.3, "ate": 18, "y": 900, "tam": 54, "peso": 500 },
+    { "texto": "Siga o perfil", "de": 15.3, "ate": 18, "y": 1500, "tam": 56 }
+  ]
+}

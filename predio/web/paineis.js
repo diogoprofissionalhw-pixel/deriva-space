@@ -84,6 +84,7 @@ export function desenharPaineis(foto, escolhido, agora, aoEscolher) {
       a.acao && el('div', '', `Agora: ${a.acao}`),
       a.pedido && el('div', '', `Pede: ${a.pedido}`),
       a.passandoPara && el('div', '', `Levando a tarefa para ${nomeDe(a.passandoPara)}`),
+      a.distribuindo && el('div', '', `Distribuindo para ${nomeDe(a.distribuindo.para)}`),
       a.resultado && el('div', '', `Último resultado: ${a.resultado}`),
       el('h2', '', 'O que fez'),
       ...(historico.length ? historico : [el('div', 'fraco', 'Sem eventos desde que o registro começou.')]),

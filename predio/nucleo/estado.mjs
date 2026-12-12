@@ -3,6 +3,7 @@ export const ORQUESTRADOR = 'orquestrador';
 const SEM_SINAL = 15 * 60_000;
 const ERRO_DURA = 30 * 60_000;
 const PASSANDO_DURA = 14_000;
+const DISTRIBUINDO_DURA = 9_000;
 const VISITANTE_SAI = 2 * 60_000;
 const PRIORIDADE = { esperando: 4, erro: 3, trabalhando: 2, parado: 1 };
 
@@ -11,7 +12,7 @@ export function criarEstado(agentes) {
   const novo = (id, area) => ({ id, area, instancias: new Map(), historico: [], arquivos: new Map() });
   atores.set(ORQUESTRADOR, novo(ORQUESTRADOR, 'direcao'));
   for (const a of agentes) atores.set(a.nome, novo(a.nome, a.area));
-  return { atores, pedidos: new Map(), terminou: new Map(), novo, dia: { data: '', concluidas: 0, erros: 0 } };
+  return { atores, pedidos: new Map(), terminou: new Map(), distribuidas: new Set(), novo, dia: { data: '', concluidas: 0, erros: 0 } };
 }
 
 function ator(estado, id) {
@@ -76,7 +77,8 @@ export function aplicar(estado, ev) {
       anotar(a, ev, `Começou: ${i.tarefa ?? 'uma tarefa'}`);
       // quem terminou há pouco na mesma sessão "passa a tarefa" para este
       const antes = estado.terminou.get(ev.s);
-      if (antes && antes.id !== a.id && ev.t - antes.t < 10 * 60_000) {
+      // quando o orquestrador distribui, a tarefa sai da cobertura, não do colega
+      if (antes && !estado.distribuidas.has(ev.s) && antes.id !== a.id && ev.t - antes.t < 10 * 60_000) {
         const de = ator(estado, antes.id);
         de.passando = { para: a.id, desde: ev.t };
         anotar(de, ev, `Passou a tarefa para ${a.id}`);
@@ -91,6 +93,10 @@ export function aplicar(estado, ev) {
         const k = `${ev.s}:${ev.alvo}`;
         if (!estado.pedidos.has(k)) estado.pedidos.set(k, []);
         estado.pedidos.get(k).push(ev.desc);
+        if (ev.ag === ORQUESTRADOR) {
+          a.distribuindo = { para: ev.alvo, desde: ev.t };
+          estado.distribuidas.add(ev.s);
+        }
         anotar(a, ev, `Chamou ${ev.alvo}: ${ev.desc ?? ''}`);
       }
       break;
@@ -124,7 +130,7 @@ export function aplicar(estado, ev) {
       break;
     case 'Decisao':
       trabalhar();
-      anotar(a, ev, `Você ${ev.ok ? 'aprovou' : 'negou'}: ${ev.d ?? ''}`);
+      anotar(a, ev, `${ev.auto ? 'Aprovado automaticamente' : `Você ${ev.ok ? 'aprovou' : 'negou'}`}: ${ev.d ?? ''}`);
       break;
     case 'TarefaFim':
     case 'TarefaInterrompida':
@@ -187,6 +193,7 @@ export function fotografar(estado, agora) {
       resultado: comResultado?.resultado,
       passandoPara: passando,
       falhou: a.falha && agora - a.falha < 6000 ? true : undefined,
+      distribuindo: a.distribuindo && agora - a.distribuindo.desde < DISTRIBUINDO_DURA ? a.distribuindo : undefined,
       instancias: ativas,
       historico: a.historico.slice(-25),
       arquivos: [...a.arquivos].sort((x, y) => y[1] - x[1]).slice(0, 15).map(([arquivo, t]) => ({ arquivo, t })),

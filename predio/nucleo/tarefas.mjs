@@ -1,7 +1,8 @@
 // Tarefas que a central dispara com `claude -p`: abrir, acompanhar, interromper e retomar.
 import { spawn } from 'node:child_process';
 import { randomBytes, randomUUID } from 'node:crypto';
-import { appendFileSync, mkdirSync, readFileSync, writeFileSync } from 'node:fs';
+import { appendFileSync, existsSync, mkdirSync, readdirSync, readFileSync, writeFileSync } from 'node:fs';
+import { homedir } from 'node:os';
 import path from 'node:path';
 import { anotarFamilia, matarFamilia } from './processos.mjs';
 import { curto, mascarar } from './resumo.mjs';
@@ -16,6 +17,21 @@ export function liberado(area) {
   if (area === 'marketing') return ['Edit(marketing/**)'];
   if (area === 'qa') return ['Edit(qa/**)'];
   return ['Edit(marketing/**)', 'Edit(qa/**)'];
+}
+
+/**
+ * As tarefas não carregam as configurações pessoais, então as skills de motion ficariam
+ * de fora. Entram só esses plugins, sem permissões, hooks ou conectores seus.
+ */
+export function pluginsDeMotion(base = path.join(homedir(), '.claude', 'plugins', 'synced')) {
+  if (!existsSync(base)) return [];
+  return readdirSync(base).flatMap((conta) => {
+    try {
+      return readdirSync(path.join(base, conta), { withFileTypes: true })
+        .filter((e) => e.isDirectory() && /^motion-/.test(e.name))
+        .map((e) => path.join(base, conta, e.name));
+    } catch { return []; }
+  });
 }
 
 export class Tarefas {
@@ -48,35 +64,37 @@ export class Tarefas {
 
   interrompidas() { return this.lista.filter((t) => t.status === 'interrompida'); }
 
-  nova({ agente, pedido, origem, agenda }) {
+  nova({ agente, pedido, origem, agenda, fluxo }) {
     const conhecido = !agente || this.agentes.some((a) => a.nome === agente);
     if (!conhecido) throw new Error(`Agente desconhecido: ${agente}`);
     if (!String(pedido ?? '').trim()) throw new Error('Escreva o que o agente deve fazer.');
-    this.conferirVaga(agente);
+    this.conferirVaga(agente, fluxo);
     const t = {
       id: randomUUID().slice(0, 8), agente: agente || null, pedido: String(pedido).slice(0, 4000),
-      origem, agenda, sessao: randomUUID(), status: 'rodando', criada: Date.now(),
+      origem, agenda, fluxo, sessao: randomUUID(), status: 'rodando', criada: Date.now(),
     };
     this.lista.push(t);
     this.abrir(t, false);
     return t;
   }
 
-  conferirVaga(agente) {
+  /** Uma tarefa por agente; o orquestrador pode ter uma de cada fluxo ao mesmo tempo. */
+  conferirVaga(agente, fluxo) {
     const rodando = this.lista.filter((t) => t.status === 'rodando');
     if (rodando.length >= MAXIMO) throw new Error(`Já há ${MAXIMO} tarefas rodando. Espere uma terminar.`);
-    if (rodando.some((t) => (t.agente ?? '') === (agente ?? ''))) throw new Error('Esse agente já está com uma tarefa em andamento.');
+    if (rodando.some((t) => (t.agente ?? '') === (agente ?? '') && (t.fluxo ?? '') === (fluxo ?? ''))) throw new Error('Esse agente já está com uma tarefa em andamento.');
   }
 
   retomar(t) {
-    this.conferirVaga(t.agente);
+    this.conferirVaga(t.agente, t.fluxo);
     t.status = 'rodando';
     this.abrir(t, true);
   }
 
   abrir(t, retomando) {
     const segredo = randomBytes(18).toString('hex');
-    const area = this.agentes.find((a) => a.nome === t.agente)?.area;
+    // no orquestrador, quem limita o que é liberado é o fluxo pedido
+    const area = t.fluxo ?? this.agentes.find((a) => a.nome === t.agente)?.area;
     const falso = process.env.PREDIO_CLAUDE;
     const args = [
       ...(falso ? [falso] : []),
@@ -89,6 +107,7 @@ export class Tarefas {
       '--setting-sources', 'project',
       '--strict-mcp-config',
       '--settings', path.join(this.raiz, 'predio', 'hooks', 'autonomo.json'),
+      ...(area === 'qa' ? [] : pluginsDeMotion().flatMap((p) => ['--plugin-dir', p])),
       '--allowedTools', ...liberado(area),
     ];
     const env = { ...process.env, PREDIO_TAREFA: t.id, PREDIO_ORIGEM: t.origem, PREDIO_CENTRAL: this.urlCentral, PREDIO_SEGREDO: segredo };

@@ -26,10 +26,10 @@ if (args.includes('--system-prompt')) {
     anotar({ neto: neto.pid });
     setInterval(() => {}, 1000);
   } else terminar('continuei de onde parei');
-} else if (pedido.includes('aprovar')) {
+} else if (pedido.includes('aprovar') || pedido.includes('rotina')) {
   const hook = path.join(path.dirname(fileURLToPath(import.meta.url)), '..', 'hooks', 'aprovar.mjs');
   const r = spawnSync(process.execPath, [hook], {
-    input: JSON.stringify({ session_id: 'falsa', tool_name: 'Bash', tool_input: { command: 'git push origin main' } }),
+    input: JSON.stringify({ session_id: 'falsa', tool_name: 'Bash', tool_input: { command: pedido.includes('rotina') ? 'git status' : 'git push origin main' } }),
     encoding: 'utf8',
   });
   const decisao = JSON.parse(r.stdout).hookSpecificOutput.decision.behavior;

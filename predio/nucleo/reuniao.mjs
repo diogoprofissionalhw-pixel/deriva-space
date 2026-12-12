@@ -69,7 +69,7 @@ export class Reuniao {
   }
 
   iniciar() {
-    const todos = [ORQUESTRADOR, ...this.agentes.map((a) => a.nome)];
+    const todos = [...new Set([ORQUESTRADOR, ...this.agentes.map((a) => a.nome)])];
     const dados = Object.fromEntries(todos.map((id) => [id, this.dadosDe(id)]));
     const comAssunto = todos.filter((id) => dados[id].fez);
     const atual = {
@@ -107,7 +107,7 @@ export class Reuniao {
   perguntar(id, pergunta) {
     const atual = this.atual;
     if (!atual) throw new Error('Não há reunião aberta.');
-    const agente = id === ORQUESTRADOR ? { nome: ORQUESTRADOR, descricao: '' } : this.agentes.find((a) => a.nome === id);
+    const agente = this.agentes.find((a) => a.nome === id) ?? (id === ORQUESTRADOR ? { nome: ORQUESTRADOR, descricao: '' } : undefined);
     if (!agente) throw new Error('Escolha um agente da lista.');
     const texto = String(pergunta ?? '').trim().slice(0, 2000);
     if (!texto) throw new Error('Escreva a pergunta.');

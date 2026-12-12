@@ -42,3 +42,10 @@ predio/dados/
 
 # imagens de referência dos testes ficam só na máquina
 qa/*/referencia/
+
+# marketing: planos e capturas temporárias
+marketing/trabalho/
+
+# marketing: vídeos e capturas ficam só na máquina (repositório público e pesados)
+marketing/**/*.mp4
+marketing/**/*.png

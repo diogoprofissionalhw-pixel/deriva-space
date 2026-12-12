@@ -1,19 +1,28 @@
-// Hook PermissionRequest só das tarefas da central: manda o pedido à mesa e espera o dono.
-// Qualquer falha nega.
+// Hook só das tarefas da central: manda o pedido à mesa e espera o dono. Qualquer falha nega.
+// PermissionRequest: tudo o que o Claude Code perguntaria.
+// PreToolUse: só o orquestrador chamando o corretor-bugs, que o Claude Code não perguntaria.
 import { readFileSync } from 'node:fs';
 
 const PRAZO = 31 * 60_000;
 
+let evento = 'PermissionRequest';
+
 function responder(behavior, message) {
   process.stdout.write(JSON.stringify({
-    hookSpecificOutput: { hookEventName: 'PermissionRequest', decision: behavior === 'allow' ? { behavior } : { behavior: 'deny', message } },
+    hookSpecificOutput: evento === 'PreToolUse'
+      ? { hookEventName: evento, permissionDecision: behavior, permissionDecisionReason: message }
+      : { hookEventName: evento, decision: behavior === 'allow' ? { behavior } : { behavior, message } },
   }));
 }
 
 try {
+  const dados = JSON.parse(readFileSync(0, 'utf8'));
+  if (dados.hook_event_name === 'PreToolUse') {
+    if (dados.agent_type !== 'orquestrador' || dados.tool_input?.subagent_type !== 'corretor-bugs') process.exit(0);
+    evento = 'PreToolUse';
+  }
   const { PREDIO_CENTRAL: central, PREDIO_SEGREDO: segredo } = process.env;
   if (!central || !segredo) throw new Error('sem central');
-  const dados = JSON.parse(readFileSync(0, 'utf8'));
   const cabecalhos = { 'content-type': 'application/json', 'x-predio-pedido': segredo };
   const criado = await fetch(`${central}/api/pedido`, {
     method: 'POST',

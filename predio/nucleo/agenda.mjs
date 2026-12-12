@@ -2,6 +2,11 @@
 import { readFileSync, writeFileSync } from 'node:fs';
 import { diaDe } from './estado.mjs';
 
+export const FLUXOS = new Set(['marketing', 'qa']);
+
+/** O texto que o orquestrador recebe. Sem `agente` no item, é o fluxo inteiro. */
+export const pedidoDoFluxo = ({ fluxo, agente, pedido }) => `Fluxo: ${fluxo}\n${agente ? `Etapa única: ${agente}` : 'Fluxo completo'}\nPedido: ${pedido}`;
+
 /** Agentes que nunca rodam sozinhos. */
 export const FORA_DA_AGENDA = new Set(['corretor-bugs']);
 
@@ -14,7 +19,7 @@ export class Agenda {
   ler() {
     try {
       const itens = JSON.parse(readFileSync(this.arquivo, 'utf8'));
-      return Array.isArray(itens) ? itens.filter((i) => i?.id && i.agente && i.pedido && !FORA_DA_AGENDA.has(i.agente)) : [];
+      return Array.isArray(itens) ? itens.filter((i) => i?.id && FLUXOS.has(i.fluxo) && i.pedido && !FORA_DA_AGENDA.has(i.agente)) : [];
     } catch { return []; }
   }
 

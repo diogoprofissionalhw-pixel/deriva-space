@@ -63,3 +63,19 @@ test('tarefa da central: nome estável, selo pelo tipo e nada reabre depois do f
   assert.equal(ver().estado, 'trabalhando');
   assert.equal(ver().origem, 'manual');
 });
+
+test('o orquestrador distribui da cobertura e ninguém passa tarefa de colega', () => {
+  const eventos = [
+    { ev: 'PreToolUse', ag: 'orquestrador', f: 'Agent', alvo: 'roteirista', desc: 'Roteiro' },
+    { ev: 'SubagentStart', ag: 'roteirista', aid: 'a1' },
+    { ev: 'SubagentStop', ag: 'roteirista', aid: 'a1', res: 'pronto' },
+    { ev: 'PreToolUse', ag: 'orquestrador', f: 'Agent', alvo: 'lider-qa', desc: 'Plano' },
+    { ev: 'SubagentStart', ag: 'lider-qa', aid: 'a2' },
+  ];
+  const r = rodar(eventos);
+  assert.equal(r.orquestrador.area, 'direcao');
+  assert.equal(r.orquestrador.estado, 'trabalhando');
+  assert.equal(r.orquestrador.distribuindo.para, 'lider-qa');
+  assert.equal(r.roteirista.estado, 'parado');
+  assert.equal(rodar(eventos, 60_000).orquestrador.distribuindo, undefined);
+});
