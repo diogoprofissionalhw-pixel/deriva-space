@@ -36,3 +36,6 @@ qa/prints/**
 !qa/prints/.gitkeep
 qa/*/prints/
 qa/*/tmp/
+
+# Prédio dos Agentes: eventos e estado ficam só na máquina
+predio/dados/

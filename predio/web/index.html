@@ -1,0 +1,60 @@
+<!DOCTYPE html>
+<html lang="pt-BR">
+<head>
+<meta charset="utf-8">
+<title>Prédio dos Agentes — Deriva</title>
+<link rel="icon" href="data:,">
+<style>
+  * { box-sizing: border-box; margin: 0; }
+  body { font: 13px/1.45 system-ui, sans-serif; background: #27335a; color: #dbe4f3; height: 100vh; display: grid; grid-template-columns: 196px 1fr 308px; grid-template-rows: 100%; overflow: hidden; }
+  aside { background: #131a2c; overflow-y: auto; padding: 12px; }
+  #esquerda { border-right: 1px solid #253150; }
+  #direita { border-left: 1px solid #253150; }
+  main { position: relative; min-width: 0; min-height: 0; }
+  canvas { position: absolute; inset: 0; display: block; width: 100%; height: 100%; }
+  h1 { font-size: 15px; margin-bottom: 2px; }
+  h2 { font-size: 11px; text-transform: uppercase; letter-spacing: .08em; color: #8393b8; margin: 16px 0 6px; }
+  button { width: 100%; text-align: left; padding: 7px 10px; margin-bottom: 5px; border: 1px solid #2c3a5e; border-radius: 7px; background: #1b2440; color: inherit; font: inherit; cursor: pointer; }
+  button:hover:enabled, button.ativo { background: #2b3a68; }
+  button:disabled { opacity: .45; cursor: default; }
+  label { display: block; padding: 2px 0; cursor: pointer; }
+  .fraco { color: #8393b8; }
+  .cartao { background: #19213a; border: 1px solid #27345a; border-radius: 8px; padding: 9px 10px; margin-bottom: 8px; overflow-wrap: anywhere; }
+  .cartao.clicavel { cursor: pointer; }
+  .cartao.esperando { border-color: #f0a533; }
+  .cartao.erro { border-color: #e2504c; }
+  .linha { display: flex; justify-content: space-between; gap: 8px; align-items: baseline; }
+  .selo { font-size: 10px; padding: 1px 6px; border-radius: 9px; border: 1px solid currentColor; text-transform: uppercase; white-space: nowrap; }
+  .selo.autonoma { color: #63d7c4; }
+  .selo.manual { color: #9db2ff; }
+  .item { border-top: 1px solid #222d4d; padding: 3px 0; }
+  #aviso { position: absolute; left: 12px; bottom: 10px; background: #000a; padding: 4px 9px; border-radius: 6px; pointer-events: none; }
+</style>
+<script type="importmap">{ "imports": { "three": "/vendor/three/build/three.module.js", "three/addons/": "/vendor/three/addons/" } }</script>
+</head>
+<body>
+<aside id="esquerda">
+  <h1>Prédio dos Agentes</h1>
+  <div id="conexao" class="fraco">conectando…</div>
+  <h2>Central</h2>
+  <button disabled title="Chega na fase 2">⏻ Liga / Desliga <span class="fraco">(fase 2)</span></button>
+  <button disabled title="Chega na fase 3">🗣 Reunião <span class="fraco">(fase 3)</span></button>
+  <h2>Câmera</h2>
+  <div id="vistas"></div>
+  <h2>Filtros</h2>
+  <div id="filtros"></div>
+  <h2>Sua mesa</h2>
+  <div id="mesa"></div>
+</aside>
+<main>
+  <canvas id="cena"></canvas>
+  <div id="aviso">Arraste para girar · roda para zoom · botão direito para mover · clique numa pessoa</div>
+</main>
+<aside id="direita">
+  <div id="detalhe"></div>
+  <h2>Funcionando agora</h2>
+  <div id="ativos"></div>
+</aside>
+<script type="module" src="/app.js"></script>
+</body>
+</html>
