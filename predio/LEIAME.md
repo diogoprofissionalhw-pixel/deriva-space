@@ -28,6 +28,13 @@ O hook `predio/hooks/registrar.mjs` (ligado em `.claude/settings.json`) grava um
 - **Agenda:** `predio/agenda.json` (os exemplos vêm desligados). Só roda com a central aberta e ligada; horário perdido não é reposto. `corretor-bugs` nunca entra na agenda.
 - Cada tarefa gasta o uso do seu plano.
 
+## Reunião
+
+- As tarefas da central pausam e voltam de onde pararam quando você encerra. O que foi pedido no seu terminal continua rodando.
+- Os resumos saem de **uma** chamada `claude -p` com Haiku, sem ferramentas, a partir dos eventos de hoje e dos arquivos produzidos. Quem não fez nada diz uma frase pronta, sem custo.
+- Cada pergunta é outra chamada Haiku, que só pode ler (`Read`, `Grep`, `Glob`). Ela não mexe na sessão do agente.
+- Durante a reunião não começam tarefas novas; horários da agenda que chegarem rodam quando ela terminar.
+
 ## Testar sem gastar uso
 
 ```
@@ -39,5 +46,5 @@ node predio/testes/prints.mjs            # eventos falsos e prints em predio/dad
 
 1. Prédio, painéis e eventos (pronta).
 2. Central com liga/desliga, agenda e aprovação pela mesa (pronta).
-3. Reunião.
+3. Reunião (pronta).
 4. Primeira pessoa.

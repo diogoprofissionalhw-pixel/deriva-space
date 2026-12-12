@@ -155,14 +155,18 @@ export class Predio {
     const meio = (x0 + x1) / 2;
     c.caixa([x1 - x0, 0.03, z1 - z0], [meio, 0.04, (z0 + z1) / 2], mat(0x5a4a7c));
     for (const x of [x0, x1]) c.caixa([0.06, h, z1 - z0], [x, h / 2, (z0 + z1) / 2], vidro);
-    c.caixa([x1 - x0, h, 0.04], [meio, h / 2, z1], mat(0xbfe0ff, { transparent: true, opacity: 0.07, depthWrite: false }));
-    for (let i = 0; i <= 5; i++) c.caixa([0.09, h, 0.09], [x0 + (i * (x1 - x0)) / 5, h / 2, z1], perfil);
-    c.caixa([x1 - x0 + 0.2, 0.16, 0.16], [meio, h, z1], perfil);
+    const f = new Construtor();
+    f.caixa([x1 - x0, h, 0.04], [meio, h / 2, z1], mat(0xbfe0ff, { transparent: true, opacity: 0.07, depthWrite: false }));
+    for (let i = 0; i <= 5; i++) f.caixa([0.09, h, 0.09], [x0 + (i * (x1 - x0)) / 5, h / 2, z1], perfil);
+    f.caixa([x1 - x0 + 0.2, 0.16, 0.16], [meio, h, z1], perfil);
     for (const x of [x0, x1]) c.caixa([0.12, 0.16, z1 - z0], [x, h, (z0 + z1) / 2], perfil);
     // porta
-    c.caixa([1.7, 0.1, 0.12], [x0 + 1.55, 2.6, z1 + 0.02], perfil);
-    for (const x of [x0 + 0.72, x0 + 2.38]) c.caixa([0.1, 2.6, 0.12], [x, 1.3, z1 + 0.02], perfil);
-    c.caixa([0.08, 0.4, 0.14], [x0 + 2.1, 1.25, z1 + 0.05], mat(0xf2c14e));
+    f.caixa([1.7, 0.1, 0.12], [x0 + 1.55, 2.6, z1 + 0.02], perfil);
+    for (const x of [x0 + 0.72, x0 + 2.38]) f.caixa([0.1, 2.6, 0.12], [x, 1.3, z1 + 0.02], perfil);
+    f.caixa([0.08, 0.4, 0.14], [x0 + 2.1, 1.25, z1 + 0.05], mat(0xf2c14e));
+    this.frenteSala = new THREE.Group();
+    f.fechar(this.frenteSala);
+    g.add(this.frenteSala);
     // mesa e cadeiras (18 lugares e a cabeceira)
     c.caixa([12, 0.14, 2.2], [7.7, 0.9, -2.3], madeira);
     for (const x of [2.6, 7.7, 12.8]) c.caixa([0.4, 0.85, 1.3], [x, 0.43, -2.3], escura);
@@ -208,6 +212,20 @@ export class Predio {
     this.pilha.position.set(-9.3, 1.14, -1.3);
     this.pilha.visible = false;
     g.add(this.lampada, this.halo, this.pilha);
+  }
+
+  /**
+   * Lugar na sala (0 = cabeceira, 1–9 fundo, 10–18 frente, de costas para a câmera).
+   * `caminho` entra pela porta e passa por trás das cadeiras.
+   */
+  lugarNaReuniao(n) {
+    const porta = v(0.75, 0, CORREDOR);
+    if (n === 0) return { porta, frente: -Math.PI / 2, caminho: [v(0.75, 0, 0.3), v(15, 0, 0.3), v(15, 0, -2.3), v(14.35, 0, -2.3)] };
+    const i = (n - 1) % 18;
+    const fundo = i < 9;
+    const x = 2.3 + (i % 9) * 1.35;
+    const corredor = fundo ? -5 : 0.3;
+    return { porta, frente: fundo ? 0 : Math.PI, fundo, coluna: i % 9, caminho: [v(0.75, 0, corredor), v(x, 0, corredor), v(x, 0, fundo ? -3.95 : -0.65)] };
   }
 
   acenderMesa(ligada, t) {

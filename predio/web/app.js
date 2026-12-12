@@ -3,6 +3,7 @@ import { Predio, ANDARES } from './predio3d.js';
 import { criarCamera, VISTAS } from './camera.js';
 import { desenharPaineis, montarControles } from './paineis.js';
 import { criarCentral } from './central.js';
+import { criarReuniao } from './reuniao.js';
 
 const COCHILO_DEPOIS = 10 * 60_000;
 const canvas = document.getElementById('cena');
@@ -17,7 +18,7 @@ cena.add(sol);
 
 const predio = new Predio(cena);
 const central = criarCentral();
-const { camera, ir, focar, atualizar } = criarCamera(canvas);
+const { camera, ir, focar, verSala, atualizar } = criarCamera(canvas);
 const filtros = { areas: new Set(['direcao', 'marketing', 'qa', 'visitante']), autonoma: true, manual: true, soAtivos: false };
 let foto = { agora: Date.now(), atores: [] };
 let recebidaEm = performance.now();
@@ -25,8 +26,16 @@ let escolhido = null;
 let vista = 'geral';
 const inicio = Date.now();
 
+const reuniao = criarReuniao({
+  predio, camera, canvas, central,
+  // chegaram todos: os andares de cima saem da frente e a câmera entra na sala
+  aoChegar: () => { vista = 'terreo'; marcarVista(vista); verSala(); },
+  aoMudar: () => {},
+});
+
 const agora = () => foto.agora + (performance.now() - recebidaEm);
 const escolher = (quem) => {
+  if (reuniao.aberta) { reuniao.escolher(quem); return; }
   escolhido = quem;
   // escolher alguém aproxima a câmera do escritório dele
   const p = predio.pessoas.get(quem);
@@ -52,16 +61,26 @@ function aplicarFoto(nova) {
     if (!predio.pessoas.has(a.id)) predio.adicionar(a.id, a.area, indice);
   }
   for (const quem of [...predio.pessoas.keys()]) if (!vistos.has(quem)) predio.remover(quem);
+  if (reuniao.receber(foto)) {
+    // começou ou acabou: volta a ver o prédio inteiro para acompanhar o caminho
+    escolhido = null;
+    vista = 'geral';
+    marcarVista(vista);
+    ir(vista);
+  }
   if (foto.resumo) {
     predio.resumoDoDia(foto.resumo);
     predio.quadroDeBugs(foto.resumo.bugs);
   }
   desenharPaineis(foto, escolhido, agora(), escolher);
+  central.atualizar(foto);
 }
 
 /** Decide onde cada um fica e o que faz, a partir da última foto. */
 function dirigir() {
   const t = agora();
+  predio.frenteSala.visible = !(reuniao.aberta && reuniao.chegaram);
+  let cadeira = 0;
   for (const a of foto.atores) {
     const p = predio.pessoas.get(a.id);
     const lugar = predio.lugares.get(a.id);
@@ -69,6 +88,20 @@ function dirigir() {
     let pose = 'cafe';
     let chave = 'cafe';
     p.levaPapel = false;
+    const naReuniao = reuniao.aberta && a.area !== 'visitante';
+    if (naReuniao) {
+      const assento = predio.lugarNaReuniao(cadeira++);
+      p.reuniao = assento;
+      p.pose = reuniao.falando === a.id ? 'falando' : 'reuniao';
+      p.falhou = false;
+      if (p.destino !== 'reuniao') p.irPara('reuniao', [...predio.rota(p.raiz.position, assento.porta), ...assento.caminho]);
+      p.raiz.visible = vista === 'geral' || p.raiz.position.y <= ANDARES[vista] + 0.5;
+      predio.desenharTela(a.id, a);
+      continue;
+    }
+    // sai da sala pela porta antes de voltar ao que fazia
+    const saida = p.reuniao && p.destino === 'reuniao' ? p.reuniao : null;
+    p.reuniao = null;
     if (a.estado === 'trabalhando') { alvo = lugar.mesa; pose = 'digitando'; chave = 'mesa'; }
     else if (a.estado === 'esperando') { alvo = lugar.aprovacao; pose = 'esperando'; chave = 'aprovacao'; }
     else if (a.estado === 'erro') { alvo = lugar.aprovacao; pose = 'erro'; chave = 'erro'; }
@@ -79,7 +112,11 @@ function dirigir() {
     } else if (t - (a.paradoDesde ?? inicio) > COCHILO_DEPOIS) { alvo = lugar.mesa; pose = 'cochilo'; chave = 'cochilo'; }
     p.pose = pose;
     p.falhou = a.falhou === true;
-    if (p.destino !== chave) p.irPara(chave, predio.rota(p.raiz.position, alvo));
+    if (p.destino !== chave) {
+      // só quem já entrou refaz o caminho até a porta
+      const dentro = saida && p.raiz.position.y < 0.1 && p.raiz.position.z < 1.1;
+      p.irPara(chave, dentro ? [...saida.caminho.slice(0, -1).reverse(), saida.porta, ...predio.rota(saida.porta, alvo)] : predio.rota(p.raiz.position, alvo));
+    }
     predio.desenharTela(a.id, a);
 
     const filtrado = !filtros.areas.has(a.area)
@@ -119,8 +156,10 @@ function redimensionar() {
   renderer.setSize(w, h, false);
   camera.aspect = w / h;
   camera.updateProjectionMatrix();
-  ir(vista, true);
+  if (reuniaoPronta()) verSala(true);
+  else ir(vista, true);
 }
+function reuniaoPronta() { return reuniao.aberta && reuniao.chegaram && vista === 'terreo'; }
 new ResizeObserver(redimensionar).observe(canvas.parentElement);
 redimensionar();
 
@@ -145,6 +184,7 @@ renderer.setAnimationLoop((ms) => {
     p.ajustarPlaca(camera, altura);
   }
   atualizar(dt);
+  reuniao.quadro(performance.now());
   renderer.render(cena, camera);
 });
-window.__predio = { predio, camera, escolher, renderer, get quadros() { return quadros; }, get foto() { return foto; } };
+window.__predio = { predio, camera, escolher, reuniao, renderer, get quadros() { return quadros; }, get foto() { return foto; } };

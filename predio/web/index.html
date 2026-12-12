@@ -35,7 +35,12 @@
   a { color: #8fd3ff; }
   dialog { background: #131a2c; color: inherit; border: 1px solid #2c3a5e; border-radius: 10px; padding: 16px; width: 420px; margin: auto; }
   dialog::backdrop { background: #000a; }
-  dialog select, dialog textarea { width: 100%; margin-bottom: 6px; padding: 7px; background: #0d1220; color: inherit; border: 1px solid #2c3a5e; border-radius: 7px; font: inherit; }
+  dialog select, dialog textarea, #reuniao select, #reuniao textarea { width: 100%; margin-bottom: 6px; padding: 7px; background: #0d1220; color: inherit; border: 1px solid #2c3a5e; border-radius: 7px; font: inherit; }
+  #reuniao textarea { resize: vertical; }
+  #faixa { position: absolute; top: 10px; left: 50%; transform: translateX(-50%); background: #131a2cee; border: 1px solid #2c3a5e; border-radius: 8px; padding: 6px 14px; font-weight: 600; white-space: nowrap; pointer-events: none; }
+  #balao { position: absolute; transform: translate(-50%, -100%); width: max-content; max-width: min(360px, 70%); max-height: 45%; overflow-y: auto; background: #fff; color: #14203c; border: 3px solid #3b9be0; border-radius: 14px; padding: 10px 14px; font-size: 16px; line-height: 1.4; box-shadow: 0 6px 24px #0008; }
+  #balao.problema { border-color: #e2483d; }
+  #balao[hidden], #faixa[hidden] { display: none; }
   #aviso { position: absolute; left: 12px; bottom: 10px; background: #000a; padding: 4px 9px; border-radius: 6px; pointer-events: none; }
 </style>
 <script type="importmap">{ "imports": { "three": "/vendor/three/build/three.module.js", "three/addons/": "/vendor/three/addons/" } }</script>
@@ -58,12 +63,17 @@
 </aside>
 <main>
   <canvas id="cena"></canvas>
+  <div id="faixa" hidden></div>
+  <div id="balao" hidden></div>
   <div id="aviso">Arraste para girar · roda para zoom · botão direito para mover · clique numa pessoa</div>
 </main>
 <aside id="direita">
-  <div id="detalhe"></div>
-  <h2>Funcionando agora</h2>
-  <div id="ativos"></div>
+  <div id="normal">
+    <div id="detalhe"></div>
+    <h2>Funcionando agora</h2>
+    <div id="ativos"></div>
+  </div>
+  <div id="reuniao" hidden></div>
 </aside>
 <dialog id="dialogo"></dialog>
 <script type="module" src="/app.js"></script>

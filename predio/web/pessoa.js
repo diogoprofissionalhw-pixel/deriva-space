@@ -148,7 +148,7 @@ export class Pessoa {
     if (andando) {
       const alvo = this.rota[0];
       const d = alvo.clone().sub(this.raiz.position);
-      const passo = (Math.abs(d.y) > 0.01 ? 6 : 3.6) * dt;
+      const passo = (Math.abs(d.y) > 0.01 ? 6 : 3.6) * (this.reuniao ? 1.6 : 1) * dt;
       if (d.length() <= passo) {
         this.raiz.position.copy(alvo);
         this.rota.shift();
@@ -156,14 +156,20 @@ export class Pessoa {
         this.raiz.position.addScaledVector(d.normalize(), passo);
         if (Math.abs(d.x) + Math.abs(d.z) > 0.01) this.corpo.rotation.y = Math.atan2(d.x, d.z);
       }
-    } else this.corpo.rotation.y = 0;
+    } else this.corpo.rotation.y = this.reuniao?.frente ?? 0;
 
     const pose = andando ? 'andando' : this.pose;
     const w = t + this.fase;
-    const sentado = pose === 'digitando' || pose === 'cochilo';
+    const naSala = pose === 'reuniao' || pose === 'falando';
+    const sentado = pose === 'digitando' || pose === 'cochilo' || naSala;
     this.corpo.position.y = sentado ? -0.2 : 0;
     // sentado fica mais ao fundo; o nome vem para a frente para alinhar com os vizinhos
-    this.placa.position.z = sentado ? 2.9 : 0;
+    this.placa.position.z = sentado && !naSala ? 2.9 : 0;
+    // na sala, os nomes se alternam em altura; a fileira da frente leva o nome embaixo
+    const lugar = this.reuniao;
+    this.placa.position.y = !naSala ? 2.02 : lugar.fundo === false ? 0.05 - (lugar.coluna % 2) * 0.5 : 1.95 + ((lugar.coluna ?? 0) % 2) * 0.6;
+    this.placa.position.z = naSala && lugar.fundo === false ? 0.6 : this.placa.position.z;
+    this.placa.material.depthTest = !naSala;
     this.pernas.forEach((p, n) => {
       p.rotation.x = sentado ? -Math.PI / 2 : andando ? Math.sin(w * 9 + n * Math.PI) * 0.6 : 0;
       p.userData.canela.rotation.x = sentado ? Math.PI / 2 : andando ? Math.max(0, Math.sin(w * 9 + n * Math.PI + 1.6)) * 0.6 : 0;
@@ -176,8 +182,8 @@ export class Pessoa {
     // o acessório vai na mão esquerda; sentado, fica em cima da mesa
     if (this.objeto) {
       if (sentado) {
-        if (this.objeto.parent !== this.raiz) this.raiz.add(this.objeto);
-        this.objeto.position.set(-0.68, 1.04, 0.72);
+        if (this.objeto.parent !== this.corpo) this.corpo.add(this.objeto);
+        this.objeto.position.set(-0.55, 1.26, 0.72);
       } else {
         if (this.objeto.parent !== e) e.add(this.objeto);
         this.objeto.position.set(-0.08, -0.56, 0.12);
@@ -188,6 +194,13 @@ export class Pessoa {
       e.rotation.x = -1.15 + Math.sin(w * 13) * 0.12;
       d.rotation.x = -1.15 + Math.sin(w * 13 + 2) * 0.12;
       this.cabeca.rotation.x = 0.18 + Math.sin(w * 1.3) * 0.04;
+    } else if (pose === 'reuniao') {
+      e.rotation.x = d.rotation.x = -0.95;
+      this.cabeca.rotation.y = Math.sin(w * 0.5) * 0.45;
+    } else if (pose === 'falando') {
+      e.rotation.x = -1.1 + Math.sin(w * 5) * 0.35;
+      d.rotation.x = -1.1 + Math.sin(w * 4 + 2) * 0.35;
+      this.cabeca.rotation.x = Math.sin(w * 7) * 0.09;
     } else if (pose === 'cochilo') {
       this.tronco.rotation.x = 0.5 + Math.sin(w * 1.4) * 0.03;
       this.cabeca.rotation.x = 0.45;
@@ -211,12 +224,12 @@ export class Pessoa {
     }
 
     const balao = this.pose === 'esperando' ? '?' : this.pose === 'erro' ? '!' : this.levaPapel ? '⇢' : pose === 'cochilo' ? 'z' : null;
-    this.balao.visible = balao !== null;
+    this.balao.visible = balao !== null && !this.reuniao;
     if (balao) {
       this.balao.material = balaoMat(balao);
       this.balao.position.y = 1.55 + Math.sin(w * 3) * 0.08;
     }
-    this.alerta.visible = this.pose === 'erro' || this.falhou === true;
+    this.alerta.visible = !this.reuniao && (this.pose === 'erro' || this.falhou === true);
     this.alerta.material.opacity = 0.35 + Math.sin(t * 8) * 0.3;
   }
 }

@@ -13,6 +13,7 @@ import { Aprovacoes } from './nucleo/aprovacoes.mjs';
 import { aplicar, criarEstado, diaDe, fotografar } from './nucleo/estado.mjs';
 import { pendencias } from './nucleo/pendencias.mjs';
 import { curto } from './nucleo/resumo.mjs';
+import { Reuniao } from './nucleo/reuniao.mjs';
 import { Tarefas } from './nucleo/tarefas.mjs';
 
 const PREDIO = path.dirname(fileURLToPath(import.meta.url));
@@ -56,9 +57,13 @@ function acompanhar() {
 const aprovacoes = new Aprovacoes((p) => {
   const t = tarefas.lista.find((x) => x.id === p.tarefa);
   // pedido cancelado por DESLIGAR não é uma decisão sua
-  if (t && p.motivo !== 'tarefa interrompida') tarefas.evento(t, 'Decisao', { s: p.sessao, ag: p.agente, aid: p.idAgente, ok: p.decisao === 'allow', d: curto(p.resumo, 160) });
+  if (t && p.motivo !== 'tarefa interrompida') tarefas.evento(t, 'Decisao', { ag: p.agente, aid: p.idAgente, ok: p.decisao === 'allow', d: curto(p.resumo, 160) });
 });
 const tarefas = new Tarefas({ raiz: RAIZ, dados: DADOS, agentes, urlCentral: URL_CENTRAL, aoEncerrar: (t) => aprovacoes.cancelarDaTarefa(t.id) });
+
+const reuniao = new Reuniao({ raiz: RAIZ, agentes, estado });
+let pausadas = [];
+let daAgenda = []; // horários que chegaram durante a reunião
 
 // PRs de correção abertos, só para mostrar na mesa
 let prs = [];
@@ -94,6 +99,7 @@ function foto() {
     ...pendencias(RAIZ),
   };
   const central = {
+    reuniao: reuniao.atual,
     ligada,
     aviso,
     tarefas: tarefas.resumo(),
@@ -119,31 +125,66 @@ function publicar() {
 }
 
 // ---------- ações do dono ----------
+const foraDaReuniao = () => {
+  if (reuniao.aberta) throw new Error('Encerre a reunião primeiro.');
+};
+
+function retomar(lista) {
+  const falhas = [];
+  for (const t of lista) {
+    try { tarefas.retomar(t); } catch (e) { falhas.push(e.message); }
+  }
+  if (falhas.length) aviso = `Algumas tarefas não voltaram: ${falhas[0]}`;
+}
+
+function daAgendaAgora(item) {
+  try { tarefas.nova({ agente: item.agente, pedido: item.pedido, origem: 'agenda', agenda: item.id }); } catch (e) { aviso = `Agenda: ${e.message}`; }
+}
+
 function desligar() {
   ligada = false;
-  const n = tarefas.interromperTudo();
+  reuniao.encerrar();
+  const n = tarefas.interromperTudo().length + pausadas.length;
+  pausadas = [];
+  daAgenda = [];
   aviso = n ? `${n} tarefa(s) interrompida(s), prontas para continuar.` : 'Central desligada.';
 }
 
 const ACOES = {
   '/api/desligar': () => desligar(),
+  '/api/reuniao/iniciar': () => {
+    if (reuniao.aberta) throw new Error('A reunião já está aberta.');
+    acompanhar();
+    reuniao.iniciar(); // lê o que cada um fez antes de pausar
+    pausadas = tarefas.interromperTudo('TarefaPausada');
+    aviso = pausadas.length ? `${pausadas.length} tarefa(s) pausada(s) para a reunião.` : '';
+  },
+  '/api/reuniao/perguntar': ({ agente, pergunta }) => reuniao.perguntar(agente, pergunta),
+  '/api/reuniao/encerrar': () => {
+    if (!reuniao.aberta) return;
+    reuniao.encerrar();
+    aviso = 'Reunião encerrada.';
+    const voltar = tarefas.interrompidas().filter((t) => pausadas.includes(t.id));
+    pausadas = [];
+    if (!ligada) return;
+    retomar(voltar);
+    daAgenda.splice(0).forEach(daAgendaAgora);
+  },
   '/api/ligar': ({ modo, agente, pedido }) => {
+    foraDaReuniao();
     if (modo === 'nova') tarefas.nova({ agente, pedido, origem: 'pedido' });
     ligada = true;
     aviso = 'Central ligada.';
-    if (modo !== 'continuar') return;
-    const falhas = [];
-    for (const t of tarefas.interrompidas()) {
-      try { tarefas.retomar(t); } catch (e) { falhas.push(e.message); }
-    }
-    if (falhas.length) aviso = `Algumas tarefas não voltaram: ${falhas[0]}`;
+    if (modo === 'continuar') retomar(tarefas.interrompidas());
   },
   '/api/nova': ({ agente, pedido }) => {
+    foraDaReuniao();
     if (!ligada) throw new Error('A central está desligada.');
     tarefas.nova({ agente, pedido, origem: 'pedido' });
   },
   '/api/agenda': ({ id, ativa }) => agenda.ativar(id, ativa),
   '/api/rodar': ({ id }) => {
+    foraDaReuniao();
     if (!ligada) throw new Error('A central está desligada.');
     const item = agenda.ler().find((i) => i.id === id);
     if (!item) throw new Error('Tarefa agendada não encontrada.');
@@ -266,7 +307,8 @@ setInterval(seguro(() => {
   aprovacoes.vencer();
   if (!ligada) return;
   for (const item of agenda.devidas()) {
-    try { tarefas.nova({ agente: item.agente, pedido: item.pedido, origem: 'agenda', agenda: item.id }); } catch (e) { aviso = `Agenda: ${e.message}`; }
+    if (reuniao.aberta) daAgenda.push(item);
+    else daAgendaAgora(item);
   }
 }), 15_000);
 let vigiando = false;

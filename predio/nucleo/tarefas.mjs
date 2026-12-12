@@ -153,20 +153,21 @@ export class Tarefas {
     }
   }
 
-  interromperTudo() {
-    let n = 0;
+  /** Para tudo e devolve os ids. A reunião usa o evento 'TarefaPausada'. */
+  interromperTudo(evento = 'TarefaInterrompida') {
+    const paradas = [];
     for (const [id, viva] of [...this.vivas]) {
       const t = this.lista.find((x) => x.id === id);
       this.vivas.delete(id);
       matarFamilia(viva.filho.pid, viva.familia, viva.filho.exitCode === null);
       t.status = 'interrompida';
       delete t.familia;
-      this.evento(t, 'TarefaInterrompida');
+      this.evento(t, evento);
       this.aoEncerrar(t);
-      n++;
+      paradas.push(id);
     }
     this.salvar();
-    return n;
+    return paradas;
   }
 
   daSegredo(segredo) {

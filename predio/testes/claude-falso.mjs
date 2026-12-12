@@ -10,7 +10,16 @@ const anotar = (x) => process.env.FALSO_LOG && appendFileSync(process.env.FALSO_
 const terminar = (result) => { console.log(JSON.stringify({ type: 'result', result })); process.exit(0); };
 anotar({ args, pedido, pid: process.pid });
 
-if (pedido.includes('dormir') || args.includes('--resume')) {
+const json = (result) => { console.log(JSON.stringify({ type: 'result', is_error: false, result })); process.exit(0); };
+if (args.includes('--system-prompt')) {
+  // chamadas da reunião: falas (sem ferramentas) ou pergunta (só leitura)
+  if (args[args.indexOf('--tools') + 1] === '') {
+    const dados = JSON.parse(pedido.slice(pedido.indexOf('{')));
+    json(JSON.stringify(Object.fromEntries(Object.entries(dados).map(([id, d]) => [id, d.problemas.length
+      ? 'Comecei a tarefa, mas tive um problema: ela parou no meio e precisa ser refeita.'
+      : 'Cuidei da minha tarefa de hoje e deixei o resultado pronto para você conferir.']))));
+  } else json('Fiz o que estava no meu registro de hoje. O detalhe principal está no arquivo da minha pasta.');
+} else if (pedido.includes('dormir') || args.includes('--resume')) {
   if (pedido.includes('dormir')) {
     // um "servidor" deixado rodando, como um teste de jogo faria
     const neto = spawn(process.execPath, ['-e', 'setInterval(() => {}, 1000)'], { stdio: 'ignore' });

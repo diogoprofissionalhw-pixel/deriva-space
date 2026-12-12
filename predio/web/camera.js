@@ -34,10 +34,21 @@ export function criarCamera(canvas) {
     destino = { alvo, pos: alvo.clone().add(new THREE.Vector3(0, 2, 12)) };
   }
 
+  /** A sala de reunião, um pouco de cima para as duas fileiras aparecerem. */
+  function verSala(pular = false) {
+    const meio = Math.tan(THREE.MathUtils.degToRad(camera.fov / 2));
+    const dist = Math.max(16 / 2 / meio / camera.aspect, 9 / 2 / meio) + 3;
+    const alvo = new THREE.Vector3(7.9, 1.6, -2.3);
+    const pos = alvo.clone().add(new THREE.Vector3(0, Math.sin(0.6) * dist, Math.cos(0.6) * dist));
+    destino = { pos, alvo };
+    if (pular) { camera.position.copy(pos); orbita.target.copy(alvo); destino = null; }
+  }
+
   return {
     camera,
     ir,
     focar,
+    verSala,
     atualizar(dt) {
       if (destino) {
         const k = 1 - Math.exp(-dt * 6);

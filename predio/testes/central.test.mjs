@@ -129,6 +129,43 @@ test('agenda: corretor fora, ativar grava e "rodar agora" é autônoma', async (
   assert.equal((await estado()).tarefas.at(-1).origem, 'agenda');
 });
 
+test('reunião: pausa, uma única chamada haiku sem ferramentas, pergunta só leitura e retoma', async () => {
+  assert.equal((await post('/api/reuniao/iniciar', {}, {})).status, 401);
+  await post('/api/nova', { agente: 'testador-equilibrio', pedido: 'dormir' });
+  const filhos = registro().filter((l) => l.neto).length;
+  const neto = await ate(() => registro().filter((l) => l.neto)[filhos]?.neto, 'filho aberto');
+  const { pid, args: daTarefa } = registro().filter((l) => l.args).at(-1);
+  const antes = registro().filter((l) => l.args).length;
+
+  assert.equal((await post('/api/reuniao/iniciar')).status, 200);
+  await ate(() => !vivo(pid) && !vivo(neto), 'tarefa pausada');
+  const reuniao = await ate(async () => { const r = (await estado()).reuniao; return r && !r.preparando && r; }, 'falas prontas');
+  assert.equal(Object.keys(reuniao.falas).length, 19, 'todos têm fala');
+  assert.equal(reuniao.falas['corretor-bugs'].parado, true);
+  assert.equal(reuniao.falas['revisor-conteudo'].problema, true, 'o erro de antes aparece');
+  assert.equal(reuniao.falas['testador-equilibrio'].problema, false, 'pausa não é problema');
+  const chamadas = registro().filter((l) => l.args).slice(antes);
+  assert.equal(chamadas.length, 1);
+  assert.equal(chamadas[0].args[chamadas[0].args.indexOf('--model') + 1], 'haiku');
+  assert.equal(chamadas[0].args[chamadas[0].args.indexOf('--tools') + 1], '');
+
+  for (const rota of ['/api/ligar', '/api/nova', '/api/rodar', '/api/reuniao/iniciar']) {
+    assert.equal((await post(rota, { id: 'um', agente: 'roteirista', pedido: 'feito' })).status, 400, rota);
+  }
+  assert.equal((await post('/api/reuniao/perguntar', { agente: 'ninguem', pergunta: 'oi' })).status, 400);
+  assert.equal((await post('/api/reuniao/perguntar', { agente: 'revisor-conteudo', pergunta: 'O que houve?' })).status, 200);
+  await ate(async () => (await estado()).reuniao.conversa[0]?.resposta, 'resposta');
+  const pergunta = registro().filter((l) => l.args).at(-1);
+  assert.equal(pergunta.args[pergunta.args.indexOf('--tools') + 1], 'Read,Grep,Glob');
+  assert.match(pergunta.pedido, /O que houve\?/);
+
+  assert.equal((await post('/api/reuniao/encerrar')).status, 200);
+  await ultima('concluida');
+  const retomada = registro().filter((l) => l.args).at(-1);
+  assert.equal(sessaoDe(retomada.args, '--resume'), sessaoDe(daTarefa, '--session-id'));
+  assert.equal((await estado()).reuniao, null);
+});
+
 test('se a central cair, a próxima encerra o que sobrou', async () => {
   const antes = registro().filter((l) => l.neto).length;
   await post('/api/nova', { agente: 'roteirista', pedido: 'dormir' });

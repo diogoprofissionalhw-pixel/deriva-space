@@ -45,6 +45,7 @@ export function criarCentral() {
     try { await chamar(rota, corpo); } catch (e) { erro = e.message; }
     await buscarPedidos();
     desenhar();
+    return !erro;
   }
   async function buscarPedidos() {
     if (!chave) return;
@@ -85,7 +86,8 @@ export function criarCentral() {
   // ---------- painel ----------
   function desenhar() {
     if (!central) return;
-    const marca = JSON.stringify([central, pedidos, semAcesso, erro]);
+    // a conversa da reunião é desenhada à parte
+    const marca = JSON.stringify([{ ...central, reuniao: Boolean(central.reuniao) }, pedidos, semAcesso, erro]);
     if (marca === desenhado) return;
     desenhado = marca;
 
@@ -94,11 +96,16 @@ export function criarCentral() {
       el('button', {
         className: central.ligada ? 'desligar' : 'ligar',
         textContent: central.ligada ? '⏻ DESLIGAR' : '⏻ LIGAR',
-        disabled: bloqueado,
+        disabled: bloqueado || (central.reuniao && !central.ligada),
         onclick: () => (central.ligada ? agir('/api/desligar', {}) : abrirDialogo(true)),
       }),
-      central.ligada && el('button', { textContent: '➕ Nova tarefa', disabled: bloqueado, onclick: () => abrirDialogo(false) }),
-      el('button', { textContent: '🗣 Reunião (fase 3)', disabled: true }),
+      central.ligada && !central.reuniao && el('button', { textContent: '➕ Nova tarefa', disabled: bloqueado, onclick: () => abrirDialogo(false) }),
+      el('button', {
+        className: central.reuniao ? 'ativo' : '',
+        textContent: central.reuniao ? '⏹ Encerrar reunião' : '🗣 Reunião',
+        disabled: bloqueado,
+        onclick: () => agir(central.reuniao ? '/api/reuniao/encerrar' : '/api/reuniao/iniciar', {}),
+      }),
       el('div', { className: 'fraco', textContent: bloqueado ? 'Só leitura: abra pelo endereço com a chave que a central imprimiu no terminal.' : central.aviso }),
       erro && el('div', { className: 'alerta', textContent: erro }),
     );
@@ -125,12 +132,13 @@ export function criarCentral() {
       return el('div', { className: 'cartao' },
         el('label', {}, marcar, ` ${i.nome}`),
         el('div', { className: 'fraco', textContent: `${nomeDe(i.agente)} · ${quando}` }),
-        central.ligada && el('button', { textContent: 'Rodar agora', disabled: bloqueado, onclick: () => agir('/api/rodar', { id: i.id }) }),
+        central.ligada && !central.reuniao && el('button', { textContent: 'Rodar agora', disabled: bloqueado, onclick: () => agir('/api/rodar', { id: i.id }) }),
       );
     }));
   }
 
   return {
+    agir,
     async atualizar(foto) {
       central = foto.central;
       await buscarPedidos();
