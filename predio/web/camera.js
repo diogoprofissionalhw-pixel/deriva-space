@@ -1,4 +1,4 @@
-// Câmera em órbita com vistas prontas. (A primeira pessoa chega na fase 4.)
+// Câmera em órbita com vistas prontas.
 import * as THREE from 'three';
 import { OrbitControls } from 'three/addons/controls/OrbitControls.js';
 import { ANDARES, CENTRO_X } from './predio3d.js';

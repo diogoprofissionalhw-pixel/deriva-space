@@ -163,6 +163,18 @@ function reuniaoPronta() { return reuniao.aberta && reuniao.chegaram && vista ==
 new ResizeObserver(redimensionar).observe(canvas.parentElement);
 redimensionar();
 
+// tela cheia: o prédio e os painéis ocupam o monitor inteiro
+const botaoTela = document.getElementById('tela-cheia');
+const alternarTela = () => (document.fullscreenElement ? document.exitFullscreen() : document.documentElement.requestFullscreen()).catch(() => {});
+botaoTela.addEventListener('click', alternarTela);
+addEventListener('keydown', (e) => {
+  if (e.code !== 'KeyF' || e.repeat || e.ctrlKey || e.metaKey || e.altKey || e.target.closest?.('textarea, input, select')) return;
+  alternarTela();
+});
+document.addEventListener('fullscreenchange', () => {
+  botaoTela.textContent = document.fullscreenElement ? '✕ Sair da tela cheia (F)' : '⛶ Tela cheia (F)';
+});
+
 const conexao = document.getElementById('conexao');
 const fonte = new EventSource('/eventos');
 fonte.onmessage = (e) => { conexao.textContent = '● ao vivo'; aplicarFoto(JSON.parse(e.data)); };

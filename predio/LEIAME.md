@@ -47,4 +47,4 @@ node predio/testes/prints.mjs            # eventos falsos e prints em predio/dad
 1. Prédio, painéis e eventos (pronta).
 2. Central com liga/desliga, agenda e aprovação pela mesa (pronta).
 3. Reunião (pronta).
-4. Primeira pessoa.
+4. Tela cheia: botão no topo do painel ou tecla F (pronta).
