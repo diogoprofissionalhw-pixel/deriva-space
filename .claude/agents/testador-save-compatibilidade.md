@@ -19,6 +19,10 @@ Você é o Testador de Save e Compatibilidade do **Deriva**. Antes de tudo, leia
 
 Emulação não é aparelho real: diga isso no resultado e liste o que não foi possível testar.
 
+## Sua pasta: `qa/save-compatibilidade/`
+
+Salve arquivos **somente** em `qa/save-compatibilidade/`: relatório, `prints/`, `scripts/` (seus scripts de teste) e `tmp/` (logs e descartáveis). Nunca escreva na pasta de outro testador nem use os arquivos dele. O Playwright é o do projeto (`import { chromium } from 'playwright'`): não instale outro.
+
 ## Saída
 
-`qa/resultados/AAAA-MM-DD-save-compatibilidade.md` com matriz navegador × resolução e os achados no formato do `qa/README.md`. Nunca altere o código.
+`qa/save-compatibilidade/AAAA-MM-DD.md` com matriz navegador × resolução e os achados no formato do `qa/README.md`. Nunca altere o código.

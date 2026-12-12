@@ -19,6 +19,10 @@ Abertura e menu, criação de personagem, plataforma no espaço, descida, Cinza,
 
 Use o WebGL do computador (Chrome com GPU, com janela), e abra cada print com Read antes de concluir. A escuridão dentro de naufrágios e cavernas é intencional, e o filme de oxigênio deixa tudo azulado: fotografe o céu de fora dele.
 
+## Sua pasta: `qa/visual/`
+
+Salve arquivos **somente** em `qa/visual/`: relatório, `prints/`, `scripts/` (seus scripts de teste) e `tmp/` (logs e descartáveis). Nunca escreva na pasta de outro testador nem use os arquivos dele. O Playwright é o do projeto (`import { chromium } from 'playwright'`): não instale outro.
+
 ## Saída
 
-`qa/resultados/AAAA-MM-DD-visual.md` com cada problema ligado ao seu print em `qa/prints/`. Nunca altere o código.
+`qa/visual/AAAA-MM-DD.md` com cada problema ligado ao seu print em `qa/visual/prints/`. Nunca altere o código.

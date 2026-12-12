@@ -28,6 +28,18 @@ const RAIZ = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..', '.
 class Bloqueio extends Error {}
 const negar = (msg) => { throw new Bloqueio(msg); };
 
+/** Troca $VAR, ${VAR}, $env:VAR e %VAR% por valores conhecidos; o que não conhece fica como está. */
+function expandir(texto, vars) {
+  return texto.replace(/\$env:(\w+)|\$\{(\w+)\}|\$(\w+)|%(\w+)%/gi, (tudo, a, b, c, d) => vars.get((a ?? b ?? c ?? d).toUpperCase()) ?? tudo);
+}
+
+/** Variáveis de ambiente que apontam pastas, mais as atribuídas no próprio comando. */
+function variaveisIniciais() {
+  const vars = new Map([['TEMP', os.tmpdir()], ['TMP', os.tmpdir()], ['TMPDIR', os.tmpdir()], ['HOME', os.homedir()], ['USERPROFILE', os.homedir()]]);
+  vars.set('CLAUDE_PROJECT_DIR', RAIZ);
+  return vars;
+}
+
 /** Caminho do Git Bash (/c/x, /tmp/x, ~/x) → caminho do sistema. */
 function nativo(p, base) {
   let s = p;
@@ -142,7 +154,15 @@ function conferirGit(agente, args, cwd) {
 
 function conferirComando(agente, cmd, cwdInicial) {
   let cwd = cwdInicial;
+  const vars = variaveisIniciais();
   for (const parte of separar(cmd)) {
+    for (const t of parte) if (!t.redir) t.v = expandir(t.v, vars);
+    // VAR=valor (bash) e $VAR = valor (PowerShell) valem para o resto do comando
+    const bash = /^(?:export )?([A-Za-z_]\w*)=(.*)$/s.exec(parte.map((t) => t.v).join(' '));
+    if (bash && parte.length <= 2) vars.set(bash[1].toUpperCase(), bash[2]);
+    if (parte.length === 3 && parte[1].v === '=' && /^\$(env:)?\w+$/i.test(parte[0].v)) {
+      vars.set(parte[0].v.replace(/^\$(env:)?/i, '').toUpperCase(), parte[2].v);
+    }
     const alvos = [];
     const palavras = [];
     for (let i = 0; i < parte.length; i++) {
@@ -164,7 +184,9 @@ function conferirComando(agente, cmd, cwdInicial) {
     if (agente !== CORRETOR) {
       const linha = [nome, ...args].join(' ');
       if (/\b(eslint\b.*--fix|prettier\b.*(--write|-w)\b|run (format|lint\b.*--fix))/.test(linha)) negar(`${agente} não pode reformatar o código.`);
-      if (nome === 'npm' && /^(i|install|add|uninstall|remove|update|ci)$/.test(args[0] ?? '') && dentro(cwd, RAIZ)
+      const pre = args.indexOf('--prefix');
+      const destino = pre >= 0 && args[pre + 1] ? nativo(args[pre + 1], cwd) : cwd;
+      if (nome === 'npm' && /^(i|install|add|uninstall|remove|update|ci)$/.test(args[0] ?? '') && dentro(destino, RAIZ)
         && args[0] !== 'ci' && !args.some((a) => a === '--no-package-lock' || a === '--no-save')) {
         negar('No repositório use "npm install --no-package-lock"; ferramentas extras vão para a pasta temporária.');
       }

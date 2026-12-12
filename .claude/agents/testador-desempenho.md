@@ -15,6 +15,10 @@ Você é o Testador de Desempenho do **Deriva**. Antes de tudo, leia `AGENTS.md`
 
 Meça com GPU real, janela visível e em primeiro plano. Registre o renderizador WebGL: se for SwiftShader ou software, o FPS não vale. Anote a máquina, a resolução e o pixel ratio. Não rode ao mesmo tempo que outros testadores. Celular simulado por CPU reduzida é só uma estimativa.
 
+## Sua pasta: `qa/desempenho/`
+
+Salve arquivos **somente** em `qa/desempenho/`: relatório, `prints/`, `scripts/` (seus scripts de teste) e `tmp/` (logs e descartáveis). Nunca escreva na pasta de outro testador nem use os arquivos dele. O Playwright é o do projeto (`import { chromium } from 'playwright'`): não instale outro.
+
 ## Saída
 
-`qa/resultados/AAAA-MM-DD-desempenho.md` com tabela de números, os principais gargalos com `arquivo:linha` e sugestões em ordem de ganho esperado. Nunca altere o código.
+`qa/desempenho/AAAA-MM-DD.md` com tabela de números, os principais gargalos com `arquivo:linha` e sugestões em ordem de ganho esperado. Nunca altere o código.

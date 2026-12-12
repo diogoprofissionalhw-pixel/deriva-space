@@ -30,3 +30,9 @@ dist-ssr
 *.njsproj
 *.sln
 *.sw?
+
+# QA: prints e temporários ficam só na máquina
+qa/prints/**
+!qa/prints/.gitkeep
+qa/*/prints/
+qa/*/tmp/

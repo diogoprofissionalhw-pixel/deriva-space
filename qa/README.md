@@ -5,22 +5,24 @@ Todos os agentes de QA leem este arquivo e o `AGENTS.md` antes de começar.
 ## Pastas
 
 - `qa/plano.md`: plano de testes e prioridades (lider-qa).
-- `qa/resultados/AAAA-MM-DD-<area>.md`: achados de cada testador.
-- `qa/prints/AAAA-MM-DD-<area>/`: prints e evidências.
+- `qa/<area>/`: pasta própria de cada testador (`jogabilidade`, `codigo-console`, `visual`, `desempenho`, `equilibrio`, `save-compatibilidade`), com o relatório `AAAA-MM-DD.md`, `prints/`, `scripts/` e `tmp/`. Cada testador salva **só** na sua.
 - `qa/bugs/BUG-NNN-titulo-curto.md`: um arquivo por bug (relator-bugs).
 - `qa/relatorio.md`: relatório consolidado (lider-qa).
+- `qa/resultados/` e `qa/prints/`: histórico da 1ª rodada. Não grave nada novo lá.
+
+Prints e `tmp/` ficam só na máquina (`.gitignore`), porque o repositório é público e uma rodada gera centenas de MB.
 
 ## Regra geral
 
 - Testadores **só leem o código**. Não editam `src/`, `supabase/`, `drizzle/`, `public/`, configurações nem `package.json`/lockfiles. Só escrevem em `qa/`.
-- Scripts de teste e ferramentas vão para uma pasta temporária **fora do repositório**.
+- Scripts de teste ficam em `qa/<area>/scripts/`, para enxergarem o `node_modules` do projeto.
 - Só o `corretor-bugs` altera código, sempre numa branch separada. Merge na `main` só com aprovação explícita do dono.
 
 ## Como rodar o jogo
 
 1. Se não existir `node_modules`: `npm install --no-package-lock` (não cria nem altera lockfile).
 2. `npm run dev` em segundo plano e use a URL que o Vite imprimir. Se já houver um servidor de outro agente, reaproveite. Encerre só o que você iniciou.
-3. Navegador: não há Playwright no projeto. Instale `playwright-core` numa pasta temporária e use o Chrome instalado (`channel: 'chrome'`), sempre com perfil novo, para não tocar nos saves do dono.
+3. Navegador: use o `playwright` do projeto (devDependency), sem instalar outro. Chrome e Edge instalados (`channel: 'chrome'` ou `'msedge'`); Firefox e WebKit com `npx playwright install firefox webkit`. Sempre com perfil novo, para não tocar nos saves do dono.
 4. Atalhos de URL: `?teste=hydra|cinza|vesper` (jogo descartável já pousado, sem menu e sem salvar), `?semabertura`, `?toque`, `?mouse`.
 5. No console, `window.__game` e `window.__planets` expõem o estado do jogo. Use para preparar cenários e medir; diga no resultado quando um achado dependeu de alterar o estado assim.
 6. Sem bloqueio de ponteiro, o jogo entra em modo de mouse livre (arrastar com o botão direito para olhar).

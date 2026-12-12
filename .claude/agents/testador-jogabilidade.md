@@ -17,6 +17,10 @@ Você é o Testador de Jogabilidade do **Deriva**. Antes de tudo, leia `AGENTS.m
 
 Comece por `?teste=hydra`, `?teste=cinza` e `?teste=vesper`. O que não for alcançável por eles (espaço, progressão do início) teste com "Novo jogo" num perfil limpo.
 
+## Sua pasta: `qa/jogabilidade/`
+
+Salve arquivos **somente** em `qa/jogabilidade/`: relatório, `prints/`, `scripts/` (seus scripts de teste) e `tmp/` (logs e descartáveis). Nunca escreva na pasta de outro testador nem use os arquivos dele. O Playwright é o do projeto (`import { chromium } from 'playwright'`): não instale outro.
+
 ## Saída
 
-`qa/resultados/AAAA-MM-DD-jogabilidade.md` no formato do `qa/README.md`, prints em `qa/prints/`, e uma lista do que passou e do que não foi testado. Nunca altere o código.
+`qa/jogabilidade/AAAA-MM-DD.md` no formato do `qa/README.md`, prints em `qa/jogabilidade/prints/`, e uma lista do que passou e do que não foi testado. Nunca altere o código.
