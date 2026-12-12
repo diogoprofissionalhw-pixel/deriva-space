@@ -42,6 +42,7 @@ import type { Target } from '../world/targets';
 import { Surface, type SurfaceGround } from '../world/Surface';
 import { Creatures } from '../world/Creatures';
 import { Worms } from '../world/Worms';
+import { HermitBoss } from '../world/HermitBoss';
 import { Weather } from '../world/Weather';
 import { Flares } from '../world/Flares';
 import type { PlanetDef } from '../world/planets';
@@ -52,7 +53,7 @@ import { TouchControls } from '../ui/TouchControls';
 import type { Collider } from '../player/Player';
 import type { NetSession } from '../net/NetSession';
 import type { Appearance } from '../player/Avatar';
-import { lootText } from '../world/shipwrecks';
+import { chestTitle, lootText } from '../world/shipwrecks';
 
 /** Só o primeiro item de uma carga, 1 unidade (uma puxada do gancho = um item). */
 export function oneItem(loot: Record<string, number>): Record<string, number> {
@@ -107,6 +108,8 @@ export class Game {
   readonly creatures: Creatures;
   /** Minhocas da Morte de Cinza (caçam pelo barulho). */
   readonly worms: Worms;
+  /** Ermitão-Guardião de Hydra (chefe). */
+  readonly boss: HermitBoss;
   /** Tempestades na superfície. */
   readonly weather: Weather;
   /** Sinalizadores arremessados (Bancada de Expedição). */
@@ -246,9 +249,11 @@ export class Game {
     this.tools.addSource(this.surface);
     this.creatures = new Creatures(this);
     this.worms = new Worms(this);
+    this.boss = new HermitBoss(this);
     this.weather = new Weather(this);
     this.tools.addSource(this.creatures);
     this.tools.addSource(this.worms);
+    this.tools.addSource(this.boss);
     // sinalizador batendo no chão e queimando: isca para as minhocas
     this.flares.onImpact = (p) => this.worms.noiseAt(p.x, p.z, 1.4, 0.8);
     this.tools.handlers.adaga = (t) => this.swingSword(t);
@@ -394,13 +399,15 @@ export class Game {
   private wreckChest(): boolean {
     const ch = this.surface.relics.aimChest(this.raycaster);
     if (!ch) return false;
-    if (ch.open) { this.hud.setHint('Baú da nave · vazio'); return true; }
-    this.hud.setHint('Baú da nave · <kbd>E</kbd> abrir');
+    const name = chestTitle(ch.kind);
+    if (ch.open) { this.hud.setHint(`${name} · vazio`); return true; }
+    if (this.surface.relics.locked(ch)) { this.hud.setHint(`${name} · <b>trancado</b> — a trava magnética está ligada à concha do Ermitão-Guardião`); return true; }
+    this.hud.setHint(`${name} · <kbd>E</kbd> abrir`);
     if (this.input.wasPressed('KeyE')) {
       if (this.net?.isGuest) this.net.act({ k: 'loot', id: ch.id });
       else {
         const got = this.surface.relics.loot(ch.id);
-        if (got) this.hud.toast(lootText(got), 'good');
+        if (got) this.hud.toast(lootText(got, name), 'good', ch.kind === 'nave' ? 3000 : 7000);
       }
     }
     return true;
@@ -530,6 +537,13 @@ export class Game {
   /** Golpe de adaga: curto e rápido; acerta o bicho na mira, se estiver ao alcance. */
   private swingSword(target: Target | null) {
     if (this.surface.active) this.worms.bump(0.55);
+    if (this.boss.has(target)) {
+      if (target.object.position.distanceTo(this.player.position) - target.radius > 3.2) return;
+      if (this.net?.isGuest) { this.net.act({ k: 'bhit', id: target.id!, dmg: 26 }); this.effects.burst(target.object.position, 0x7fc4ff, 10, 4, 0.45, 0.28); }
+      else this.boss.damage(target, 26, this.player.position);
+      this.effects.shake = Math.max(this.effects.shake, 0.3);
+      return;
+    }
     if (this.worms.has(target)) {
       if (target.object.position.distanceTo(this.player.position) - target.radius > 3.2) return;
       if (this.net?.isGuest) { this.net.act({ k: 'whit', id: target.id!, dmg: 26 }); this.effects.burst(target.object.position, 0xd9a04a, 14, 4, 0.5, 0.32); }
@@ -552,6 +566,12 @@ export class Game {
     if (!holding) return;
     if (this.surface.active) this.worms.bump(0.45);
     if (this.net?.isGuest) {
+      if (this.boss.has(target)) {
+        this.tools.drawBeam(target.object.position, 0xff5078, 0.1);
+        this.mineAcc += dt;
+        if (this.mineAcc > 0.1) { this.net.act({ k: 'bhit', id: target.id!, dmg: 30 * this.mineAcc }); this.mineAcc = 0; }
+        return;
+      }
       if (this.worms.has(target)) {
         this.tools.drawBeam(target.object.position, 0xff5078, 0.1);
         this.mineAcc += dt;
@@ -570,6 +590,7 @@ export class Game {
     this.tools.drawBeam(end, 0xff5078, powered ? 0.1 : 0.6);
     if (this.creatures.has(target)) { this.creatures.damage(target, (powered ? 30 : 12) * dt, this.player.position); return; }
     if (this.worms.has(target)) { this.worms.damage(target, (powered ? 30 : 12) * dt, this.player.position); return; }
+    if (this.boss.has(target)) { this.boss.damage(target, (powered ? 30 : 12) * dt, this.player.position); return; }
     if (!target?.mineable) return;
     this.meteors.mine(target as Meteor, dt, powered ? 1 : 0.25, this.player.position, (d) => this.hurtPlayer(d), (id, n) => this.inventory.add(id, n));
   }
@@ -668,7 +689,7 @@ export class Game {
     let k = this.events.phase === 'shower' ? 0.75 : this.events.phase === 'warning' ? 0.3 : 0;
     if (!s.pressurized) k = Math.max(k, s.suitO2 < 15 ? 1 : 0.35);
     if (s.health < 35) k = Math.max(k, 0.9);
-    if (this.surface.active) k = Math.max(k, this.creatures.threat, this.worms.threat, this.weather.k * this.weather.exposure * 0.6);
+    if (this.surface.active) k = Math.max(k, this.creatures.threat, this.worms.threat, this.boss.threat, this.weather.k * this.weather.exposure * 0.6);
     return k;
   }
 
@@ -791,7 +812,7 @@ export class Game {
     this.film.update(this.time, this.survival.oxygen);
     if (this.descent.inAtmosphere) {
       this.surface.update(dt, this.tools.hand, (loot, node) => this.asPlayer(this.net?.ownerInv(node) ?? null, () => { for (const [id, n] of Object.entries(loot)) this.inventory.add(id, n); }));
-      if (this.surface.active) { this.creatures.update(dt); this.worms.update(dt); }
+      if (this.surface.active) { this.creatures.update(dt); this.worms.update(dt); this.boss.update(dt); }
     } else {
       this.nets.update();
       this.debris.update(dt, this.tools.hand, (p) => {
@@ -839,7 +860,7 @@ export class Game {
     this.build.update();
     this.survival.update(dt);
     this.film.update(this.time, this.survival.oxygen);
-    if (this.surface.active) { this.surface.update(dt, this.tools.hand, () => {}); this.creatures.guestUpdate(dt); this.worms.guestUpdate(dt); }
+    if (this.surface.active) { this.surface.update(dt, this.tools.hand, () => {}); this.creatures.guestUpdate(dt); this.worms.guestUpdate(dt); this.boss.guestUpdate(dt); }
     this.weather.guestUpdate(dt);
     this.flares.update(dt, this.time);
     this.effects.update(dt);

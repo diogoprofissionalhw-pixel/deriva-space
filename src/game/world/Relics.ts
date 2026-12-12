@@ -3,7 +3,7 @@ import type { Game } from '../core/Game';
 import type { Surface } from './Surface';
 import type { PlanetDef } from './planets';
 import { Merge, rock, mulberry, segDist, std, type Piece } from './relicKit';
-import { buildFreighter, buildScrapPile, buildShuttle, chestModel, rollLoot, type ShipInfo, type WreckHost } from './shipwrecks';
+import { buildFreighter, buildScrapPile, buildShuttle, buildVault, chestModel, rollLoot, rollTreasure, type ChestKind, type Lair, type ShipInfo, type WreckHost } from './shipwrecks';
 import { shadeObject } from './caveLight';
 import { Stalkers } from './Stalkers';
 import { SurfaceSound } from './SurfaceSound';
@@ -16,7 +16,7 @@ import { glowTexture } from './Space';
  * o colosso de Cinza (ver `Stalkers`) é só de cada jogador.
  */
 /** Baú de nave (Hydra). */
-export interface WreckChest { id: string; lid: THREE.Object3D; lamp: THREE.MeshBasicMaterial; loot: [string, number][]; open: boolean; t: number }
+export interface WreckChest { id: string; lid: THREE.Object3D; lamp: THREE.MeshBasicMaterial; loot: [string, number][]; open: boolean; t: number; kind: ChestKind }
 interface Eye { root: THREE.Object3D; pupil: THREE.Object3D; world: THREE.Vector3; idle: THREE.Quaternion; phase: number }
 
 /** Halo das luzes de emergência (uma textura para todas). */
@@ -50,6 +50,10 @@ export class Relics {
   private dummy = new THREE.Object3D();
   readonly stalkers: Stalkers;
   readonly sound = new SurfaceSound();
+  /** Toca do Ermitão-Guardião, na frente do cofre do HX-2 (Hydra). */
+  lair: Lair | null = null;
+  /** A trava dos baús-cofre soltou (o guardião morreu). */
+  vaultOpen = false;
 
   constructor(private game: Game, private surface: Surface) {
     this.stalkers = new Stalkers(game, surface, this.sound);
@@ -76,6 +80,9 @@ export class Relics {
       for (let i = 0; i < 3; i++) if ((c = at(45, 330, 16))) buildShuttle(host, c, rand);
       for (let i = 0; i < 4; i++) if ((c = at(30, 360, 10))) buildScrapPile(host, c, rand);
       for (let i = 0; i < 3; i++) if ((c = at(50, 360, 12))) this.buildFins(c, rand);
+      // o cofre do HX-2 e o seu guardião: sorteio próprio (não muda as outras naves nem os baús de antes)
+      const vr = mulberry(this.surface.site * 104729 + 4471);
+      if ((c = this.spot(vr, 90, 230, 30) ?? this.spot(vr, 60, 330, 30))) this.lair = buildVault(host, c, vr);
     } else {
       if ((c = at(70, 210, 34))) this.buildFossil(c, rand, 58, std({ color: 0x3b2c3e, roughness: 0.9 }), new THREE.MeshBasicMaterial({ color: 0x3dffb4 }));
       for (let i = 0; i < 6; i++) if ((c = at(30, 320, 8))) this.buildStalks(c, rand);
@@ -99,6 +106,8 @@ export class Relics {
     this.chestPicks = [];
     this.blockers = [];
     this.ships = [];
+    this.lair = null;
+    this.vaultOpen = false;
     this.metBodies.clear();
     this.stalkers.stop();
   }
@@ -216,18 +225,19 @@ export class Relics {
       piece: (at, r) => this.piece(at, r),
       caveFree: (at, lx, lz) => { const cs = this.surface.caveAt(at.x + lx, at.z + lz); return !(cs && (cs.m > 0.001 || cs.hm > 0.001)); },
       beacon: (g, pos, color, rand) => this.beacon(g, pos, color, rand),
-      chest: (g, pos, yaw, snowy) => this.addChest(g, pos, yaw, !!snowy),
+      chest: (g, pos, yaw, snowy, kind) => this.addChest(g, pos, yaw, !!snowy, kind ?? 'nave'),
       flicker: (mat) => this.flickers.push({ mat, base: mat.color.clone(), phase: Math.random() * 10 }),
       blocker: (mesh) => this.blockers.push(mesh),
       ship: (at, info) => this.ships.push({ at: at.clone(), info }),
     };
   }
 
-  /** Baú de nave: o conteúdo vem da semente do lugar (igual para todos). */
-  private addChest(g: THREE.Group, pos: THREE.Vector3, yaw: number, snowy: boolean) {
-    const m = chestModel(snowy);
+  /** Baú de nave: o conteúdo vem da semente do lugar (igual para todos). Os do cofre do HX-2 vêm cheios. */
+  private addChest(g: THREE.Group, pos: THREE.Vector3, yaw: number, snowy: boolean, kind: ChestKind) {
+    const m = chestModel(snowy, kind);
     m.root.position.copy(pos);
     m.root.rotation.y = yaw;
+    if (kind === 'cofre-grande') m.root.scale.setScalar(1.45);
     g.add(m.root);
     // dentro da nave o baú fica no escuro (só a luz da trava brilha)
     shadeObject(m.root).value = this.shelter(g.position.x + pos.x, g.position.y + pos.y + 0.5, g.position.z + pos.z);
@@ -235,7 +245,8 @@ export class Relics {
     let h = 2166136261;
     for (let i = 0; i < id.length; i++) h = Math.imul(h ^ id.charCodeAt(i), 16777619);
     const open = this.game.eco.flags.has(`bau:${id}`);
-    const c: WreckChest = { id, lid: m.lid, lamp: m.lamp, loot: rollLoot(mulberry(h)), open, t: open ? 1 : 0 };
+    const loot = kind === 'nave' ? rollLoot(mulberry(h)) : rollTreasure(mulberry(h), kind === 'cofre-grande');
+    const c: WreckChest = { id, lid: m.lid, lamp: m.lamp, loot, open, t: open ? 1 : 0, kind };
     m.pick.userData.chest = c;
     this.chestPicks.push(m.pick);
     this.chests.push(c);
@@ -253,10 +264,16 @@ export class Relics {
     return wall ? null : (hit.object.userData.chest as WreckChest);
   }
 
+  /** Tipo do baú (para o nome no aviso). */
+  kindOf(id: string): ChestKind { return this.chests.find((c) => c.id === id)?.kind ?? 'nave'; }
+
+  /** Baú-cofre ainda preso pela trava do guardião? */
+  locked(c: WreckChest) { return c.kind !== 'nave' && !this.vaultOpen; }
+
   /** Abre o baú e põe os itens no inventário de quem abriu (quem hospeda decide). */
   loot(id: string): [string, number][] | null {
     const c = this.chests.find((k) => k.id === id);
-    if (!c || c.open) return null;
+    if (!c || c.open || this.locked(c)) return null;
     c.open = true;
     this.game.eco.flags.add(`bau:${id}`);
     for (const [it, n] of c.loot) this.game.inventory.add(it, n);
@@ -402,6 +419,7 @@ export class Relics {
       if (c.open && c.t < 1) c.t = Math.min(1, c.t + dt * 2.2);
       c.lid.rotation.x = -1.95 * (1 - Math.pow(1 - c.t, 3));
       if (c.open) c.lamp.color.setHex(0x1d5a2a);
+      else if (this.locked(c)) c.lamp.color.setRGB(1, 0.08, 0.05).multiplyScalar(Math.sin(t * 5) > 0 ? 1 : 0.25);
       else c.lamp.color.setRGB(1, 0.6, 0.08).multiplyScalar(0.65 + 0.35 * Math.sin(t * 3));
     }
     // luzes de dentro das naves falham de vez em quando

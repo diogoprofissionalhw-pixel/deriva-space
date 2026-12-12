@@ -47,7 +47,7 @@ export class ScannerTool {
   /** Efeito do escaneamento concluído (executado por quem hospeda o mundo). */
   complete(target: Target) {
     const g = this.game;
-    if (g.creatures.scanned(target) || g.worms.scanned(target)) return;
+    if (g.creatures.scanned(target) || g.worms.scanned(target) || g.boss.scanned(target)) return;
     if (target.fragment) {
       const f = FRAGMENTS[target.fragment];
       if (g.crafting.fragmentDone(f.id)) {

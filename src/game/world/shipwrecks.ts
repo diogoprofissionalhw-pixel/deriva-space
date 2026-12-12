@@ -25,7 +25,8 @@ export interface WreckHost {
   /** Fora das cavernas (ponto local da peça)? */
   caveFree(at: THREE.Vector3, lx: number, lz: number): boolean;
   beacon(g: THREE.Group, pos: THREE.Vector3, color: number, rand: () => number): void;
-  chest(g: THREE.Group, pos: THREE.Vector3, yaw: number, snowy?: boolean): void;
+  /** `kind`: baú-cofre do HX-2 (trancado até o guardião morrer) ou o cofre grande do fundo. */
+  chest(g: THREE.Group, pos: THREE.Vector3, yaw: number, snowy?: boolean, kind?: ChestKind): void;
   /** Luz de emergência que falha de vez em quando. */
   flicker(mat: THREE.MeshBasicMaterial): void;
   /** Casco que tapa a visão (não se abre baú através da parede). */
@@ -52,6 +53,9 @@ export interface ShipInfo {
 
 // ─── Baús ───────────────────────────────────────────────────────────────
 
+/** Baú comum de nave, baú-cofre do HX-2 ou o cofre grande do fundo do porão. */
+export type ChestKind = 'nave' | 'cofre' | 'cofre-grande';
+
 /** O que pode vir num baú de nave (pesos): coisas simples, nada de mais. */
 const LOOT: [string, number][] = [
   ['sucata', 6], ['cabo', 5], ['placa', 4], ['fiacao', 4], ['racao', 3], ['ferro', 3], ['gelo', 2],
@@ -73,13 +77,45 @@ export function rollLoot(rand: () => number): [string, number][] {
   return out;
 }
 
-export const lootText = (got: [string, number][]) => `Baú da nave: ${got.map(([id, n]) => `+${n} ${itemName(id)}`).join(', ')}`;
+/** O que vem nos baús-cofre do HX-2: material avançado, e muito. [item, peso, máximo] */
+const TREASURE: [string, number, number][] = [
+  ['supercondutor', 2, 3], ['bateria', 4, 5], ['liga', 4, 8], ['cristal', 4, 6], ['nucleo', 3, 4], ['placa', 3, 10],
+  ['fiacao', 3, 10], ['tanque_o2', 3, 4], ['kit_medico', 3, 3], ['hidrogenio', 3, 8], ['niquel', 2, 10], ['nucleo_ion', 1, 1],
+];
 
-/** Baú de carga (a tampa abre para trás; a luz da trava fica âmbar até abrir). */
-export function chestModel(snowy: boolean) {
+/** Baú-cofre: 4 ou 5 tipos de item, de metade ao máximo de cada; o grande leva 6 tipos cheios e o que só ele tem. */
+export function rollTreasure(rand: () => number, big: boolean): [string, number][] {
+  const pool = TREASURE.filter(([id]) => ITEMS[id]);
+  const kinds = big ? 6 : 4 + Math.floor(rand() * 2);
+  const out: [string, number][] = [];
+  while (out.length < kinds && pool.length) {
+    let k = rand() * pool.reduce((t, [, w]) => t + w, 0), i = 0;
+    for (; i < pool.length - 1; i++) { k -= pool[i][1]; if (k <= 0) break; }
+    const max = pool[i][2];
+    out.push([pool[i][0], big ? max : Math.max(1, Math.ceil(max * (0.5 + rand() * 0.5)))]);
+    pool.splice(i, 1);
+  }
+  if (big) {
+    for (const [id, n] of [['nucleo_ion', 2], ['fragmento_anel', 1]] as [string, number][]) {
+      if (!ITEMS[id]) continue;
+      const have = out.find((o) => o[0] === id);
+      if (have) have[1] = Math.max(have[1], n); else out.push([id, n]);
+    }
+  }
+  return out;
+}
+
+/** Nome do baú na dica e no aviso. */
+export const chestTitle = (k: ChestKind) => (k === 'nave' ? 'Baú da nave' : k === 'cofre' ? 'Baú-cofre do HX-2' : 'Cofre do HX-2');
+
+export const lootText = (got: [string, number][], title = 'Baú da nave') => `${title}: ${got.map(([id, n]) => `+${n} ${itemName(id)}`).join(', ')}`;
+
+/** Baú de carga (a tampa abre para trás; a luz da trava fica âmbar até abrir). O baú-cofre é preto com faixas douradas. */
+export function chestModel(snowy: boolean, kind: ChestKind = 'nave') {
   const root = new THREE.Group();
-  const bodyMat = new THREE.MeshStandardMaterial({ color: 0x3b444f, roughness: 0.55, metalness: 0.35, flatShading: true });
-  const band = wreckMat(WRECK_COLORS.paint);
+  const vault = kind !== 'nave';
+  const bodyMat = new THREE.MeshStandardMaterial({ color: vault ? 0x1d2228 : 0x3b444f, roughness: vault ? 0.4 : 0.55, metalness: vault ? 0.6 : 0.35, flatShading: true });
+  const band = vault ? new THREE.MeshStandardMaterial({ color: 0xc99a2e, roughness: 0.32, metalness: 0.85, flatShading: true }) : wreckMat(WRECK_COLORS.paint);
   const box = (w: number, h: number, d: number, mat: THREE.Material, x: number, y: number, z: number, parent: THREE.Object3D = root) => {
     const m = new THREE.Mesh(new THREE.BoxGeometry(w, h, d), mat);
     m.position.set(x, y, z);
@@ -1001,4 +1037,99 @@ export function buildScrapPile(host: WreckHost, at: THREE.Vector3, seed: () => n
   }
   for (let i = 0; i < 4; i++) { const a = rand() * Math.PI * 2, d = 2 + rand() * 6; ctx.drift(f, Math.cos(a) * d, Math.sin(a) * d, 2 + rand() * 2.5, 0.6 + rand() * 0.7, 1.4 + rand() * 1.5, rand); }
   ctx.finish(new THREE.MeshBasicMaterial({ color: 0xc0281c }));
+}
+
+// ─── Cofre do HX-2 (o tesouro do Ermitão-Guardião) ──────────────────────
+
+/** Onde o guardião dorme (no mundo) e para onde fica virado (rumo: frente = (sen, cos)). */
+export interface Lair { x: number; z: number; yaw: number }
+
+/** Baú-cofre encostado na parede `side` (ou, com `side` 0, no meio do anteparo do fundo). */
+function vaultChest(ctx: Ctx, sec: Sec, w: number, side: number, big = false) {
+  const f = sec.f, v = side ? side * (sec.hw(w) - 0.8) : 0;
+  const y = Math.max(sec.floor(w - 0.7, v), sec.floor(w + 0.7, v), sec.floor(w, v - 0.5), sec.floor(w, v + 0.5)) - 0.04;
+  const yaw = side ? f.yaw + (side < 0 ? 0 : Math.PI) : f.yaw + Math.PI / 2;
+  ctx.host.chest(ctx.g, f.v3(w, y, v), yaw, false, big ? 'cofre-grande' : 'cofre');
+  ctx.col(f, w, v, big ? 0.95 : 0.6, y + (big ? 1 : 0.7));
+  // faixa de perigo no chão, na frente de cada baú-cofre
+  const fu = side ? 0 : 1, fv = side ? -side : 0;
+  floorDecal(ctx, f, w + fu * (big ? 1.5 : 1.1), v + fv * 1.1, side ? (side < 0 ? Math.PI / 2 : -Math.PI / 2) : 0, DECAL.hazard, big ? 2.2 : 1.5, 1.2, floorTop(sec, w + fu * 1.2, v + fv * 1.1, 0.8));
+}
+
+/**
+ * Porão blindado do transporte HX-2, que levava o Lote 4471: o casco partiu na
+ * frente (a cápsula do nariz foi arrancada; é a concha que o caranguejo veste,
+ * com os mesmos códigos pintados) e lá dentro ficaram os baús-cofre, presos por
+ * uma trava magnética ligada ao módulo que ele carrega nas costas. Na frente do
+ * rasgo, o ninho: neve batida, chapas mordidas e quem tentou entrar.
+ * Devolve a toca do guardião (no mundo).
+ */
+export function buildVault(host: WreckHost, at: THREE.Vector3, seed: () => number): Lair {
+  const rand = mulberry(Math.floor(seed() * 4294967296));
+  const { g, p, ground, mesh } = host.piece(at, 30);
+  const ctx = new Ctx(host, g, p, at, ground, mesh, true);
+  const f0 = new Frame(0, 0, rand() * Math.PI * 2);
+  const R = 5;
+  const hold = section(ctx, f0, { u0: -22, u1: 0, R, c: 1.3, pitch: 0.03, roll: 0.06, open: 0, a: 'closed', b: 'open', headroom: 3.6, lights: 4 }, rand);
+  {
+    const s = hold, f = s.f, e = s.len / 2;
+    // baús-cofre nas paredes e o cofre grande no anteparo do fundo
+    for (const [w, side] of [[-7, -1], [-7, 1], [-2.5, -1], [-2.5, 1], [2.5, 1]]) vaultChest(ctx, s, w, side);
+    vaultChest(ctx, s, -e + 1.5, 0, true);
+    // carga do Lote 4471: contêineres com faixa dourada, um tombado
+    const cr = crate(11), GOLD = new THREE.Color(1.3, 1.02, 0.5);
+    for (const [w, side, stacked] of [[2.5, -1, 1], [6.5, 1, 0], [-4.8, 1, 0]] as [number, number, number][]) {
+      const v = side * (s.hw(w) - 1.2), y = Math.min(s.floor(w - 1.4, v), s.floor(w + 1.4, v)) - 0.12, turn = (rand() - 0.5) * 0.1;
+      ctx.skin.add(cr, f.v3(w, y, v), f.rot(0, 0, turn), 1.2, { uvTile: HULL_TILE, tint: GOLD });
+      if (stacked) ctx.skin.add(cr, f.v3(w, y + 1.44, v), f.rot(0, 0, turn), 1.2, { uvTile: HULL_TILE, tint: STEEL });
+      ctx.wall(f, w - 1.5, v, w + 1.5, v, 0.85, y + (stacked ? 2.9 : 1.45));
+    }
+    const ty = s.floor(5, -0.6) - 0.1;
+    ctx.skin.add(cr, f.v3(5, ty, -0.6), f.rot(0.3, 0, 0.9), 1.1, { uvTile: HULL_TILE, tint: GOLD });
+    ctx.col(f, 5, -0.6, 1.4, ty + 1.5);
+    // recados: quem trancou o cofre e o que viu lá fora
+    wallDecal(ctx, s, -e + 3.2, -1, 1.5, DECAL.naoAbra, 1.6, 1.6);
+    wallDecal(ctx, s, -4.8, -1, 1.3, DECAL.claws, 2, 2);
+    wallDecal(ctx, s, 0.5, 1, 1.6, DECAL.contagem, 2, 2);
+    wallDecal(ctx, s, 6.5, -1, 1.2, DECAL.hands, 1.3, 1.3);
+    fallenPanel(ctx, s, -0.5, 0.8, rand);
+    // alguém se arrastou para dentro e não chegou ao cofre
+    {
+      const w = 7.5, v = 0.6, y = floorTop(s, w, v, 1.2) - 0.08;
+      corpse(ctx, POSES.rastejando, f.v3(w, y, v), f.yaw + Math.PI, rand, 1.2);
+      for (let k = 0; k < 2; k++) floorDecal(ctx, f, w + 2.1 + k * 2.5, v, Math.PI / 2, DECAL.drag, 2.6, 1.1, floorTop(s, w + 2.1 + k * 2.5, v, 1.3), 1 - k * 0.3);
+      ctx.col(f, w, v, 0.6, y + 0.4);
+    }
+    // por fora: o casco arranhado e a fuligem do rasgo
+    for (const sd of [-1, 1]) wallDecal(ctx, s, -3, sd, 0, DECAL.gash, 5, 4.4, { outside: true, elev: 0.05 * sd });
+    wallDecal(ctx, s, 4, 1, 0, DECAL.claws, 3.2, 3.2, { outside: true, elev: 0.3 });
+    host.beacon(g, f.v3(-e + 2, s.y(-e + 2) + R + 0.5, 0), 0xffa020, rand);
+  }
+  // o ninho, na frente do rasgo: chão batido (sem decoração), chapas mordidas e montes de neve em roda
+  const LU = 14;
+  ctx.clear(f0, LU - 9, 0, LU + 9, 0, 9);
+  const plate = BOX();
+  for (let i = 0; i < 14; i++) {
+    const a = rand() * Math.PI * 2, d = 6 + rand() * 9, u = LU + Math.cos(a) * d, v = Math.sin(a) * d;
+    const x = f0.x(u, v), z = f0.z(u, v);
+    if (!host.caveFree(at, x, z)) continue;
+    const y = ground(x, z) + 0.05, e = new THREE.Euler((rand() - 0.5) * 1.1, rand() * Math.PI * 2, (rand() - 0.5) * 1.1), k = 0.6 + rand() * 0.9;
+    ctx.skin.add(plate, new THREE.Vector3(x, y, z), e, new THREE.Vector3(2.2 * k, 0.2, 1.5 * k), { uvTile: HULL_TILE, tint: rand() < 0.3 ? ORANGE : 0.55 + rand() * 0.4 });
+  }
+  for (let i = 0; i < 9; i++) {
+    const a = (i / 9) * Math.PI * 2 + rand() * 0.4, d = 11 + rand() * 4;
+    ctx.drift(f0, LU + Math.cos(a) * d, Math.sin(a) * d, 3 + rand() * 4, 0.9 + rand() * 1.3, 2 + rand() * 2.5, rand);
+  }
+  // marcas de garra arrastada no gelo, saindo do porão
+  for (let k = 0; k < 4; k++) floorDecal(ctx, f0, 2 + k * 2.6, (rand() - 0.5) * 1.5, 0, DECAL.claws, 2.4, 2.4, null, 0.9 - k * 0.12);
+  // quem tentou: um enterrado com o braço para cima e pegadas que chegam e não voltam
+  {
+    const u = LU + 7, v = -8, y = ctx.gr(f0, u, v), yaw = f0.yaw + 0.6;
+    ctx.drift(f0, u, v, 2.2, 0.3, 1.7, rand);
+    corpse(ctx, POSES.enterrado, f0.v3(u, y, v), yaw, rand, 1.6);
+    ctx.col(f0, u, v, 0.6, y + 1.1);
+  }
+  footprints(ctx, f0, LU + 30, 7, Math.PI + 0.3, 14, rand);
+  ctx.finish(new THREE.MeshBasicMaterial({ color: 0xffa020 }));
+  return { x: at.x + f0.x(LU, 0), z: at.z + f0.z(LU, 0), yaw: f0.yaw + Math.PI / 2 };
 }

@@ -15,7 +15,7 @@ import type { DescentNet } from '../world/Descent';
 import { applyChestOp, decodeChest, emptyChest, encodeChest, type ChestOp } from '../platform/Chest';
 import { ITEMS } from '../resources/items';
 import type { Bag, Inventory } from '../resources/Inventory';
-import { lootText } from '../world/shipwrecks';
+import { chestTitle, lootText } from '../world/shipwrecks';
 import { DIG_SPEC, decodeMix, encodeMix, fossoFill, type DigTool } from '../world/Digging';
 import { isHidden } from '../resources/Inventory';
 
@@ -45,6 +45,7 @@ export type Action =
   | { k: 'loot'; id: string }
   /** Golpe numa minhoca da morte (parte `id`). */
   | { k: 'whit'; id: number; dmg: number }
+  | { k: 'bhit'; id: number; dmg: number }
   /** Barulho num ponto (sinalizador do convidado): isca para as minhocas. */
   | { k: 'noise'; x: number; z: number; l: number; t: number }
   /** Picareta (um golpe) ou sugador (o que sugou desde o último envio) em (x, z). */
@@ -399,6 +400,7 @@ export class NetSession {
       }
       case 'hit': g.creatures.hitById(a.id, Math.min(60, a.dmg), this.peerWorld(from, 'pos'), from); break;
       case 'whit': g.worms.hitById(a.id, Math.min(60, a.dmg), this.peerWorld(from, 'pos'), from); break;
+      case 'bhit': g.boss.hitById(a.id, Math.min(60, a.dmg), this.peerWorld(from, 'pos'), from); break;
       case 'noise': g.worms.remoteNoise(+a.x, +a.z, +a.l, +a.t); break;
       case 'scan': { const t = this.findTarget('d', a.id); if (t) g.scanner.complete(t); break; }
       case 'craft': g.crafting.enqueue(a.r, Math.max(1, Math.min(10, Math.trunc(a.n))), who); break;
@@ -458,7 +460,7 @@ export class NetSession {
         this.toastTo(from, text, tone);
         break;
       }
-      case 'loot': { const got = g.surface.active ? g.surface.relics.loot(String(a.id)) : null; if (got) this.toastTo(from, lootText(got), 'good'); break; }
+      case 'loot': { const got = g.surface.active ? g.surface.relics.loot(String(a.id)) : null; if (got) this.toastTo(from, lootText(got, chestTitle(g.surface.relics.kindOf(String(a.id)))), 'good'); break; }
     }
   }
 
@@ -478,7 +480,7 @@ export class NetSession {
       surv: [s.energy, s.energyCap, s.oxygen, s.oxygenCap, s.food, s.foodCap, s.powerRatio, s.energyIn, s.energyOut, s.capsuleHealth].map((v) => +v.toFixed(2)),
       iv: this.bagsSnapshot(), q: g.crafting.queues,
       unl: { r: [...g.crafting.unlockedRecipes], m: [...g.crafting.unlockedModules], s: g.crafting.scanProgress },
-      deb: g.descent.inAtmosphere ? [] : g.debris.snapshot(), met: g.descent.inAtmosphere ? [] : g.meteors.snapshot(), nodes: g.surface.active ? g.surface.snapshot() : [], mob: g.surface.active ? g.creatures.snapshot() : [], wm: g.surface.active ? g.worms.snapshot() : [], wh: g.surface.active ? g.worms.holesSnapshot() : null, dg: g.surface.active ? g.surface.digs.snapshot() : null, lt: g.surface.active ? g.surface.relics.lootedIdx() : [], we: g.weather.netState(),
+      deb: g.descent.inAtmosphere ? [] : g.debris.snapshot(), met: g.descent.inAtmosphere ? [] : g.meteors.snapshot(), nodes: g.surface.active ? g.surface.snapshot() : [], mob: g.surface.active ? g.creatures.snapshot() : [], wm: g.surface.active ? g.worms.snapshot() : [], bs: g.surface.active ? g.boss.snapshot() : null, wh: g.surface.active ? g.worms.holesSnapshot() : null, dg: g.surface.active ? g.surface.digs.snapshot() : null, lt: g.surface.active ? g.surface.relics.lootedIdx() : [], we: g.weather.netState(),
       ev: [g.events.phase, +g.events.timer.toFixed(1)], eco: [g.eco.memory, g.eco.objectiveIndex],
       pl: [...this.members],
     };
@@ -542,7 +544,7 @@ export class NetSession {
     if (!g.descent.inAtmosphere) {
       g.debris.mirror(w.deb as Parameters<typeof g.debris.mirror>[0]);
       g.meteors.mirror(w.met as Parameters<typeof g.meteors.mirror>[0]);
-    } else { g.surface.mirror(w.nodes as number[][]); g.creatures.mirror((w.mob as number[][]) ?? []); g.worms.mirror((w.wm as number[][]) ?? [], (w.wh as number[] | null) ?? undefined); g.surface.relics.mirrorLooted((w.lt as number[] | undefined) ?? []); g.weather.mirror(w.we as number[] | undefined); }
+    } else { g.surface.mirror(w.nodes as number[][]); g.creatures.mirror((w.mob as number[][]) ?? []); g.worms.mirror((w.wm as number[][]) ?? [], (w.wh as number[] | null) ?? undefined); g.boss.mirror(w.bs); g.surface.relics.mirrorLooted((w.lt as number[] | undefined) ?? []); g.weather.mirror(w.we as number[] | undefined); }
     const ev = w.ev as [typeof g.events.phase, number];
     g.events.phase = ev[0];
     g.events.timer = ev[1];

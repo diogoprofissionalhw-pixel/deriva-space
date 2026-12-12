@@ -482,6 +482,7 @@ export class Surface implements TargetSource {
       this.relics.collide(pos, radius, vel);
       up = this.collideSolids(pos, radius, vel);
       up = Math.max(up, this.game.worms?.collide(pos, radius, vel) ?? -Infinity);
+      up = Math.max(up, this.game.boss?.collide(pos, radius, vel) ?? -Infinity);
     }
     const s = this.caveAt(pos.x, pos.z);
     if (s && (s.m > 0.003 || s.hm > 0.001)) return Math.max(up, this.resolveCave(s, pos, radius, vel));
@@ -579,6 +580,7 @@ export class Surface implements TargetSource {
       markShadows(this.relics.root);
       markShadows(g.creatures.group);
       markShadows(g.worms.group);
+      markShadows(g.boss.group);
     }
     const cam = light.shadow.camera;
     const texel = (cam.right - cam.left) / light.shadow.mapSize.x;
@@ -782,6 +784,7 @@ export class Surface implements TargetSource {
     this.spawnNodes(this.def!);
     this.game.creatures.populate();
     this.game.worms.populate();
+    this.game.boss.populate();
     return level;
   }
 
@@ -849,6 +852,7 @@ export class Surface implements TargetSource {
     this.solids.clear();
     this.game.creatures?.clear();
     this.game.worms?.clear();
+    this.game.boss?.clear();
     this.relics?.clear();
     this.game.scene.remove(this.group);
     this.group.traverse((o) => { const m = o as THREE.Mesh; if (m.isMesh) m.geometry.dispose(); });
