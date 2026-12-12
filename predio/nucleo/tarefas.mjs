@@ -1,0 +1,183 @@
+// Tarefas que a central dispara com `claude -p`: abrir, acompanhar, interromper e retomar.
+import { spawn } from 'node:child_process';
+import { randomBytes, randomUUID } from 'node:crypto';
+import { appendFileSync, mkdirSync, readFileSync, writeFileSync } from 'node:fs';
+import path from 'node:path';
+import { anotarFamilia, matarFamilia } from './processos.mjs';
+import { curto, mascarar } from './resumo.mjs';
+
+export const MAXIMO = 3;
+
+/**
+ * O que cada área faz sem perguntar. Fica no código: a agenda não consegue ampliar.
+ * Ler dentro do projeto já é livre no Claude Code; fora dele, pede aprovação.
+ */
+export function liberado(area) {
+  if (area === 'marketing') return ['Edit(marketing/**)'];
+  if (area === 'qa') return ['Edit(qa/**)'];
+  return ['Edit(marketing/**)', 'Edit(qa/**)'];
+}
+
+export class Tarefas {
+  constructor({ raiz, dados, agentes, urlCentral, aoEncerrar }) {
+    Object.assign(this, { raiz, dados, agentes, urlCentral, aoEncerrar });
+    this.arquivo = path.join(dados, 'tarefas.json');
+    this.vivas = new Map();
+    mkdirSync(dados, { recursive: true });
+    try { this.lista = JSON.parse(readFileSync(this.arquivo, 'utf8')); } catch { this.lista = []; }
+    // a central caiu no meio: o que sobrou vivo é encerrado e a tarefa pode ser retomada
+    for (const t of this.lista) {
+      if (t.status !== 'rodando') continue;
+      matarFamilia(0, new Map(t.familia ?? []), false);
+      t.status = 'interrompida';
+      this.evento(t, 'TarefaInterrompida');
+    }
+    this.salvar();
+  }
+
+  salvar() {
+    this.lista = this.lista.slice(-60);
+    writeFileSync(this.arquivo, JSON.stringify(this.lista, null, 1));
+  }
+
+  evento(t, ev, extra = {}) {
+    appendFileSync(path.join(this.dados, 'eventos.jsonl'), JSON.stringify({
+      t: Date.now(), ev, s: t.sessao, ag: t.agente || undefined, tarefa: t.id, orig: t.origem, ...extra,
+    }) + '\n');
+  }
+
+  interrompidas() { return this.lista.filter((t) => t.status === 'interrompida'); }
+
+  nova({ agente, pedido, origem, agenda }) {
+    const conhecido = !agente || this.agentes.some((a) => a.nome === agente);
+    if (!conhecido) throw new Error(`Agente desconhecido: ${agente}`);
+    if (!String(pedido ?? '').trim()) throw new Error('Escreva o que o agente deve fazer.');
+    this.conferirVaga(agente);
+    const t = {
+      id: randomUUID().slice(0, 8), agente: agente || null, pedido: String(pedido).slice(0, 4000),
+      origem, agenda, sessao: randomUUID(), status: 'rodando', criada: Date.now(),
+    };
+    this.lista.push(t);
+    this.abrir(t, false);
+    return t;
+  }
+
+  conferirVaga(agente) {
+    const rodando = this.lista.filter((t) => t.status === 'rodando');
+    if (rodando.length >= MAXIMO) throw new Error(`Já há ${MAXIMO} tarefas rodando. Espere uma terminar.`);
+    if (rodando.some((t) => (t.agente ?? '') === (agente ?? ''))) throw new Error('Esse agente já está com uma tarefa em andamento.');
+  }
+
+  retomar(t) {
+    this.conferirVaga(t.agente);
+    t.status = 'rodando';
+    this.abrir(t, true);
+  }
+
+  abrir(t, retomando) {
+    const segredo = randomBytes(18).toString('hex');
+    const area = this.agentes.find((a) => a.nome === t.agente)?.area;
+    const falso = process.env.PREDIO_CLAUDE;
+    const args = [
+      ...(falso ? [falso] : []),
+      '-p',
+      ...(t.agente ? ['--agent', t.agente] : []),
+      ...(retomando ? ['--resume', t.sessao] : ['--session-id', t.sessao]),
+      '--output-format', 'stream-json', '--verbose',
+      '--permission-mode', 'default',
+      // só as regras do projeto: um "permitir sempre" pessoal não pode pular a mesa; sem conectores
+      '--setting-sources', 'project',
+      '--strict-mcp-config',
+      '--settings', path.join(this.raiz, 'predio', 'hooks', 'autonomo.json'),
+      '--allowedTools', ...liberado(area),
+    ];
+    const env = { ...process.env, PREDIO_TAREFA: t.id, PREDIO_ORIGEM: t.origem, PREDIO_CENTRAL: this.urlCentral, PREDIO_SEGREDO: segredo };
+    for (const k of ['CLAUDECODE', 'CLAUDE_CODE_ENTRYPOINT', 'CLAUDE_CODE_SESSION_ID', 'CLAUDE_PROJECT_DIR']) delete env[k];
+
+    const filho = spawn(falso ? process.execPath : 'claude', args, {
+      cwd: this.raiz, env, stdio: ['pipe', 'pipe', 'pipe'], windowsHide: true, detached: process.platform !== 'win32',
+    });
+    const viva = { filho, segredo, familia: new Map(), resto: '', erros: '', retomando };
+    this.vivas.set(t.id, viva);
+    t.pid = filho.pid;
+
+    // o pedido vai pela entrada padrão: nada de aspas na linha de comando
+    filho.stdin.on('error', () => {});
+    filho.stdin.end(retomando ? 'A tarefa foi interrompida. Continue de onde parou e conclua.' : t.pedido);
+    filho.stdout.setEncoding('utf8');
+    filho.stdout.on('data', (parte) => {
+      const linhas = (viva.resto + parte).split('\n');
+      viva.resto = linhas.pop();
+      for (const l of linhas) {
+        try {
+          const m = JSON.parse(l);
+          if (m.type === 'result') { viva.resultado = m.result ?? m.subtype; viva.falhou = m.is_error === true; }
+        } catch { /* linha que não é JSON */ }
+      }
+    });
+    filho.stderr.on('data', (d) => { viva.erros = (viva.erros + d).slice(-2000); });
+    filho.on('error', (e) => { viva.erros += e.message; this.terminou(t, viva, 1); });
+    filho.on('close', (codigo) => this.terminou(t, viva, codigo));
+    this.evento(t, 'UserPromptSubmit', { desc: curto(t.pedido, 160) });
+    this.salvar();
+  }
+
+  terminou(t, viva, codigo) {
+    if (this.vivas.get(t.id) !== viva) return; // já tratada (interrompida ou reaberta)
+    this.vivas.delete(t.id);
+    // servidores e navegadores que ficaram para trás
+    matarFamilia(t.pid, viva.familia, false);
+    // interrompida cedo demais não tem conversa para retomar: começa de novo
+    if (viva.retomando && codigo !== 0 && /no conversation found/i.test(viva.erros)) {
+      t.sessao = randomUUID();
+      this.abrir(t, false);
+      return;
+    }
+    const falhou = codigo !== 0 || viva.falhou;
+    t.status = falhou ? 'erro' : 'concluida';
+    t.fim = Date.now();
+    t.resultado = curto(viva.resultado ?? viva.erros ?? '', 400);
+    delete t.familia;
+    if (falhou) this.evento(t, 'StopFailure', { erro: curto(viva.resultado || viva.erros || `saiu com código ${codigo}`, 200) });
+    else this.evento(t, 'TarefaFim', { res: t.resultado });
+    this.salvar();
+    this.aoEncerrar(t);
+  }
+
+  /** Atualiza a lista de processos filhos de cada tarefa viva. */
+  async vigiar() {
+    for (const [id, viva] of this.vivas) {
+      await anotarFamilia(viva.filho.pid, viva.familia);
+      const t = this.lista.find((x) => x.id === id);
+      if (t && this.vivas.get(id) === viva) { t.familia = [...viva.familia]; this.salvar(); }
+    }
+  }
+
+  interromperTudo() {
+    let n = 0;
+    for (const [id, viva] of [...this.vivas]) {
+      const t = this.lista.find((x) => x.id === id);
+      this.vivas.delete(id);
+      matarFamilia(viva.filho.pid, viva.familia, viva.filho.exitCode === null);
+      t.status = 'interrompida';
+      delete t.familia;
+      this.evento(t, 'TarefaInterrompida');
+      this.aoEncerrar(t);
+      n++;
+    }
+    this.salvar();
+    return n;
+  }
+
+  daSegredo(segredo) {
+    for (const [id, viva] of this.vivas) if (viva.segredo === segredo) return this.lista.find((t) => t.id === id);
+    return null;
+  }
+
+  resumo() {
+    return this.lista.slice(-12).map((t) => ({
+      id: t.id, agente: t.agente, pedido: mascarar(t.pedido).slice(0, 160), origem: t.origem,
+      status: t.status, criada: t.criada, resultado: t.resultado,
+    }));
+  }
+}

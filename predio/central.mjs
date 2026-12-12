@@ -1,21 +1,35 @@
 // Central do Prédio dos Agentes. Escuta só em 127.0.0.1.
-//   node predio/central.mjs
-import { closeSync, createReadStream, openSync, readSync, statSync } from 'node:fs';
+//   node predio/central.mjs     (abra o endereço com #chave=... que ela imprimir)
+import { execFile } from 'node:child_process';
+import { randomBytes, timingSafeEqual } from 'node:crypto';
+import { closeSync, createReadStream, openSync, readdirSync, readFileSync, readSync, statSync } from 'node:fs';
 import { createServer } from 'node:http';
 import path from 'node:path';
 import { StringDecoder } from 'node:string_decoder';
 import { fileURLToPath } from 'node:url';
+import { Agenda } from './nucleo/agenda.mjs';
 import { arquivosDaPasta, lerAgentes } from './nucleo/agentes.mjs';
-import { pendencias } from './nucleo/pendencias.mjs';
+import { Aprovacoes } from './nucleo/aprovacoes.mjs';
 import { aplicar, criarEstado, diaDe, fotografar } from './nucleo/estado.mjs';
+import { pendencias } from './nucleo/pendencias.mjs';
+import { curto } from './nucleo/resumo.mjs';
+import { Tarefas } from './nucleo/tarefas.mjs';
 
 const PREDIO = path.dirname(fileURLToPath(import.meta.url));
 const RAIZ = path.resolve(PREDIO, '..');
 const PORTA = Number(process.env.PREDIO_PORTA) || 4317;
-const EVENTOS = path.join(process.env.PREDIO_DADOS || path.join(PREDIO, 'dados'), 'eventos.jsonl');
+const DADOS = path.resolve(process.env.PREDIO_DADOS || path.join(PREDIO, 'dados'));
+const EVENTOS = path.join(DADOS, 'eventos.jsonl');
+const URL_CENTRAL = `http://127.0.0.1:${PORTA}`;
+// quem tem esta chave manda na central. Só existe na memória e no endereço impresso abaixo.
+const CHAVE = randomBytes(24).toString('hex');
 
 const agentes = lerAgentes(RAIZ);
-let estado = criarEstado(agentes);
+const agenda = new Agenda(process.env.PREDIO_AGENDA || path.join(PREDIO, 'agenda.json'));
+let ligada = false;
+let aviso = '';
+
+const estado = criarEstado(agentes);
 let lido = 0;
 let resto = '';
 let decodificador = new StringDecoder('utf8');
@@ -39,13 +53,37 @@ function acompanhar() {
   } finally { closeSync(fd); }
 }
 
+const aprovacoes = new Aprovacoes((p) => {
+  const t = tarefas.lista.find((x) => x.id === p.tarefa);
+  // pedido cancelado por DESLIGAR não é uma decisão sua
+  if (t && p.motivo !== 'tarefa interrompida') tarefas.evento(t, 'Decisao', { s: p.sessao, ag: p.agente, aid: p.idAgente, ok: p.decisao === 'allow', d: curto(p.resumo, 160) });
+});
+const tarefas = new Tarefas({ raiz: RAIZ, dados: DADOS, agentes, urlCentral: URL_CENTRAL, aoEncerrar: (t) => aprovacoes.cancelarDaTarefa(t.id) });
+
+// PRs de correção abertos, só para mostrar na mesa
+let prs = [];
+function olharPRs() {
+  if (process.env.PREDIO_SEM_GH) return;
+  execFile('gh', ['pr', 'list', '--state', 'open', '--json', 'number,title,headRefName,url'], { cwd: RAIZ, windowsHide: true, timeout: 20_000 }, (e, out) => {
+    if (e) return;
+    try { prs = JSON.parse(out).filter((p) => p.headRefName.startsWith('fix/')); } catch { /* resposta inesperada */ }
+  });
+}
+
+function postsEsperando() {
+  const pasta = path.join(RAIZ, 'marketing', 'posts');
+  try {
+    return readdirSync(pasta).filter((f) => f.endsWith('.md') && /AGUARDANDO APROVA/i.test(readFileSync(path.join(pasta, f), 'utf8')));
+  } catch { return []; }
+}
+
 function foto() {
   const agora = Date.now();
-  const pastas = new Map(agentes.map((a) => [a.nome, a]));
+  const porNome = new Map(agentes.map((a) => [a.nome, a]));
   const atores = fotografar(estado, agora).map((a) => ({
     ...a,
-    descricao: pastas.get(a.id)?.descricao,
-    pasta: arquivosDaPasta(RAIZ, pastas.get(a.id)?.saida),
+    descricao: porNome.get(a.id)?.descricao,
+    pasta: arquivosDaPasta(RAIZ, porNome.get(a.id)?.saida),
   }));
   const hoje = estado.dia.data === diaDe(agora) ? estado.dia : { concluidas: 0, erros: 0 };
   const resumo = {
@@ -55,23 +93,68 @@ function foto() {
     esperando: atores.filter((a) => a.estado === 'esperando').length,
     ...pendencias(RAIZ),
   };
-  return { agora, atores, resumo };
+  const central = {
+    ligada,
+    aviso,
+    tarefas: tarefas.resumo(),
+    interrompidas: tarefas.interrompidas().length,
+    pedidos: aprovacoes.abertos().length,
+    agenda: agenda.ler().map((i) => ({ id: i.id, nome: i.nome ?? i.id, agente: i.agente, horario: i.horario, dias: i.dias, ativa: i.ativa === true })),
+    agentes: agentes.map((a) => a.nome),
+    esperandoEmArquivo: { posts: postsEsperando(), prs },
+  };
+  return { agora, atores, resumo, central };
 }
 
 const ouvintes = new Set();
 let ultima = '';
-let atual = foto();
-setInterval(() => {
-  try {
-    acompanhar();
-    atual = foto();
-    const corpo = JSON.stringify([atual.atores, atual.resumo]);
-    if (corpo === ultima) return;
-    ultima = corpo;
-    for (const r of ouvintes) r.write(`data: ${JSON.stringify(atual)}\n\n`);
-  } catch (e) { console.error('erro ao ler eventos:', e.message); }
-}, 700);
+let atual;
+function publicar() {
+  acompanhar();
+  atual = foto();
+  const corpo = JSON.stringify([atual.atores, atual.resumo, atual.central]);
+  if (corpo === ultima) return;
+  ultima = corpo;
+  for (const r of ouvintes) r.write(`data: ${JSON.stringify(atual)}\n\n`);
+}
 
+// ---------- ações do dono ----------
+function desligar() {
+  ligada = false;
+  const n = tarefas.interromperTudo();
+  aviso = n ? `${n} tarefa(s) interrompida(s), prontas para continuar.` : 'Central desligada.';
+}
+
+const ACOES = {
+  '/api/desligar': () => desligar(),
+  '/api/ligar': ({ modo, agente, pedido }) => {
+    if (modo === 'nova') tarefas.nova({ agente, pedido, origem: 'pedido' });
+    ligada = true;
+    aviso = 'Central ligada.';
+    if (modo !== 'continuar') return;
+    const falhas = [];
+    for (const t of tarefas.interrompidas()) {
+      try { tarefas.retomar(t); } catch (e) { falhas.push(e.message); }
+    }
+    if (falhas.length) aviso = `Algumas tarefas não voltaram: ${falhas[0]}`;
+  },
+  '/api/nova': ({ agente, pedido }) => {
+    if (!ligada) throw new Error('A central está desligada.');
+    tarefas.nova({ agente, pedido, origem: 'pedido' });
+  },
+  '/api/agenda': ({ id, ativa }) => agenda.ativar(id, ativa),
+  '/api/rodar': ({ id }) => {
+    if (!ligada) throw new Error('A central está desligada.');
+    const item = agenda.ler().find((i) => i.id === id);
+    if (!item) throw new Error('Tarefa agendada não encontrada.');
+    tarefas.nova({ agente: item.agente, pedido: item.pedido, origem: 'agenda', agenda: item.id });
+  },
+  '/api/decidir': ({ id, permitir }) => {
+    if (!aprovacoes.decidir(id, permitir === true, permitir === true ? undefined : 'negado por você')) throw new Error('Esse pedido já foi resolvido.');
+  },
+};
+
+// ---------- servidor ----------
 const TIPOS = { '.html': 'text/html', '.js': 'text/javascript', '.mjs': 'text/javascript', '.css': 'text/css' };
 const PASTAS = [
   ['/vendor/three/build/', path.join(RAIZ, 'node_modules', 'three', 'build')],
@@ -86,33 +169,122 @@ function servirArquivo(url, res) {
   let existe = false;
   try { existe = statSync(arquivo).isFile(); } catch { /* 404 */ }
   if (!tipo || !existe || !arquivo.startsWith(pasta + path.sep)) { res.writeHead(404).end('não encontrado'); return; }
-  res.writeHead(200, { 'content-type': `${tipo}; charset=utf-8`, 'cache-control': 'no-store', 'x-content-type-options': 'nosniff' });
+  res.writeHead(200, { 'content-type': `${tipo}; charset=utf-8`, 'cache-control': 'no-store', 'x-content-type-options': 'nosniff', 'x-frame-options': 'DENY' });
   createReadStream(arquivo).pipe(res);
 }
 
-const servidor = createServer((req, res) => {
-  try {
-    // só atende quem chegou pelo endereço local (barra DNS rebinding)
-    if (![`127.0.0.1:${PORTA}`, `localhost:${PORTA}`].includes(req.headers.host)) { res.writeHead(403).end(); return; }
-    if (req.method !== 'GET') { res.writeHead(405).end(); return; }
-    const url = new URL(req.url, 'http://local').pathname;
-    if (url === '/api/estado') {
-      res.writeHead(200, { 'content-type': 'application/json; charset=utf-8' }).end(JSON.stringify(atual));
-    } else if (url === '/eventos') {
-      res.writeHead(200, { 'content-type': 'text/event-stream', 'cache-control': 'no-store' });
-      res.write(`data: ${JSON.stringify(atual)}\n\n`);
-      ouvintes.add(res);
-      req.on('close', () => ouvintes.delete(res));
-    } else servirArquivo(url, res);
-  } catch {
-    res.writeHead(400).end();
-  }
-});
+const json = (res, status, corpo) => res.writeHead(status, { 'content-type': 'application/json; charset=utf-8', 'cache-control': 'no-store' }).end(JSON.stringify(corpo));
+const temChave = (req) => {
+  const dada = Buffer.from(String(req.headers['x-predio-chave'] ?? ''));
+  return dada.length === CHAVE.length && timingSafeEqual(dada, Buffer.from(CHAVE));
+};
 
-acompanhar();
-atual = foto();
+async function corpoDe(req) {
+  let texto = '';
+  for await (const parte of req) {
+    texto += parte;
+    if (texto.length > 200_000) throw new Error('pedido grande demais');
+  }
+  return JSON.parse(texto || '{}');
+}
+
+async function atender(req, res) {
+  // só atende quem chegou pelo endereço local (barra DNS rebinding e páginas de fora)
+  const locais = [`127.0.0.1:${PORTA}`, `localhost:${PORTA}`];
+  if (!locais.includes(req.headers.host)) return res.writeHead(403).end();
+  if (req.headers.origin && !locais.map((h) => `http://${h}`).includes(req.headers.origin)) return res.writeHead(403).end();
+  const url = new URL(req.url, 'http://local').pathname;
+
+  // pedidos das próprias tarefas: só criam e consultam, nunca decidem
+  if (url === '/api/pedido' || url.startsWith('/api/pedido/')) {
+    const t = tarefas.daSegredo(req.headers['x-predio-pedido']);
+    if (!t) return json(res, 401, { erro: 'sem autorização' });
+    if (req.method === 'POST' && url === '/api/pedido') {
+      const c = await corpoDe(req);
+      const entrada = c.entrada ?? {};
+      const p = aprovacoes.criar({
+        tarefa: t.id, sessao: c.sessao ?? t.sessao, agente: c.agente ?? t.agente ?? undefined, idAgente: c.idAgente,
+        ferramenta: String(c.ferramenta),
+        resumo: `${c.ferramenta} ${entrada.command ?? entrada.file_path ?? entrada.url ?? ''}`.trim(),
+        detalhe: (typeof entrada.command === 'string' ? entrada.command : JSON.stringify(entrada, null, 2)).slice(0, 20_000),
+      });
+      publicar();
+      return json(res, 200, { id: p.id });
+    }
+    const p = aprovacoes.pedidos.get(url.split('/').at(-1));
+    if (req.method !== 'GET' || !p || p.tarefa !== t.id) return json(res, 404, { erro: 'não encontrado' });
+    aprovacoes.vencer();
+    return json(res, 200, { decisao: p.decisao, motivo: p.motivo });
+  }
+
+  if (req.method === 'POST') {
+    const acao = Object.hasOwn(ACOES, url) ? ACOES[url] : null;
+    if (!acao) return json(res, 404, { erro: 'não encontrado' });
+    if (!temChave(req)) return json(res, 401, { erro: 'Abra o prédio pelo endereço com a chave que a central imprimiu.' });
+    try {
+      acao(await corpoDe(req));
+      publicar();
+      return json(res, 200, { ok: true });
+    } catch (e) {
+      publicar();
+      return json(res, 400, { erro: e.message });
+    }
+  }
+  if (req.method !== 'GET') return res.writeHead(405).end();
+  if (url === '/api/estado') return json(res, 200, atual);
+  if (url === '/api/pedidos') {
+    if (!temChave(req)) return json(res, 401, { erro: 'sem chave' });
+    return json(res, 200, aprovacoes.abertos().map((p) => ({ id: p.id, agente: p.agente, ferramenta: p.ferramenta, detalhe: p.detalhe, criado: p.criado })));
+  }
+  if (url === '/eventos') {
+    res.writeHead(200, { 'content-type': 'text/event-stream', 'cache-control': 'no-store' });
+    res.write(`data: ${JSON.stringify(atual)}\n\n`);
+    ouvintes.add(res);
+    req.on('close', () => ouvintes.delete(res));
+    return undefined;
+  }
+  return servirArquivo(url, res);
+}
+
+const servidor = createServer((req, res) => {
+  atender(req, res).catch(() => { if (!res.headersSent) res.writeHead(400); res.end(); });
+});
 servidor.on('error', (e) => {
   console.error(e.code === 'EADDRINUSE' ? `A porta ${PORTA} já está em uso: o prédio já está aberto?` : e.message);
   process.exit(1);
 });
-servidor.listen(PORTA, '127.0.0.1', () => console.log(`Prédio dos Agentes: http://127.0.0.1:${PORTA}/`));
+
+publicar();
+servidor.listen(PORTA, '127.0.0.1', () => {
+  console.log(`Prédio dos Agentes: ${URL_CENTRAL}/#chave=${CHAVE}`);
+  console.log('Abra o endereço acima (com a chave) para ligar, desligar e aprovar. Não compartilhe.');
+});
+
+const seguro = (fn) => () => { try { fn(); } catch (e) { console.error(e.message); } };
+setInterval(seguro(publicar), 700);
+setInterval(seguro(() => {
+  aprovacoes.vencer();
+  if (!ligada) return;
+  for (const item of agenda.devidas()) {
+    try { tarefas.nova({ agente: item.agente, pedido: item.pedido, origem: 'agenda', agenda: item.id }); } catch (e) { aviso = `Agenda: ${e.message}`; }
+  }
+}), 15_000);
+let vigiando = false;
+setInterval(async () => {
+  if (vigiando || !tarefas.vivas.size) return;
+  vigiando = true;
+  try { await tarefas.vigiar(); } finally { vigiando = false; }
+}, 5000);
+olharPRs();
+setInterval(olharPRs, 5 * 60_000);
+
+// fechar a central equivale a desligar
+let saindo = false;
+for (const sinal of ['SIGINT', 'SIGTERM', 'SIGHUP', 'SIGBREAK']) {
+  process.on(sinal, () => {
+    if (saindo) return;
+    saindo = true;
+    desligar();
+    process.exit(0);
+  });
+}

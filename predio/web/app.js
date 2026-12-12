@@ -2,6 +2,7 @@ import * as THREE from 'three';
 import { Predio, ANDARES } from './predio3d.js';
 import { criarCamera, VISTAS } from './camera.js';
 import { desenharPaineis, montarControles } from './paineis.js';
+import { criarCentral } from './central.js';
 
 const COCHILO_DEPOIS = 10 * 60_000;
 const canvas = document.getElementById('cena');
@@ -15,6 +16,7 @@ sol.position.set(12, 30, 25);
 cena.add(sol);
 
 const predio = new Predio(cena);
+const central = criarCentral();
 const { camera, ir, focar, atualizar } = criarCamera(canvas);
 const filtros = { areas: new Set(['direcao', 'marketing', 'qa', 'visitante']), autonoma: true, manual: true, soAtivos: false };
 let foto = { agora: Date.now(), atores: [] };
@@ -35,6 +37,7 @@ const escolher = (quem) => {
     focar(p.raiz.position);
   }
   desenharPaineis(foto, escolhido, agora(), escolher);
+  central.atualizar(foto);
 };
 const marcarVista = montarControles({ vistas: VISTAS, filtros, aoEscolherVista: (v) => { vista = v; ir(v); } });
 
@@ -124,8 +127,9 @@ redimensionar();
 const conexao = document.getElementById('conexao');
 const fonte = new EventSource('/eventos');
 fonte.onmessage = (e) => { conexao.textContent = '● ao vivo'; aplicarFoto(JSON.parse(e.data)); };
-fonte.onerror = () => { conexao.textContent = '○ central desligada, tentando de novo…'; };
+fonte.onerror = () => { conexao.textContent = '○ central fechada, tentando de novo…'; };
 setInterval(() => desenharPaineis(foto, escolhido, agora(), escolher), 1000);
+setInterval(() => { if (foto.central?.pedidos) central.atualizar(foto); }, 2000);
 
 let antes = performance.now();
 let quadros = 0;

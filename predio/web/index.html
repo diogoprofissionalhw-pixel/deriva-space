@@ -6,7 +6,7 @@
 <link rel="icon" href="data:,">
 <style>
   * { box-sizing: border-box; margin: 0; }
-  body { font: 13px/1.45 system-ui, sans-serif; background: #27335a; color: #dbe4f3; height: 100vh; display: grid; grid-template-columns: 196px 1fr 308px; grid-template-rows: 100%; overflow: hidden; }
+  body { font: 13px/1.45 system-ui, sans-serif; background: #27335a; color: #dbe4f3; height: 100vh; display: grid; grid-template-columns: 240px 1fr 308px; grid-template-rows: 100%; overflow: hidden; }
   aside { background: #131a2c; overflow-y: auto; padding: 12px; }
   #esquerda { border-right: 1px solid #253150; }
   #direita { border-left: 1px solid #253150; }
@@ -28,6 +28,14 @@
   .selo.autonoma { color: #63d7c4; }
   .selo.manual { color: #9db2ff; }
   .item { border-top: 1px solid #222d4d; padding: 3px 0; }
+  button.ligar { background: #1f6b47; border-color: #2f9e6a; }
+  button.desligar { background: #7a2630; border-color: #c2475a; }
+  .alerta { color: #ff8a85; }
+  pre { white-space: pre-wrap; overflow-wrap: anywhere; max-height: 180px; overflow: auto; background: #0d1220; border-radius: 6px; padding: 6px 8px; margin: 6px 0; font: 12px Consolas, monospace; }
+  a { color: #8fd3ff; }
+  dialog { background: #131a2c; color: inherit; border: 1px solid #2c3a5e; border-radius: 10px; padding: 16px; width: 420px; margin: auto; }
+  dialog::backdrop { background: #000a; }
+  dialog select, dialog textarea { width: 100%; margin-bottom: 6px; padding: 7px; background: #0d1220; color: inherit; border: 1px solid #2c3a5e; border-radius: 7px; font: inherit; }
   #aviso { position: absolute; left: 12px; bottom: 10px; background: #000a; padding: 4px 9px; border-radius: 6px; pointer-events: none; }
 </style>
 <script type="importmap">{ "imports": { "three": "/vendor/three/build/three.module.js", "three/addons/": "/vendor/three/addons/" } }</script>
@@ -37,14 +45,16 @@
   <h1>Prédio dos Agentes</h1>
   <div id="conexao" class="fraco">conectando…</div>
   <h2>Central</h2>
-  <button disabled title="Chega na fase 2">⏻ Liga / Desliga <span class="fraco">(fase 2)</span></button>
-  <button disabled title="Chega na fase 3">🗣 Reunião <span class="fraco">(fase 3)</span></button>
+  <div id="central"></div>
+  <h2>Sua mesa</h2>
+  <div id="mesa"></div>
+  <div id="aviso-manual" class="fraco" hidden>Aprovações do seu terminal continuam no terminal.</div>
+  <h2>Agenda</h2>
+  <div id="agenda"></div>
   <h2>Câmera</h2>
   <div id="vistas"></div>
   <h2>Filtros</h2>
   <div id="filtros"></div>
-  <h2>Sua mesa</h2>
-  <div id="mesa"></div>
 </aside>
 <main>
   <canvas id="cena"></canvas>
@@ -55,6 +65,7 @@
   <h2>Funcionando agora</h2>
   <div id="ativos"></div>
 </aside>
+<dialog id="dialogo"></dialog>
 <script type="module" src="/app.js"></script>
 </body>
 </html>

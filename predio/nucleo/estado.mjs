@@ -30,7 +30,7 @@ export function aplicar(estado, ev) {
   const data = diaDe(ev.t);
   if (data > estado.dia.data) estado.dia = { data, concluidas: 0, erros: 0 };
   if (data === estado.dia.data) {
-    if (ev.ev === 'SubagentStop' || (ev.ev === 'Stop' && ev.tarefa)) estado.dia.concluidas++;
+    if (ev.ev === 'SubagentStop' || ev.ev === 'TarefaFim') estado.dia.concluidas++;
     if (ev.ev === 'StopFailure') estado.dia.erros++;
   }
   const a = ator(estado, ev.ag || ORQUESTRADOR);
@@ -40,8 +40,11 @@ export function aplicar(estado, ev) {
     i = { s: ev.s, aid: ev.aid, estado: 'parado', desde: ev.t, visto: ev.t };
     a.instancias.set(chave, i);
   }
+  // evento atrasado de uma tarefa que já foi encerrada
+  if (i.fechado && ev.t <= i.fechado) return;
+  if (ev.ev === 'UserPromptSubmit') delete i.fechado;
   i.visto = ev.t;
-  i.origem = ev.tarefa ? 'autonoma' : 'manual';
+  i.origem = ev.tarefa && ev.orig !== 'pedido' ? 'autonoma' : 'manual';
   i.tarefaId = ev.tarefa;
   const trabalhar = () => {
     if (i.estado !== 'trabalhando' && i.estado !== 'esperando') i.desde = ev.t;
@@ -60,6 +63,8 @@ export function aplicar(estado, ev) {
     case 'UserPromptSubmit':
       trabalhar();
       i.desde = ev.t;
+      // nas tarefas da central o nome vem dela; o aviso da própria sessão não o substitui
+      if (ev.tarefa && !ev.desc) break;
       i.tarefa = ev.desc;
       anotar(a, ev, `Recebeu: ${ev.desc ?? 'um pedido'}`);
       break;
@@ -117,6 +122,25 @@ export function aplicar(estado, ev) {
       i.resultado = ev.erro ?? 'A sessão parou com erro';
       anotar(a, ev, `Erro: ${i.resultado}`);
       break;
+    case 'Decisao':
+      trabalhar();
+      anotar(a, ev, `Você ${ev.ok ? 'aprovou' : 'negou'}: ${ev.d ?? ''}`);
+      break;
+    case 'TarefaFim':
+    case 'TarefaInterrompida':
+      // fecha tudo o que era desta sessão
+      for (const outro of estado.atores.values()) {
+        for (const x of outro.instancias.values()) {
+          if (x.s !== ev.s) continue;
+          x.estado = 'parado';
+          x.fim = ev.t;
+          x.fechado = ev.t;
+          x.pedido = undefined;
+        }
+      }
+      if (ev.res) i.resultado = ev.res;
+      anotar(a, ev, ev.ev === 'TarefaFim' ? `Terminou a tarefa${ev.res ? `: ${ev.res}` : ''}` : 'Tarefa interrompida');
+      break;
     case 'SessionEnd':
       // fecha tudo o que era desta sessão
       for (const outro of estado.atores.values()) {
@@ -157,6 +181,7 @@ export function fotografar(estado, agora) {
       pedido: i?.pedido,
       origem: i?.origem,
       desde: i && i.estado !== 'parado' ? i.desde : undefined,
+      daCentral: i?.tarefaId ? true : undefined,
       paradoDesde: i?.fim,
       resultado: comResultado?.resultado,
       passandoPara: passando,

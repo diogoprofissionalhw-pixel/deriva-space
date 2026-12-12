@@ -9,10 +9,15 @@ const testes = path.dirname(fileURLToPath(import.meta.url));
 const dados = path.join(testes, '..', 'dados', 'simulacao');
 const saida = path.join(testes, '..', 'dados', 'prints');
 mkdirSync(saida, { recursive: true });
-const env = { ...process.env, PREDIO_DADOS: dados, PREDIO_PORTA: '4318', PREDIO_PASSAGEM_MS: '6000' };
+// claude falso e agenda à parte: nada aqui gasta uso nem mexe nos seus arquivos
+const env = {
+  ...process.env, PREDIO_DADOS: dados, PREDIO_PORTA: '4318', PREDIO_PASSAGEM_MS: '6000',
+  PREDIO_CLAUDE: path.join(testes, 'claude-falso.mjs'), PREDIO_SEM_GH: '1',
+};
 const simular = spawn('node', [path.join(testes, 'simular.mjs')], { env, stdio: 'ignore' });
 await new Promise((r) => setTimeout(r, 500));
-const central = spawn('node', [path.join(testes, '..', 'central.mjs')], { env, stdio: 'inherit' });
+const central = spawn('node', [path.join(testes, '..', 'central.mjs')], { env, stdio: ['ignore', 'pipe', 'inherit'] });
+const chave = new Promise((ok) => central.stdout.on('data', (d) => { const m = /#chave=([0-9a-f]+)/.exec(String(d)); if (m) ok(m[1]); }));
 const navegador = await chromium.launch({ channel: 'chrome', args: ['--use-angle=d3d11', '--enable-gpu'] });
 try {
   await new Promise((r) => setTimeout(r, 700));
@@ -20,7 +25,7 @@ try {
   const erros = [];
   pagina.on('pageerror', (e) => erros.push(e.message));
   pagina.on('console', (m) => { if (m.type() === 'error' || m.type() === 'warning') erros.push(m.text()); });
-  await pagina.goto('http://127.0.0.1:4318/');
+  await pagina.goto(`http://127.0.0.1:4318/#chave=${await chave}`);
   await pagina.waitForFunction(() => window.__predio?.foto.atores.length > 0);
   const print = async (nome) => { await pagina.screenshot({ path: path.join(saida, `${nome}.png`) }); console.log('print', nome); };
   const vista = async (botao) => { await pagina.getByRole('button', { name: botao, exact: true }).click(); await pagina.waitForTimeout(1600); };
@@ -42,6 +47,20 @@ try {
   await pagina.evaluate(() => window.__predio.escolher('testador-jogabilidade'));
   await pagina.waitForTimeout(1800);
   await print('7-escritorio');
+  await vista('Visão geral');
+  await pagina.getByRole('button', { name: '⏻ LIGAR' }).click();
+  await print('9-ligar');
+  await pagina.locator('#dialogo select').selectOption('testador-desempenho');
+  await pagina.locator('#dialogo textarea').fill('aprovar');
+  await pagina.getByRole('button', { name: 'Ligar e enviar esta mensagem' }).click();
+  await pagina.getByRole('button', { name: '✔ Aprovar (só esta vez)' }).waitFor();
+  await pagina.waitForTimeout(1500);
+  await print('10-aprovacao');
+  await pagina.getByRole('button', { name: '✘ Negar' }).click();
+  await pagina.waitForTimeout(2000);
+  await pagina.getByRole('button', { name: '⏻ DESLIGAR' }).click();
+  await pagina.waitForTimeout(1000);
+  await print('11-desligada');
   const antes = await pagina.evaluate(() => window.__predio.quadros);
   await pagina.waitForTimeout(3000);
   console.log(await pagina.evaluate((a) => {

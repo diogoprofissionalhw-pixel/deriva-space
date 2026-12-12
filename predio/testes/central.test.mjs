@@ -1,0 +1,153 @@
+// A central de verdade com um claude falso: chave, liga/desliga, processos, aprovação e agenda.
+import assert from 'node:assert/strict';
+import { spawn, spawnSync } from 'node:child_process';
+import { mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
+import { request } from 'node:http';
+import { tmpdir } from 'node:os';
+import path from 'node:path';
+import { after, before, test } from 'node:test';
+import { fileURLToPath } from 'node:url';
+
+const testes = path.dirname(fileURLToPath(import.meta.url));
+const PORTA = 4319;
+const BASE = `http://127.0.0.1:${PORTA}`;
+const pasta = mkdtempSync(path.join(tmpdir(), 'predio-'));
+const LOG = path.join(pasta, 'falso.jsonl');
+const AGENDA = path.join(pasta, 'agenda.json');
+writeFileSync(AGENDA, JSON.stringify([
+  { id: 'um', agente: 'analista-metricas', horario: '09:00', ativa: false, pedido: 'feito' },
+  { id: 'proibido', agente: 'corretor-bugs', horario: '09:00', ativa: true, pedido: 'feito' },
+]));
+const env = {
+  ...process.env, PREDIO_PORTA: String(PORTA), PREDIO_DADOS: path.join(pasta, 'dados'), PREDIO_AGENDA: AGENDA,
+  PREDIO_CLAUDE: path.join(testes, 'claude-falso.mjs'), PREDIO_SEM_GH: '1', FALSO_LOG: LOG,
+};
+let central;
+let chave;
+
+const abrir = () => new Promise((ok, falha) => {
+  central = spawn(process.execPath, [path.join(testes, '..', 'central.mjs')], { env, stdio: ['ignore', 'pipe', 'inherit'] });
+  central.stdout.on('data', (d) => {
+    const m = /#chave=([0-9a-f]+)/.exec(String(d));
+    if (m) { chave = m[1]; ok(); }
+  });
+  central.on('exit', (c) => falha(new Error(`central saiu (${c})`)));
+});
+
+const post = (rota, corpo = {}, cabecalhos = { 'x-predio-chave': chave }) =>
+  fetch(BASE + rota, { method: 'POST', headers: { 'content-type': 'application/json', ...cabecalhos }, body: JSON.stringify(corpo) });
+const estado = async () => (await (await fetch(`${BASE}/api/estado`)).json()).central;
+const pedidos = async () => (await fetch(`${BASE}/api/pedidos`, { headers: { 'x-predio-chave': chave } })).json();
+const registro = () => { try { return readFileSync(LOG, 'utf8').trim().split('\n').map(JSON.parse); } catch { return []; } };
+const vivo = (pid) => { try { process.kill(pid, 0); return true; } catch { return false; } };
+async function ate(condicao, oque) {
+  for (let i = 0; i < 200; i++) {
+    const r = await condicao();
+    if (r) return r;
+    await new Promise((ok) => setTimeout(ok, 100));
+  }
+  throw new Error(`não aconteceu: ${oque}`);
+}
+const ultima = async (status) => ate(async () => (await estado()).tarefas.at(-1)?.status === status, `tarefa ${status}`);
+const sessaoDe = (args, opcao) => args[args.indexOf(opcao) + 1];
+
+before(abrir);
+after(async () => {
+  await post('/api/desligar').catch(() => {});
+  central.kill();
+  rmSync(pasta, { recursive: true, force: true });
+});
+
+test('sem a chave, de fora ou por outro nome, nada muda', async () => {
+  for (const rota of ['/api/ligar', '/api/desligar', '/api/nova', '/api/decidir', '/api/agenda', '/api/rodar']) {
+    assert.equal((await post(rota, {}, {})).status, 401, rota);
+    assert.equal((await post(rota, {}, { 'x-predio-chave': 'f'.repeat(48) })).status, 401, rota);
+  }
+  assert.equal((await post('/api/ligar', {}, { 'x-predio-chave': chave, origin: 'http://site.example' })).status, 403);
+  const comHostErrado = await new Promise((ok) => {
+    request({ host: '127.0.0.1', port: PORTA, path: '/api/estado', headers: { host: 'site.example' } }, (r) => ok(r.statusCode)).end();
+  });
+  assert.equal(comHostErrado, 403);
+  assert.equal((await fetch(`${BASE}/api/pedidos`)).status, 401);
+  assert.equal((await post('/api/pedido', {}, {})).status, 401);
+});
+
+test('desligada não aceita tarefa; desligar mata o processo e o que ele abriu; continuar retoma a mesma sessão', async () => {
+  assert.equal((await post('/api/nova', { agente: 'roteirista', pedido: 'feito' })).status, 400);
+  assert.equal((await post('/api/ligar', { modo: 'nova', agente: 'roteirista', pedido: 'dormir' })).status, 200);
+  const neto = await ate(() => registro().find((l) => l.neto)?.neto, 'o falso abrir um filho');
+  const { pid, args } = registro().find((l) => l.args);
+  assert.equal(args.includes('default') && args.includes('--strict-mcp-config'), true);
+  assert.deepEqual(args.slice(args.indexOf('--allowedTools') + 1), ['Edit(marketing/**)']);
+  assert.equal((await post('/api/nova', { agente: 'roteirista', pedido: 'feito' })).status, 400, 'mesmo agente duas vezes');
+
+  assert.equal((await post('/api/desligar')).status, 200);
+  await ate(() => !vivo(pid) && !vivo(neto), 'processo e filho encerrados');
+  assert.equal((await estado()).interrompidas, 1);
+
+  assert.equal((await post('/api/ligar', { modo: 'continuar' })).status, 200);
+  await ultima('concluida');
+  const retomada = registro().filter((l) => l.args).at(-1);
+  assert.equal(sessaoDe(retomada.args, '--resume'), sessaoDe(args, '--session-id'));
+  assert.equal((await estado()).interrompidas, 0);
+});
+
+test('a ação só acontece se o dono aprovar, e a primeira resposta vale', async () => {
+  for (const permitir of [true, false]) {
+    assert.equal((await post('/api/nova', { agente: 'testador-desempenho', pedido: 'aprovar' })).status, 200);
+    const [p] = await ate(async () => { const l = await pedidos(); return l.length && l; }, 'pedido na mesa');
+    assert.equal(p.detalhe, 'git push origin main');
+    assert.equal(p.agente, 'testador-desempenho');
+    assert.equal((await post('/api/decidir', { id: p.id, permitir }, {})).status, 401);
+    assert.equal((await post('/api/decidir', { id: p.id, permitir })).status, 200);
+    assert.equal((await post('/api/decidir', { id: p.id, permitir: !permitir })).status, 400);
+    await ultima('concluida');
+    assert.equal(registro().filter((l) => l.decisao).at(-1).decisao, permitir ? 'allow' : 'deny');
+  }
+});
+
+test('desligar com pedido aberto cancela o pedido', async () => {
+  await post('/api/nova', { agente: 'testador-desempenho', pedido: 'aprovar' });
+  await ate(async () => (await pedidos()).length, 'pedido na mesa');
+  await post('/api/desligar');
+  assert.deepEqual(await pedidos(), []);
+  assert.equal(registro().filter((l) => l.decisao).length, 2, 'o hook morreu sem receber aprovação');
+});
+
+test('falha vira erro', async () => {
+  await post('/api/ligar', { modo: 'nova', agente: 'revisor-conteudo', pedido: 'falhar' });
+  await ultima('erro');
+});
+
+test('agenda: corretor fora, ativar grava e "rodar agora" é autônoma', async () => {
+  assert.deepEqual((await estado()).agenda.map((i) => i.id), ['um']);
+  assert.equal((await post('/api/agenda', { id: 'um', ativa: true })).status, 200);
+  assert.equal((await estado()).agenda[0].ativa, true);
+  await post('/api/agenda', { id: 'um', ativa: false });
+  assert.equal((await post('/api/rodar', { id: 'um' })).status, 200);
+  await ultima('concluida');
+  assert.equal((await estado()).tarefas.at(-1).origem, 'agenda');
+});
+
+test('se a central cair, a próxima encerra o que sobrou', async () => {
+  const antes = registro().filter((l) => l.neto).length;
+  await post('/api/nova', { agente: 'roteirista', pedido: 'dormir' });
+  const neto = await ate(() => registro().filter((l) => l.neto)[antes]?.neto, 'filho aberto');
+  const { pid } = registro().filter((l) => l.args).at(-1);
+  await ate(() => readFileSync(path.join(env.PREDIO_DADOS, 'tarefas.json'), 'utf8').includes(`${neto},`), 'família anotada');
+  central.removeAllListeners('exit');
+  central.kill();
+  await abrir();
+  await ate(() => !vivo(pid) && !vivo(neto), 'sobras encerradas');
+  assert.equal((await estado()).ligada, false);
+  const ultimaTarefa = (await estado()).tarefas.at(-1);
+  assert.deepEqual([ultimaTarefa.agente, ultimaTarefa.status], ['roteirista', 'interrompida']);
+});
+
+test('sem central, o hook nega', () => {
+  const r = spawnSync(process.execPath, [path.join(testes, '..', 'hooks', 'aprovar.mjs')], {
+    input: '{"tool_name":"Bash"}', encoding: 'utf8',
+    env: { ...process.env, PREDIO_CENTRAL: 'http://127.0.0.1:9', PREDIO_SEGREDO: 'x' },
+  });
+  assert.equal(JSON.parse(r.stdout).hookSpecificOutput.decision.behavior, 'deny');
+});

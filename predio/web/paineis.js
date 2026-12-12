@@ -46,6 +46,7 @@ function cartao(a, agora, aoEscolher) {
     el('div', 'fraco', `${AREAS[a.area] ?? a.area} · ${ESTADOS[a.estado]}${ha(a, agora)}${varios}`),
     a.tarefa && el('div', '', a.tarefa),
     a.pedido && el('div', '', `Pede: ${a.pedido}`),
+    a.estado !== 'parado' && !a.daCentral && el('div', 'fraco', 'Fora do controle do prédio (pedido no terminal).'),
     a.resultado && el('div', 'fraco', `Último resultado: ${a.resultado}`),
   );
   c.onclick = () => aoEscolher(a.id);
@@ -64,15 +65,6 @@ export function desenharPaineis(foto, escolhido, agora, aoEscolher) {
   id('ativos').replaceChildren(...(ativos.length
     ? ativos.map((a) => cartao(a, agora, aoEscolher))
     : [el('div', 'fraco', 'Ninguém trabalhando agora.')]));
-
-  const pedidos = foto.atores.filter((a) => a.estado === 'esperando');
-  id('mesa').replaceChildren(...(pedidos.length
-    ? pedidos.map((a) => {
-      const c = el('div', 'cartao clicavel esperando', el('strong', '', nome(a)), el('div', '', a.pedido ?? ''), el('div', 'fraco', 'Responda no terminal do Claude Code.'));
-      c.onclick = () => aoEscolher(a.id);
-      return c;
-    })
-    : [el('div', 'fraco', 'Nada esperando por você.')]));
 
   const a = foto.atores.find((x) => x.id === escolhido);
   if (!a) { id('detalhe').replaceChildren(); return; }

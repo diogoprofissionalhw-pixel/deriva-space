@@ -1,0 +1,28 @@
+[
+  {
+    "id": "metricas-semana",
+    "nome": "Métricas da semana",
+    "agente": "analista-metricas",
+    "horario": "09:00",
+    "dias": [1],
+    "ativa": false,
+    "pedido": "Atualize marketing/metricas.md com o que houver de números registrados no repositório e sugira três temas para os próximos vídeos. Não invente números."
+  },
+  {
+    "id": "comentarios-dia",
+    "nome": "Comentários do dia",
+    "agente": "gestor-comunidade",
+    "horario": "10:00",
+    "ativa": false,
+    "pedido": "Organize os comentários novos que estiverem em arquivos do repositório, separe os relatos de bug em marketing/comunidade/bugs.md e deixe os rascunhos de resposta marcados como aguardando aprovação. Se não houver comentários, diga isso em uma frase."
+  },
+  {
+    "id": "console-sexta",
+    "nome": "Checagem de console",
+    "agente": "analista-codigo-console",
+    "horario": "14:00",
+    "dias": [5],
+    "ativa": false,
+    "pedido": "Faça uma checagem curta do console do jogo (menu e os três ?teste=) e registre o resultado na sua pasta em qa/."
+  }
+]

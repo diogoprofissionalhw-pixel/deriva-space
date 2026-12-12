@@ -46,3 +46,20 @@ test('o resumo não leva conteúdo de arquivo nem segredo', () => {
   const c = resumirEvento({ hook_event_name: 'PreToolUse', session_id: 's', tool_name: 'Bash', tool_input: { command: 'curl -H "Authorization: Bearer abcdef123456" x?token=zzzzzzzzz gho_abcdefghij1234 a@b.com' } });
   for (const s of ['abcdef123456', 'zzzzzzzzz', 'gho_abc', 'a@b.com']) assert.ok(!c.d.includes(s), c.d);
 });
+
+test('tarefa da central: nome estável, selo pelo tipo e nada reabre depois do fim', () => {
+  const estado = criarEstado([{ nome: 'roteirista', area: 'marketing' }]);
+  const base = { s: 'x', ag: 'roteirista', tarefa: 't1', orig: 'agenda' };
+  const t = Date.now();
+  const ver = () => fotografar(estado, t + 100).find((a) => a.id === 'roteirista');
+  aplicar(estado, { ...base, t, ev: 'UserPromptSubmit', desc: 'Escrever o roteiro' });
+  aplicar(estado, { ...base, t: t + 1, ev: 'UserPromptSubmit' });
+  assert.equal(ver().tarefa, 'Escrever o roteiro');
+  assert.equal(ver().origem, 'autonoma');
+  aplicar(estado, { ...base, t: t + 2, ev: 'TarefaFim', res: 'pronto' });
+  aplicar(estado, { ...base, t: t + 2, ev: 'PostToolUse', f: 'Read' });
+  assert.equal(ver().estado, 'parado');
+  aplicar(estado, { ...base, t: t + 3, orig: 'pedido', ev: 'UserPromptSubmit', desc: 'De novo' });
+  assert.equal(ver().estado, 'trabalhando');
+  assert.equal(ver().origem, 'manual');
+});
