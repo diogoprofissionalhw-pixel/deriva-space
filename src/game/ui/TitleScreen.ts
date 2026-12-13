@@ -275,13 +275,26 @@ export function showTitle(game: Game) {
     const server = (document.getElementById('server') as HTMLInputElement | null)?.value.trim() ?? '';
     ambience.stop(900);
     await dark(true, opts.net ? 'Conectando à sala…' : '');
+    const slot = opts.slot;
+    if (slot) {
+      // save danificado ou de outra versão: avisa em vez de abrir um jogo novo no lugar
+      let ok: boolean | null;
+      try { ok = Save.read(game, slot); } catch (e) { console.error(e); ok = null; }
+      if (!ok) {
+        const name = Save.list().find((s) => s.id === slot)?.name;
+        const text = `Não foi possível abrir ${name ? `"${esc(name)}"` : 'este jogo'}: o arquivo salvo está danificado ou é de outra versão. Ele continua guardado neste navegador.`;
+        await dark(false);
+        curtain.remove();
+        if (ok === false) { if (config.ambience) ambience.start(); alertBox(text, false); } // nada mudou: fica no menu
+        else { try { sessionStorage.setItem('deriva.skipOpening', '1'); } catch { /* sem sessionStorage */ } alertBox(text); } // leu pela metade: recarrega
+        return;
+      }
+      game.lastSaveAt = performance.now();
+    }
     el.remove();
     document.body.classList.remove('title-mode');
     game.cinematic = false;
     game.setAppearance(opts.look);
-    let slot = opts.slot;
-    if (slot && Save.read(game, slot)) game.lastSaveAt = performance.now();
-    else slot = null;
     if (opts.net) {
       const net = new NetSession(game, opts.net.role, opts.net.room, server, opts.look);
       try {
@@ -309,10 +322,12 @@ export function showTitle(game: Game) {
     requestAnimationFrame(() => { curtain.textContent = ''; void dark(false).then(() => curtain.remove()); });
   }
 
-  function alertBox(text: string) {
+  /** Aviso com "Voltar": recarrega a página ou, com `reload` falso, só fecha (o menu continua lá). */
+  function alertBox(text: string, reload = true) {
     const box = document.createElement('div');
     box.className = 'overlay';
-    box.innerHTML = `<div class="box panel"><p>${text}</p><button onclick="location.reload()">Voltar</button></div>`;
+    box.innerHTML = `<div class="box panel"><p>${text}</p><button>Voltar</button></div>`;
+    box.querySelector('button')!.addEventListener('click', () => (reload ? location.reload() : box.remove()));
     document.body.appendChild(box);
   }
 
