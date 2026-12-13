@@ -1,0 +1,13 @@
+#!/bin/sh
+# Ligado só nas tarefas da central. Barra o merge que mexe na main: é o único hook que enxerga também
+# o merge que só avança a branch.
+[ "$1" = prepared ] || exit 0
+linhas=$(cat)
+case "$linhas" in *" refs/heads/main"* | *" refs/heads/master"*) ;; *) exit 0 ;; esac
+dir=$(git rev-parse --git-dir)
+case "$GIT_REFLOG_ACTION" in
+  merge* | pull*) ;;
+  # commit que conclui um merge com conflito, ou um merge --squash
+  *) [ -f "$dir/MERGE_HEAD" ] || [ -f "$dir/SQUASH_MSG" ] || exit 0 ;;
+esac
+printf '%s\n' "$linhas" | exec node "$(dirname "$0")/merge-main.mjs" "$dir"

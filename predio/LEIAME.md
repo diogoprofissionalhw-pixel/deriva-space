@@ -44,6 +44,7 @@ Interruptor no topo do painel esquerdo. A central **lembra a última escolha** (
 - **LIGADO:** tudo que não é pré-liberado vai para a sua mesa. Criar ou alterar em `marketing/scripts/` e `qa/lib/` também.
 - **DESLIGADO:** a central aprova sozinha **tudo** o que o Claude Code perguntaria, inclusive comandos com recursos de shell e caminhos fora do projeto, para todos os agentes. Vêm para a mesa só:
   - **git push na main** (sempre, qualquer que seja o comando ou script);
+  - **merge na main** (`git merge`, `git pull`, mesmo dentro de um script) e **merge de PR** (`gh pr merge`);
   - o que um agente pede com `pedir-aprovacao`;
   - comando que tentaria desligar a trava do push (`--no-verify`, `core.hooksPath`, `GIT_CONFIG_*`).
 - Cada aprovação automática aparece em **Aprovadas sozinhas**, no cartão da tarefa no mural (com o comando) e em `dados/aprovacoes-automaticas.jsonl`.
@@ -59,7 +60,11 @@ node predio/pedir-aprovacao.mjs "o que quer fazer e por quê"
 
 O pedido aparece na sua mesa e o script espera; só `APROVADO` autoriza, e sem resposta em 30 minutos é negado. No terminal (sem central) o script nega e manda perguntar na conversa.
 
-**São regras, não travas.** Com o botão DESLIGADO, um agente que erre ou que seja enganado por um texto que leu (comentário, arquivo, página) consegue apagar, publicar ou ler o que quiser sem passar por você. Continuam valendo, fora da aprovação: o `.claude/hooks/guard-writes.mjs` (QA e marketing só escrevem em `qa/`, `marketing/` e Temp, e só o corretor-bugs usa git, em branch `fix/`) e o push na main. A trava do push é um hook `pre-push` do git ligado só nas tarefas: protege contra engano, não contra quem resolva burlar.
+**São regras, não travas.** Com o botão DESLIGADO, um agente que erre ou que seja enganado por um texto que leu (comentário, arquivo, página) consegue apagar, publicar ou ler o que quiser sem passar por você. Continuam valendo, fora da aprovação: o `.claude/hooks/guard-writes.mjs` (QA e marketing só escrevem em `qa/`, `marketing/` e Temp, e só o corretor-bugs usa git, em branch `fix/`) , o `so-pastas.mjs` (abaixo) e o push e o merge na main. Essas travas são hooks do git (`pre-push` e `reference-transaction`) ligados só nas tarefas, mais a conferência do comando na central: protegem contra engano, não contra quem resolva burlar (um `git reset` ou `update-ref` que mova a main não é um merge, e um `gh pr merge` escondido num script não é visto).
+
+Merge negado dentro de um script deixa a main onde estava, mas os arquivos do merge podem ficar na pasta (`git merge --abort`, ou veja o `git status`).
+
+**Quem lê texto de fora** (gestor-comunidade e analista-metricas) só tem Read, Write e Edit, e o `.claude/hooks/so-pastas.mjs` só deixa usar em `marketing/comunidade/` e `marketing/metricas.md`, no terminal e na central.
 
 ## Ponto de restauração
 

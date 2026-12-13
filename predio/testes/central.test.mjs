@@ -261,6 +261,39 @@ test('git push na main pergunta mesmo com a aprovação desligada; outra branch 
   }
 });
 
+const cabeca = () => gitDe(PROJETO, 'rev-parse', 'main').trim();
+
+test('merge na main pelo git pergunta mesmo dentro de um script; fora da main passa', async () => {
+  for (const permitir of [false, true]) {
+    const antes = cabeca();
+    await post('/api/nova', { agente: 'testador-desempenho', pedido: 'mesclar' });
+    const [p] = await ate(async () => { const l = await pedidos(); return l.length && l; }, 'merge na mesa');
+    assert.equal(p.ferramenta, 'MergeNaMain');
+    assert.equal(cabeca(), antes);
+    await post('/api/decidir', { id: p.id, permitir });
+    await ultima('concluida');
+    const feito = registro().filter((l) => 'merge' in l).at(-1);
+    assert.equal(feito.fora, 0, 'merge em fix/ não pergunta');
+    assert.equal(feito.merge === 0, permitir, feito.erro);
+    assert.equal(cabeca() !== antes, permitir);
+  }
+});
+
+test('git merge na main como comando: pergunta antes, uma vez só', async () => {
+  for (const permitir of [false, true]) {
+    const antes = cabeca();
+    await post('/api/nova', { agente: 'testador-desempenho', pedido: 'mesclar por comando' });
+    const [p] = await ate(async () => { const l = await pedidos(); return l.length && l; }, 'comando na mesa');
+    assert.equal(p.ferramenta, 'Bash');
+    assert.equal(p.porque, 'merge na main sempre pergunta');
+    await post('/api/decidir', { id: p.id, permitir });
+    await ultima('concluida');
+    assert.deepEqual(await pedidos(), []);
+    assert.equal(registro().filter((l) => 'merge' in l).at(-1).merge, permitir ? 0 : 'não rodou');
+    assert.equal(cabeca() !== antes, permitir);
+  }
+});
+
 test('cada tarefa tem ponto de restauração e pode ser desfeita pelo mural', async () => {
   const alvo = path.join(PROJETO, 'alvo.txt');
   await post('/api/nova', { agente: 'roteirista', pedido: 'criar' });

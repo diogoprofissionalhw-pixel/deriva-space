@@ -10,7 +10,7 @@ import { fileURLToPath } from 'node:url';
 import { Agenda, pedidoDoFluxo } from './nucleo/agenda.mjs';
 import { arquivosDaPasta, lerAgentes } from './nucleo/agentes.mjs';
 import { Aprovacoes } from './nucleo/aprovacoes.mjs';
-import { avaliar } from './nucleo/automatico.mjs';
+import { avaliar, mergeNaMain } from './nucleo/automatico.mjs';
 import { aplicar, criarEstado, diaDe, fotografar, ORQUESTRADOR } from './nucleo/estado.mjs';
 import { Historico } from './nucleo/historico.mjs';
 import { pendencias } from './nucleo/pendencias.mjs';
@@ -90,10 +90,19 @@ function acompanhar() {
   }
 }
 
+/** A branch do projeto agora; '' se não der para saber. */
+function branchAtual() {
+  try { return restauracao.git(['branch', '--show-current']).trim(); } catch { return ''; }
+}
+// você aprovou o comando do merge: o hook do git não pergunta a mesma coisa em seguida
+const mergeAprovado = new Map(); // tarefa → validade
 const aprovacoes = new Aprovacoes((p) => {
   const t = tarefas.lista.find((x) => x.id === p.tarefa);
+  if (t && p.decisao === 'allow' && !p.auto && mergeNaMain(String(p.entrada?.command ?? ''), branchAtual())) {
+    mergeAprovado.set(t.id, Date.now() + 2 * 60_000);
+  }
   // pedido cancelado por DESLIGAR não é uma decisão sua
-  if (t && p.motivo !== 'tarefa interrompida') {
+  if (t && p.motivo !== 'tarefa interrompida' && !p.repetido) {
     const cmd = p.auto ? mascarar(p.detalhe).slice(0, 600) : undefined;
     tarefas.evento(t, 'Decisao', { ag: p.agente, aid: p.idAgente, ok: p.decisao === 'allow', auto: p.auto, d: curto(p.resumo, 160), cmd, ferr: p.ferramenta });
   }
@@ -113,7 +122,7 @@ const tarefas = new Tarefas({
  */
 function decidirSozinha(p) {
   if (pedirAprovacao || p.decisao) return;
-  const { auto, motivo } = avaliar({ ferramenta: p.ferramenta, entrada: p.entrada });
+  const { auto, motivo } = avaliar({ ferramenta: p.ferramenta, entrada: p.entrada, branch: branchAtual() });
   if (!auto) { p.porque = motivo; return; }
   const linha = { t: Date.now(), agente: p.agente ?? null, tarefa: p.tarefa, ferramenta: p.ferramenta, detalhe: mascarar(p.detalhe).slice(0, 2000) };
   try {
@@ -395,6 +404,11 @@ async function atender(req, res) {
         resumo: `${c.ferramenta} ${entrada.motivo ?? entrada.command ?? entrada.file_path ?? entrada.url ?? entrada.subagent_type ?? ''}`.trim(),
         detalhe: String(entrada.motivo ?? entrada.command ?? JSON.stringify(entrada, null, 2)).slice(0, 20_000),
       });
+      if (p.ferramenta === 'MergeNaMain' && mergeAprovado.get(t.id) > Date.now()) {
+        mergeAprovado.delete(t.id);
+        p.repetido = true;
+        aprovacoes.decidir(p.id, true, 'já aprovado por você');
+      }
       decidirSozinha(p);
       publicar();
       return json(res, 200, { id: p.id });

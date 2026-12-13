@@ -42,6 +42,29 @@ if (args.includes('--system-prompt')) {
   const main = git('push', '-q', 'origin', 'HEAD:refs/heads/main');
   anotar({ fix, main: main.status, erro: main.stderr });
   terminar('tentei o push');
+} else if (pedido.includes('mesclar')) {
+  const branch = `fix/m${process.pid}`;
+  git('checkout', '-q', '-b', branch);
+  git('commit', '-q', '--allow-empty', '-m', 'correção');
+  if (pedido.includes('comando')) {
+    // como o Claude Code faria: o hook de aprovação vê o comando, e só depois ele roda
+    git('checkout', '-q', 'main');
+    const r = spawnSync(process.execPath, [path.join(predio, 'hooks', 'aprovar.mjs')], {
+      input: JSON.stringify({ session_id: 'falsa', tool_name: 'Bash', tool_input: { command: `git merge ${branch}` } }),
+      encoding: 'utf8',
+    });
+    const ok = JSON.parse(r.stdout).hookSpecificOutput.decision.behavior === 'allow';
+    anotar({ merge: ok ? git('merge', '-q', branch).status : 'não rodou' });
+  } else {
+    // o merge de dentro de um script: só o hook do git vê. Antes, um merge fora da main
+    git('checkout', '-q', '-b', `${branch}-b`, 'main');
+    const fora = git('merge', '-q', branch).status;
+    git('checkout', '-q', 'main');
+    const r = git('merge', '-q', '--ff-only', branch);
+    anotar({ fora, merge: r.status, erro: r.stderr });
+    git('reset', '-q', '--merge', 'HEAD');
+  }
+  terminar('tentei o merge');
 } else if (pedido.includes('criar')) {
   writeFileSync(path.join(projeto, 'alvo.txt'), 'estragado');
   writeFileSync(path.join(projeto, 'criado.txt'), 'novo');

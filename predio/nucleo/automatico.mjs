@@ -29,11 +29,23 @@ export function protegido(raiz, alvo) {
 const DESLIGA_A_TRAVA = /hooksPath|GIT_CONFIG_(COUNT|KEY|VALUE|PARAMETERS)/i;
 const PULA_A_TRAVA = /\bpush\b[\s\S]*--no-verify|--no-verify[\s\S]*\bpush\b/i;
 
+const MERGE_DE_PR = /\bgh\b[^;&|\n]*\b(pr\s+merge\b|api\b[^;&|\n]*\/merges?\b)/i;
+const MERGE_NO_GIT = /\bgit\b[^;&|\n]*?\s(merge|pull)(?![-\w])/i;
+const VAI_PARA_A_MAIN = /\b(checkout|switch)\b[^;&|\n]*\b(main|master)\b/i;
+
+/** Um merge (ou pull) feito na main: `branch` é a do projeto, ou o próprio comando troca para a main. */
+export function mergeNaMain(comando, branch) {
+  return MERGE_NO_GIT.test(comando) && (/^(main|master)$/.test(branch) || VAI_PARA_A_MAIN.test(comando));
+}
+
 /** `{ auto: true }` ou `{ auto: false, motivo }`. */
-export function avaliar({ ferramenta, entrada = {} }) {
+export function avaliar({ ferramenta, entrada = {}, branch = '' }) {
   if (ferramenta === 'Pedido') return { auto: false, motivo: 'o agente pediu a sua aprovação' };
   if (ferramenta === 'PushNaMain') return { auto: false, motivo: 'push na main sempre pergunta' };
+  if (ferramenta === 'MergeNaMain') return { auto: false, motivo: 'merge na main sempre pergunta' };
   const comando = String(entrada.command ?? '');
+  if (MERGE_DE_PR.test(comando)) return { auto: false, motivo: 'merge de PR sempre pergunta' };
+  if (mergeNaMain(comando, branch)) return { auto: false, motivo: 'merge na main sempre pergunta' };
   if (DESLIGA_A_TRAVA.test(comando) || PULA_A_TRAVA.test(comando)) return { auto: false, motivo: 'contorna a trava do push na main' };
   return { auto: true };
 }
