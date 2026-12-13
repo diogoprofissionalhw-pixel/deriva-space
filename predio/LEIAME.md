@@ -22,7 +22,7 @@ O hook `predio/hooks/registrar.mjs` (ligado em `.claude/settings.json`) grava um
 
 `.claude/agents/orquestrador.md` distribui o trabalho e não faz a tarefa de ninguém. No terminal: `claude --agent orquestrador`.
 
-- **Marketing:** diretor-marketing → analista-skills-video → roteirista → captador-cenas → produtor-video → revisor-conteudo → publicador-instagram. Para em "Aguardando aprovação"; no máximo 2 devoluções do revisor.
+- **Marketing:** diretor-marketing → analista-skills-video → roteirista → captador-cenas → produtor-video → revisor-conteudo → publicador-instagram. Para em "Aguardando aprovação"; no máximo 2 devoluções do revisor. Seu pedido vai palavra por palavra a todos, e o captador-cenas só entra se o tipo de vídeo do briefing pedir cenas (não em "só animação").
 - **QA:** lider-qa (plano) → testadores do plano → relator-bugs → lider-qa (relatório).
 - **corretor-bugs:** só com o seu aval. No terminal o Claude Code pergunta; na central o pedido vai para **Sua mesa**, mesmo com "Pedir aprovação" desligado.
 
