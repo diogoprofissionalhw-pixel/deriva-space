@@ -107,8 +107,8 @@ export class Platform implements Collider {
     return new THREE.Vector3(x * CELL, y * CELL, z * CELL).applyMatrix4(this.group.matrixWorld);
   }
 
-  /** Ponto no topo do piso de uma célula estrutural (para posicionar o jogador). */
-  floorTop(c: Cell) { return this.cellCenter(c.x, c.y, c.z).add(new THREE.Vector3(0, HALF, 0)); }
+  /** Ponto no topo de uma célula (para posicionar o jogador): o piso estrutural ou, num módulo, o topo da caixa dele. */
+  floorTop(c: Cell) { return this.cellCenter(c.x, c.y, c.z).add(new THREE.Vector3(0, Math.max(HALF, this.box(c).max.y - c.y * CELL), 0)); }
 
   get(x: number, y: number, z: number) { return this.cells.get(key(x, y, z)); }
 

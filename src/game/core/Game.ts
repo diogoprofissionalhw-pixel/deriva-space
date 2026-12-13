@@ -300,16 +300,17 @@ export class Game {
     this.platform.wires.add(cap, fab);
   }
 
-  /** Piso livre (sem módulo em cima) mais próximo de uma célula. */
+  /** Piso livre (sem módulo em cima) mais próximo de uma célula. Sem nenhum, o topo livre de qualquer bloco mais próximo (em cima de um módulo), para nunca deixar o jogador sem onde renascer. */
   freeFloorNear(x: number, y: number, z: number) {
-    let best: Cell | null = null;
-    let bestD = Infinity;
+    let best: Cell | null = null, top: Cell | null = null;
+    let bestD = Infinity, topD = Infinity;
     for (const c of this.platform.cells.values()) {
-      if (c.type !== 'estrutura' || this.platform.get(c.x, c.y + 1, c.z)) continue;
+      if (this.platform.get(c.x, c.y + 1, c.z)) continue;
       const d = Math.hypot(c.x - x, (c.y - y) * 2, c.z - z);
-      if (d < bestD) { bestD = d; best = c; }
+      if (c.type === 'estrutura') { if (d < bestD) { bestD = d; best = c; } }
+      else if (d < topD) { topD = d; top = c; }
     }
-    return best;
+    return best ?? top;
   }
 
   stationPowered(s: StationId): boolean {
