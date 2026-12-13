@@ -28,7 +28,8 @@ O hook `predio/hooks/registrar.mjs` (ligado em `.claude/settings.json`) grava um
 
 ## Central
 
-- **LIGAR** pergunta: continuar o que foi interrompido ou começar com uma mensagem nova.
+- **LIGAR** mostra as tarefas pendentes e interrompidas (agente, pedido, quando parou e em que etapa) e um campo para uma mensagem nova. Cada uma tem **Continuar** e **Excluir**; marque várias para **Continuar as marcadas**. Sem vaga, a tarefa entra na fila e começa sozinha. Com a central ligada, o botão **Tarefas paradas** reabre a lista.
+- **Excluir** pede confirmação e tira a tarefa da lista e da fila. Os arquivos que ela produziu não são apagados.
 - **DESLIGAR** encerra na hora as tarefas da central e o que elas abriram. Fechar a central faz o mesmo. Pedidos feitos no seu terminal não são afetados.
 - Cada tarefa é um `claude -p` (até 3 ao mesmo tempo). Em "Nova tarefa", **Orquestrador** usa o agente; **Conversa livre** roda sem agente. Sem perguntar, ela só lê dentro do projeto e escreve em `marketing/` ou `qa/`. O resto aparece em **Sua mesa** para aprovar (vale uma vez) ou negar; sem resposta em 30 minutos, é negado.
 - As tarefas não carregam suas permissões pessoais do Claude Code nem seus conectores (Gmail, Drive etc.). Fora do QA, elas recebem só os plugins `motion-*` sincronizados na sua conta.
@@ -57,6 +58,19 @@ Interruptor no topo do painel esquerdo. A central **lembra a última escolha** (
 
 **Limite:** um script é código. A central lê o texto dele (e o que ele importa) atrás de publicação, git, PR/issue e chaves, mas não tem como garantir o que ele faz ao rodar: um script em `qa/` poderia apagar ou alterar arquivos sem passar pela mesa. O mesmo vale para a instalação de um pacote. Se isso não for aceitável numa rodada, deixe LIGADO.
 
+## Aviso de entrega
+
+Quando um agente termina (inclusive cada etapa de um fluxo) e quando a tarefa acaba: balão sobre a pessoa, aviso no canto da tela, som curto e a frase lida em português pela voz do navegador (sem custo). **Voz e som** no painel esquerdo desliga os dois; o navegador lembra a escolha. O navegador só toca depois de um clique na página, e só com a página aberta: o que passou com ela fechada fica no mural.
+
+## Mural
+
+Na parede do térreo (as três últimas) e no botão **Mural** (todas, da mais recente para a mais antiga, com filtros por área, status e data). Ao abrir um cartão: seu pedido, as etapas, o resultado, os problemas, os arquivos (botão **Abrir**, só com a chave) e as aprovações pedidas.
+
+- Entram as tarefas da central e os pedidos do terminal em que algum agente do projeto trabalhou. Conversa comum com o Claude não entra.
+- O histórico fica em `predio/dados/historico.json` (até 500), fora do git.
+- A central pede a cada tarefa um fecho (título, resumo em linguagem simples, problemas e situação). Sem o fecho (pedidos do terminal), o resumo são as primeiras frases da resposta.
+- **Aguardando aprovação** vira concluída sozinha quando o post em `marketing/posts/` deixa de dizer isso.
+
 ## Reunião
 
 - As tarefas da central pausam e voltam de onde pararam quando você encerra. O que foi pedido no seu terminal continua rodando.
@@ -68,7 +82,7 @@ Interruptor no topo do painel esquerdo. A central **lembra a última escolha** (
 
 ```
 node --test --test-concurrency=1 predio/testes/*.test.mjs     # estados e central (com um claude falso)
-node predio/testes/prints.mjs            # eventos falsos e prints em predio/dados/prints/
+node predio/testes/prints.mjs            # eventos falsos e prints em predio/dados/prints/ (toca o aviso com voz)
 ```
 
 ## Fases

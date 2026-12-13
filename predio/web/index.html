@@ -52,6 +52,37 @@
   main.sozinha::after { content: ''; position: absolute; inset: 0; border: 6px solid #ff9d1f; pointer-events: none; }
   #automaticas { max-height: 220px; overflow-y: auto; }
   #automaticas .comando { font: 12px Consolas, monospace; overflow-wrap: anywhere; max-height: 54px; overflow: hidden; }
+  #som, #abrir-mural { margin-top: 3px; margin-bottom: 0; }
+  #avisos { position: absolute; bottom: 10px; right: 10px; width: 300px; max-width: 60%; z-index: 6; }
+  .aviso-entrega { background: #131a2cf2; border: 2px solid #46c98c; border-radius: 10px; padding: 9px 12px; margin-bottom: 8px; cursor: pointer; box-shadow: 0 6px 20px #0008; }
+  .aviso-entrega.problema { border-color: #e2483d; }
+  .fala { position: absolute; z-index: 3; transform: translate(-50%, -100%); width: max-content; max-width: min(280px, 60%); background: #fff; color: #14203c; border: 3px solid #46c98c; border-radius: 14px; padding: 8px 12px; font-size: 14px; box-shadow: 0 6px 24px #0008; pointer-events: none; }
+  .fala.problema { border-color: #e2483d; }
+  .fala[hidden] { display: none; }
+  #mural { position: absolute; inset: 0; z-index: 5; overflow-y: auto; background: #0f1528f5; padding: 16px max(16px, calc(50% - 420px)); }
+  #mural[hidden] { display: none; }
+  .mural-topo, .mural-filtros { display: flex; gap: 8px; align-items: center; margin-bottom: 8px; }
+  .mural-topo h1 { flex: 1; }
+  .mural-topo button { width: auto; }
+  .mural-filtros { flex-wrap: wrap; }
+  select, input[type=date] { padding: 6px; background: #0d1220; color: inherit; border: 1px solid #2c3a5e; border-radius: 7px; font: inherit; color-scheme: dark; }
+  .mural-cartao summary { cursor: pointer; list-style: none; }
+  .mural-cartao summary strong { font-size: 14px; }
+  .mural-cartao .detalhes { border-top: 1px solid #27345a; margin-top: 8px; }
+  .mural-cartao h2 { margin: 12px 0 4px; }
+  .arquivo { display: flex; justify-content: space-between; gap: 8px; align-items: center; }
+  .arquivo button { width: auto; margin: 0; padding: 3px 10px; }
+  .selo.concluida { color: #54d98c; }
+  .selo.reprovada { color: #ff9d5c; }
+  .selo.aprovacao { color: #f2c94c; }
+  .selo.erro { color: #ff6b66; }
+  .cartao.aprovacao { border-color: #8a7020; }
+  .cartao.reprovada { border-color: #a85a2a; }
+  dialog[open] { max-height: 94vh; overflow-y: auto; width: 560px; max-width: 94vw; }
+  .paradas { max-height: 42vh; overflow-y: auto; }
+  .parada .pedido { max-height: 64px; overflow-y: auto; white-space: pre-wrap; margin: 4px 0; }
+  .botoes { display: flex; gap: 6px; }
+  .botoes button { margin: 4px 0; }
 </style>
 <script type="importmap">{ "imports": { "three": "/vendor/three/build/three.module.js", "three/addons/": "/vendor/three/addons/" } }</script>
 </head>
@@ -60,6 +91,8 @@
   <h1>Prédio dos Agentes</h1>
   <div id="conexao" class="fraco">conectando…</div>
   <button id="tela-cheia" title="Atalho: F (Esc sai)">⛶ Tela cheia (F)</button>
+  <button id="som" title="Avisos falados e sonoros quando uma tarefa termina"></button>
+  <button id="abrir-mural">🗂 Mural</button>
   <div id="modo"></div>
   <h2>Central</h2>
   <div id="central"></div>
@@ -80,7 +113,9 @@
   <div id="selo-modo" hidden></div>
   <div id="faixa" hidden></div>
   <div id="balao" hidden></div>
-  <div id="aviso">Arraste para girar · roda para zoom · botão direito para mover · clique numa pessoa</div>
+  <div id="avisos"></div>
+  <section id="mural" hidden></section>
+  <div id="aviso">Arraste para girar · roda para zoom · botão direito para mover · clique numa pessoa ou no mural</div>
 </main>
 <aside id="direita">
   <div id="normal">

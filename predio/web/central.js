@@ -1,5 +1,5 @@
 // Botões da central, diálogo de ligar, mesa de aprovações e agenda. Tudo entra como texto.
-import { nomeDe } from './textos.js';
+import { duracao, nomeDe } from './textos.js';
 
 const id = (x) => document.getElementById(x);
 function el(tag, props = {}, ...filhos) {
@@ -47,39 +47,103 @@ export function criarCentral() {
     desenhar();
     return !erro;
   }
+  /** Um arquivo do mural, como blob. Só com a chave. */
+  async function arquivo(tarefa, n) {
+    const r = await fetch(`/api/arquivo?tarefa=${encodeURIComponent(tarefa)}&n=${n}`, { headers: { 'x-predio-chave': chave } });
+    if (!r.ok) throw new Error((await r.json().catch(() => ({}))).erro ?? `erro ${r.status}`);
+    return r.blob();
+  }
   async function buscarPedidos() {
     if (!chave) return;
     try { pedidos = await chamar('/api/pedidos'); } catch { pedidos = []; }
   }
 
   // ---------- diálogo de ligar / nova tarefa ----------
-  function abrirDialogo(ligando) {
+  const marcadas = new Set();
+  let excluindo = null; // ids esperando a confirmação
+  let paradas = null; // a lista dentro do diálogo aberto
+  let ligandoAberto = false;
+
+  async function continuar(ids) {
+    // a central pode já ter sido ligada por outra aba
+    const rota = central.ligada ? '/api/continuar' : '/api/ligar';
+    id('dialogo').close();
+    await agir(rota, { modo: 'continuar', ids });
+  }
+  async function excluir(ids) {
+    excluindo = null;
+    if (await agir('/api/excluir', { ids })) ids.forEach((x) => marcadas.delete(x));
+    desenharParadas();
+  }
+
+  function desenharParadas() {
+    if (!paradas) return;
+    const lista = central.paradas;
+    const existe = new Set(lista.map((t) => t.id));
+    for (const x of marcadas) if (!existe.has(x)) marcadas.delete(x);
+    const bloqueada = Boolean(central.reuniao);
+    const confirmar = (ids) => el('div', { className: 'cartao erro confirmar' },
+      el('div', { textContent: ids.length > 1 ? `Excluir ${ids.length} tarefas? Elas saem da fila e não podem ser continuadas. Os arquivos já produzidos ficam.` : 'Excluir esta tarefa? Ela sai da fila e não pode ser continuada. Os arquivos já produzidos ficam.' }),
+      el('button', { className: 'desligar', textContent: 'Sim, excluir', onclick: () => excluir(ids) }),
+      el('button', { textContent: 'Não', onclick: () => { excluindo = null; desenharParadas(); } }),
+    );
+    const todas = lista.map((t) => {
+      const marca = el('input', { type: 'checkbox', checked: marcadas.has(t.id), onchange: () => { marca.checked ? marcadas.add(t.id) : marcadas.delete(t.id); desenharParadas(); } });
+      const quem = t.agente && t.agente !== 'orquestrador' ? nomeDe(t.agente) : t.fluxo ? `Fluxo de ${t.fluxo === 'qa' ? 'QA' : 'marketing'}` : t.agente ? 'Orquestrador' : 'Conversa livre';
+      const parou = t.status === 'fila' ? 'na fila, começa quando houver vaga' : `parou em ${new Date(t.parou).toLocaleString('pt-BR')} (há ${duracao(Date.now() - t.parou)})`;
+      return el('div', { className: 'cartao parada' },
+        el('label', { className: 'linha' }, el('span', {}, marca, el('strong', { textContent: ` ${quem}` })), el('span', { className: 'fraco', textContent: parou })),
+        el('div', { className: 'pedido', textContent: t.pedido }),
+        el('div', { className: 'fraco', textContent: `Etapa: ${t.etapa}` }),
+        excluindo?.length === 1 && excluindo[0] === t.id && !marcadas.has(t.id) ? confirmar([t.id]) : el('div', { className: 'botoes' },
+          el('button', { className: 'ligar', textContent: '▶ Continuar', disabled: bloqueada || t.status === 'fila', onclick: () => continuar([t.id]) }),
+          el('button', { textContent: '🗑 Excluir', onclick: () => { excluindo = [t.id]; desenharParadas(); } })),
+      );
+    });
+    const escolhidas = [...marcadas];
+    const rolagem = paradas.querySelector('.paradas')?.scrollTop ?? 0;
+    preencher(paradas,
+      el('h2', { textContent: `Tarefas pendentes e interrompidas (${lista.length})` }),
+      !lista.length && el('div', { className: 'fraco', textContent: 'Nenhuma tarefa parada.' }),
+      el('div', { className: 'paradas' }, ...todas),
+      lista.length > 0 && (excluindo && (excluindo.length > 1 || marcadas.has(excluindo[0])) ? confirmar(excluindo) : el('div', { className: 'botoes' },
+        el('button', { className: 'ligar', textContent: `▶ Continuar as marcadas (${escolhidas.length})`, disabled: bloqueada || !escolhidas.length, onclick: () => continuar(escolhidas) }),
+        el('button', { textContent: '🗑 Excluir as marcadas', disabled: !escolhidas.length, onclick: () => { excluindo = escolhidas; desenharParadas(); } }))),
+    );
+    // redesenhar não pode voltar a lista ao topo nem esconder a confirmação
+    const nova = paradas.querySelector('.paradas');
+    if (nova) nova.scrollTop = rolagem;
+    paradas.querySelector('.confirmar')?.scrollIntoView({ block: 'nearest' });
+  }
+
+  /** `modo`: 'ligar' mostra as paradas e a mensagem nova; 'nova' só a mensagem; 'paradas' só a lista. */
+  function abrirDialogo(modo) {
     const d = id('dialogo');
+    const ligando = modo === 'ligar';
+    ligandoAberto = ligando;
+    excluindo = null;
+    marcadas.clear();
     const agente = el('select', {}, el('option', { value: '', textContent: 'Conversa livre (sem agente)' }),
       ...central.agentes.map((a) => el('option', { value: a, textContent: nomeDe(a) })));
-    const texto = el('textarea', { rows: 5, placeholder: 'O que você quer que seja feito?' });
+    const texto = el('textarea', { rows: 4, placeholder: 'O que você quer que seja feito?' });
     const fechar = () => d.close();
-    const enviar = (modo) => {
-      if (modo === 'nova' && !texto.value.trim()) { texto.focus(); return; }
+    const enviar = (como) => {
+      if (como === 'nova' && !texto.value.trim()) { texto.focus(); return; }
       fechar();
-      const corpo = { modo, agente: agente.value, pedido: texto.value };
-      agir(ligando ? '/api/ligar' : '/api/nova', corpo);
+      agir(ligandoAberto && !central.ligada ? '/api/ligar' : '/api/nova', { modo: como, agente: agente.value, pedido: texto.value });
     };
-    const continuar = el('button', {
-      textContent: central.interrompidas ? `▶ Continuar o que estava em andamento (${central.interrompidas})` : 'Nada interrompido para continuar',
-      disabled: !central.interrompidas,
-      onclick: () => enviar('continuar'),
-    });
+    paradas = modo === 'nova' ? null : el('div');
     preencher(d,
-      el('h1', { textContent: ligando ? 'Ligar a central' : 'Nova tarefa' }),
-      ligando && continuar,
-      ligando && el('h2', { textContent: 'ou começar com uma mensagem nova' }),
-      agente,
-      texto,
-      el('button', { textContent: ligando ? 'Ligar e enviar esta mensagem' : 'Enviar', onclick: () => enviar('nova') }),
+      el('h1', { textContent: ligando ? 'Ligar a central' : modo === 'nova' ? 'Nova tarefa' : 'Tarefas paradas' }),
+      paradas,
+      ligando && el('h2', { textContent: 'Começar uma tarefa nova' }),
+      modo !== 'paradas' && agente,
+      modo !== 'paradas' && texto,
+      modo !== 'paradas' && el('button', { textContent: ligando ? 'Ligar e enviar esta mensagem' : 'Enviar', onclick: () => enviar('nova') }),
       ligando && el('button', { textContent: 'Só ligar (para a agenda rodar)', onclick: () => enviar('so') }),
-      el('button', { textContent: 'Cancelar', onclick: fechar }),
+      el('button', { textContent: modo === 'paradas' ? 'Fechar' : 'Cancelar', onclick: fechar }),
     );
+    desenharParadas();
     d.showModal();
   }
 
@@ -120,9 +184,10 @@ export function criarCentral() {
         className: central.ligada ? 'desligar' : 'ligar',
         textContent: central.ligada ? '⏻ DESLIGAR' : '⏻ LIGAR',
         disabled: bloqueado || (central.reuniao && !central.ligada),
-        onclick: () => (central.ligada ? agir('/api/desligar', {}) : abrirDialogo(true)),
+        onclick: () => (central.ligada ? agir('/api/desligar', {}) : abrirDialogo('ligar')),
       }),
-      central.ligada && !central.reuniao && el('button', { textContent: '➕ Nova tarefa', disabled: bloqueado, onclick: () => abrirDialogo(false) }),
+      central.ligada && !central.reuniao && el('button', { textContent: '➕ Nova tarefa', disabled: bloqueado, onclick: () => abrirDialogo('nova') }),
+      central.ligada && central.paradas.length > 0 && el('button', { textContent: `⏸ Tarefas paradas (${central.paradas.length})`, disabled: bloqueado, onclick: () => abrirDialogo('paradas') }),
       el('button', {
         className: central.reuniao ? 'ativo' : '',
         textContent: central.reuniao ? '⏹ Encerrar reunião' : '🗣 Reunião',
@@ -161,10 +226,18 @@ export function criarCentral() {
     }));
   }
 
+  let marcaParadas = '';
   return {
     agir,
+    arquivo,
     async atualizar(foto) {
       central = foto.central;
+      // a lista do diálogo aberto segue a central, sem apagar a mensagem que você está escrevendo
+      const marca = JSON.stringify([central.paradas, Boolean(central.reuniao)]);
+      if (marca !== marcaParadas) {
+        marcaParadas = marca;
+        if (id('dialogo').open) desenharParadas();
+      }
       await buscarPedidos();
       desenhar();
     },

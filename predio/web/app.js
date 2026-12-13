@@ -4,6 +4,8 @@ import { criarCamera, VISTAS } from './camera.js';
 import { desenharPaineis, montarControles } from './paineis.js';
 import { criarCentral } from './central.js';
 import { criarReuniao } from './reuniao.js';
+import { criarAnuncios } from './anuncios.js';
+import { criarMural } from './mural.js';
 
 const COCHILO_DEPOIS = 10 * 60_000;
 const canvas = document.getElementById('cena');
@@ -34,6 +36,8 @@ const reuniao = criarReuniao({
   aoMudar: () => {},
 });
 
+const anuncios = criarAnuncios({ predio, camera, canvas, calado: () => reuniao.aberta });
+const mural = criarMural({ central });
 const agora = () => foto.agora + (performance.now() - recebidaEm);
 const escolher = (quem) => {
   if (reuniao.aberta) { reuniao.escolher(quem); return; }
@@ -73,8 +77,11 @@ function aplicarFoto(nova) {
     predio.resumoDoDia(foto.resumo);
     predio.quadroDeBugs(foto.resumo.bugs);
   }
+  if (foto.central?.mural) predio.muralDeTarefas(foto.central.mural);
   desenharPaineis(foto, escolhido, agora(), escolher);
   central.atualizar(foto);
+  anuncios.receber(foto);
+  mural.receber(foto);
 }
 
 /** Decide onde cada um fica e o que faz, a partir da última foto. */
@@ -148,9 +155,10 @@ canvas.addEventListener('pointerup', (e) => {
   const r = canvas.getBoundingClientRect();
   raio.setFromCamera(new THREE.Vector2(((e.clientX - r.left) / r.width) * 2 - 1, -((e.clientY - r.top) / r.height) * 2 + 1), camera);
   const visivel = (o) => { for (; o; o = o.parent) if (!o.visible) return false; return true; };
-  const alvos = [...[...predio.pessoas.values()].map((p) => p.raiz), ...[...predio.telas.values()].map((t) => t.malha)];
+  const alvos = [...[...predio.pessoas.values()].map((p) => p.raiz), ...[...predio.telas.values()].map((t) => t.malha), predio.paredeMural].filter(Boolean);
   for (const h of raio.intersectObjects(alvos, true)) {
     if (!visivel(h.object)) continue;
+    if (h.object === predio.paredeMural) { mural.abrir(); return; }
     let o = h.object;
     while (o && !o.userData.id) o = o.parent;
     if (o) { escolher(o.userData.id); return; }
@@ -204,6 +212,7 @@ renderer.setAnimationLoop((ms) => {
   }
   atualizar(dt);
   reuniao.quadro(performance.now());
+  anuncios.quadro();
   renderer.render(cena, camera);
 });
 window.__predio = { predio, camera, escolher, reuniao, renderer, get quadros() { return quadros; }, get foto() { return foto; } };

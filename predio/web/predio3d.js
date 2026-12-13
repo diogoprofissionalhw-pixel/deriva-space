@@ -2,7 +2,7 @@
 import * as THREE from 'three';
 import { Construtor, mat, liso, quadro, quebrar, texturaTexto, CILINDRO, ESFERA } from './kit.js';
 import { Pessoa } from './pessoa.js';
-import { nomeDe } from './textos.js';
+import { STATUS, nomeDe } from './textos.js';
 
 export const ALTURA = 6.2;
 export const ANDARES = { terreo: 0, qa: ALTURA, marketing: ALTURA * 2, cobertura: ALTURA * 3 };
@@ -410,6 +410,54 @@ export class Predio {
         g.fillStyle = cor;
         g.textAlign = 'right';
         g.fillText(String(valor), w - 30, 122 + i * 50);
+      });
+    });
+    material.needsUpdate = true;
+  }
+
+  /** Mural na parede do térreo: as últimas entregas. Clicar nele abre o painel. */
+  muralDeTarefas({ total, versao, recentes }) {
+    if (versao === this.versaoMural) return;
+    this.versaoMural = versao;
+    if (!this.paredeMural) {
+      this.paredeMural = quadro(6.9, 3.9, 128, () => {});
+      this.paredeMural.position.set(-4.6, 3.15, -6.04);
+      this.andares.terreo.add(this.paredeMural);
+    }
+    const material = this.paredeMural.material;
+    material.map.dispose();
+    material.map = texturaTexto(690, 390, (g, w, h) => {
+      g.fillStyle = '#8a5a32';
+      g.fillRect(0, 0, w, h);
+      g.fillStyle = '#c9975f';
+      g.fillRect(12, 12, w - 24, h - 24);
+      g.fillStyle = '#1b2440';
+      g.textBaseline = 'alphabetic';
+      g.font = '900 44px system-ui';
+      g.fillText('MURAL DE TAREFAS', 28, 60);
+      g.textAlign = 'right';
+      g.font = '800 30px system-ui';
+      g.fillText(`${total}`, w - 28, 58);
+      g.textAlign = 'left';
+      const cores = { concluida: '#2f9e6a', reprovada: '#d9702a', aprovacao: '#d4a017', erro: '#d8403c' };
+      if (!recentes.length) {
+        g.font = '600 30px system-ui';
+        g.fillText('Nada entregue ainda.', 28, 130);
+        return;
+      }
+      // só três, em letra grande: dá para ler da câmera do térreo
+      recentes.slice(0, 3).forEach((r, i) => {
+        const y = 80 + i * 100;
+        g.fillStyle = '#fffdf4';
+        g.fillRect(28, y, w - 56, 90);
+        g.fillStyle = cores[r.status];
+        g.fillRect(28, y, 18, 90);
+        g.fillStyle = '#1b2440';
+        g.font = '800 36px system-ui';
+        quebrar(g, r.titulo, 60, y + 40, w - 100, 40, 1);
+        g.fillStyle = cores[r.status];
+        g.font = '800 28px system-ui';
+        g.fillText(`${STATUS[r.status]} · ${r.nome}`, 60, y + 76, w - 100);
       });
     });
     material.needsUpdate = true;

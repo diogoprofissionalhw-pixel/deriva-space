@@ -12,6 +12,7 @@ import { arquivosDaPasta, lerAgentes } from './nucleo/agentes.mjs';
 import { Aprovacoes } from './nucleo/aprovacoes.mjs';
 import { avaliar } from './nucleo/automatico.mjs';
 import { aplicar, criarEstado, diaDe, fotografar, ORQUESTRADOR } from './nucleo/estado.mjs';
+import { Historico } from './nucleo/historico.mjs';
 import { pendencias } from './nucleo/pendencias.mjs';
 import { curto, mascarar } from './nucleo/resumo.mjs';
 import { Reuniao } from './nucleo/reuniao.mjs';
@@ -41,6 +42,19 @@ try {
 let aviso = '';
 
 const estado = criarEstado(agentes);
+const saidas = new Map(agentes.map((a) => [a.nome, a.saida]));
+mkdirSync(DADOS, { recursive: true });
+const historico = new Historico({
+  dados: DADOS, raiz: RAIZ, agentes,
+  tarefa: (id) => tarefas.lista.find((t) => t.id === id),
+  // só pastas próprias: a pasta geral de uma área misturaria o trabalho dos outros
+  arquivosDe: (ag) => (saidas.get(ag)?.includes('/') && ag !== 'corretor-bugs' ? arquivosDaPasta(RAIZ, saidas.get(ag), 100) : []),
+});
+// avisos de entrega desta abertura da central; a página fala os que ainda não viu
+const INICIO = Date.now();
+let avisos = [];
+let numeroDoAviso = 0;
+let primeiraLeitura = true;
 let lido = 0;
 let resto = '';
 let decodificador = new StringDecoder('utf8');
@@ -60,8 +74,17 @@ function acompanhar() {
     resto = linhas.pop();
     const eventos = [];
     for (const l of linhas) { try { eventos.push(JSON.parse(l)); } catch { /* linha cortada */ } }
-    for (const ev of eventos.sort((a, b) => a.t - b.t)) aplicar(estado, ev);
-  } finally { closeSync(fd); }
+    for (const ev of eventos.sort((a, b) => a.t - b.t)) {
+      aplicar(estado, ev);
+      for (const a of historico.aplicar(ev, { antigo: primeiraLeitura })) {
+        if (ev.t >= INICIO) avisos = [...avisos, { n: ++numeroDoAviso, ...a }].slice(-20);
+      }
+    }
+    historico.salvar();
+  } finally {
+    closeSync(fd);
+    primeiraLeitura = false;
+  }
 }
 
 const aprovacoes = new Aprovacoes((p) => {
@@ -69,7 +92,13 @@ const aprovacoes = new Aprovacoes((p) => {
   // pedido cancelado por DESLIGAR não é uma decisão sua
   if (t && p.motivo !== 'tarefa interrompida') tarefas.evento(t, 'Decisao', { ag: p.agente, aid: p.idAgente, ok: p.decisao === 'allow', auto: p.auto, d: curto(p.resumo, 160) });
 });
-const tarefas = new Tarefas({ raiz: RAIZ, dados: DADOS, agentes, urlCentral: URL_CENTRAL, aoEncerrar: (t) => aprovacoes.cancelarDaTarefa(t.id) });
+const tarefas = new Tarefas({
+  raiz: RAIZ, dados: DADOS, agentes, urlCentral: URL_CENTRAL,
+  aoEncerrar: (t) => {
+    aprovacoes.cancelarDaTarefa(t.id);
+    if (ligada) tarefas.puxarFila();
+  },
+});
 
 /**
  * Com "Pedir aprovação" desligado, aprova o que é rotina e anota no histórico.
@@ -112,6 +141,16 @@ function postsEsperando() {
   } catch { return []; }
 }
 
+/** O que vai em toda foto: o bastante para a parede; a lista inteira sai de /api/mural. */
+function resumoDoMural() {
+  const lista = historico.terminadas();
+  return {
+    total: lista.length,
+    versao: lista.map((r) => `${r.id}:${historico.statusDe(r)}:${r.fim}`).join('|'),
+    recentes: lista.slice(0, 6).map((r) => ({ id: r.id, titulo: r.titulo, nome: historico.nomeDoCartao(r), status: historico.statusDe(r), fim: r.fim })),
+  };
+}
+
 function foto() {
   const agora = Date.now();
   const porNome = new Map(agentes.map((a) => [a.nome, a]));
@@ -136,6 +175,15 @@ function foto() {
     automaticas: automaticas.slice().reverse(),
     tarefas: tarefas.resumo(),
     interrompidas: tarefas.interrompidas().length,
+    paradas: tarefas.paradas().map((t) => ({
+      id: t.id, agente: t.agente, fluxo: t.fluxo, origem: t.origem, status: t.status,
+      pedido: mascarar(t.pedido).slice(0, 1200),
+      parou: t.parou ?? historico.vistoEm(t.id) ?? t.criada,
+      etapa: historico.etapaDe(t.id) ?? 'sem registro da etapa',
+    })),
+    inicio: INICIO,
+    avisos,
+    mural: resumoDoMural(),
     pedidos: aprovacoes.abertos().length,
     agenda: agenda.ler().map((i) => ({ id: i.id, nome: i.nome ?? i.id, fluxo: i.fluxo, agente: i.agente, horario: i.horario, dias: i.dias, ativa: i.ativa === true })),
     agentes: agentes.map((a) => a.nome),
@@ -160,6 +208,14 @@ function publicar() {
 const foraDaReuniao = () => {
   if (reuniao.aberta) throw new Error('Encerre a reunião primeiro.');
 };
+
+/** As tarefas paradas escolhidas; sem `ids`, todas as interrompidas. */
+function escolhidas(ids) {
+  if (!Array.isArray(ids)) return tarefas.interrompidas();
+  const lista = tarefas.paradas().filter((t) => ids.includes(t.id));
+  if (!lista.length) throw new Error('Marque pelo menos uma tarefa parada.');
+  return lista;
+}
 
 function retomar(lista) {
   const falhas = [];
@@ -218,12 +274,25 @@ const ACOES = {
     retomar(voltar);
     daAgenda.splice(0).forEach(daAgendaAgora);
   },
-  '/api/ligar': ({ modo, agente, pedido }) => {
+  '/api/ligar': ({ modo, agente, pedido, ids }) => {
     foraDaReuniao();
+    const voltar = modo === 'continuar' ? escolhidas(ids) : [];
     if (modo === 'nova') tarefas.nova({ agente, pedido, origem: 'pedido' });
     ligada = true;
     aviso = 'Central ligada.';
-    if (modo === 'continuar') retomar(tarefas.interrompidas());
+    retomar(voltar);
+  },
+  '/api/continuar': ({ ids }) => {
+    foraDaReuniao();
+    if (!ligada) throw new Error('A central está desligada.');
+    aviso = '';
+    retomar(escolhidas(ids ?? []));
+  },
+  '/api/excluir': ({ ids }) => {
+    if (!Array.isArray(ids) || !ids.length) throw new Error('Marque pelo menos uma tarefa parada.');
+    ids.forEach((id) => tarefas.excluir(id));
+    pausadas = pausadas.filter((id) => !ids.includes(id));
+    aviso = `${ids.length} tarefa(s) excluída(s). Os arquivos que elas produziram continuam no projeto.`;
   },
   '/api/nova': ({ agente, pedido }) => {
     foraDaReuniao();
@@ -260,6 +329,18 @@ function servirArquivo(url, res) {
   if (!tipo || !existe || !arquivo.startsWith(pasta + path.sep)) { res.writeHead(404).end('não encontrado'); return; }
   res.writeHead(200, { 'content-type': `${tipo}; charset=utf-8`, 'cache-control': 'no-store', 'x-content-type-options': 'nosniff', 'x-frame-options': 'DENY' });
   createReadStream(arquivo).pipe(res);
+}
+
+// o que não está aqui sai como texto puro: nada produzido por um agente é executado no navegador
+const MIDIAS = { '.png': 'image/png', '.jpg': 'image/jpeg', '.jpeg': 'image/jpeg', '.webp': 'image/webp', '.gif': 'image/gif', '.mp4': 'video/mp4', '.webm': 'video/webm', '.mp3': 'audio/mpeg', '.wav': 'audio/wav', '.pdf': 'application/pdf' };
+
+function entregar(arquivo, res) {
+  let tamanho = -1;
+  try { const s = statSync(arquivo); if (s.isFile()) tamanho = s.size; } catch { /* 404 */ }
+  if (tamanho < 0) return json(res, 404, { erro: 'O arquivo não existe mais.' });
+  res.writeHead(200, { 'content-type': MIDIAS[path.extname(arquivo).toLowerCase()] ?? 'text/plain; charset=utf-8', 'content-length': tamanho, 'cache-control': 'no-store', 'x-content-type-options': 'nosniff' });
+  createReadStream(arquivo).pipe(res);
+  return undefined;
 }
 
 const json = (res, status, corpo) => res.writeHead(status, { 'content-type': 'application/json; charset=utf-8', 'cache-control': 'no-store' }).end(JSON.stringify(corpo));
@@ -326,6 +407,12 @@ async function atender(req, res) {
   if (url === '/api/pedidos') {
     if (!temChave(req)) return json(res, 401, { erro: 'sem chave' });
     return json(res, 200, aprovacoes.abertos().map((p) => ({ id: p.id, agente: p.agente, ferramenta: p.ferramenta, detalhe: p.detalhe, criado: p.criado, porque: p.porque })));
+  }
+  if (url === '/api/mural') return json(res, 200, historico.mural());
+  if (url === '/api/arquivo') {
+    if (!temChave(req)) return json(res, 401, { erro: 'Abra o prédio pelo endereço com a chave para abrir arquivos.' });
+    const q = new URL(req.url, 'http://local').searchParams;
+    return entregar(historico.caminhoDe(q.get('tarefa'), Number(q.get('n'))), res);
   }
   if (url === '/eventos') {
     res.writeHead(200, { 'content-type': 'text/event-stream', 'cache-control': 'no-store' });

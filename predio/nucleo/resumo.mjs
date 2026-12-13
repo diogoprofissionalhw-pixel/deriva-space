@@ -43,8 +43,14 @@ export function resumirEvento(dados, env = {}, raiz = process.cwd()) {
     if (alvo && /^(Write|Edit|NotebookEdit)$/.test(dados.tool_name)) linha.arq = relativo(alvo, raiz);
   }
   // tarefa da central: ela já anota o pedido (e o texto de retomada não vira nome de tarefa)
-  if (dados.prompt && !env.PREDIO_TAREFA) linha.desc = curto(dados.prompt, 160);
-  if (dados.last_assistant_message) linha.res = curto(dados.last_assistant_message, 400);
+  if (dados.prompt && !env.PREDIO_TAREFA) {
+    linha.desc = curto(dados.prompt, 160);
+    linha.pedido = mascarar(dados.prompt).slice(0, 4000); // o mural mostra o pedido inteiro
+  }
+  if (dados.last_assistant_message) {
+    linha.res = curto(dados.last_assistant_message, 400);
+    linha.texto = mascarar(dados.last_assistant_message).slice(0, 4000);
+  }
   if (dados.error) linha.erro = curto(dados.error, 200);
   return linha;
 }

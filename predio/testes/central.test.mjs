@@ -227,6 +227,60 @@ test('se a central cair, a próxima encerra o que sobrou', async () => {
   assert.deepEqual([ultimaTarefa.agente, ultimaTarefa.status], ['roteirista', 'interrompida']);
 });
 
+test('tarefas paradas: continuar as marcadas, fila, excluir e mural', async () => {
+  const completo = async () => (await estado());
+  const mural = async () => (await fetch(`${BASE}/api/mural`)).json();
+  // sobra do teste anterior: sai da lista
+  await post('/api/excluir', { ids: (await completo()).paradas.map((t) => t.id) });
+  await post('/api/ligar', { modo: 'so' });
+  const agentes = ['roteirista', 'lider-qa', 'relator-bugs'];
+  for (const agente of agentes) assert.equal((await post('/api/nova', { agente, pedido: 'dormir' })).status, 200);
+  await post('/api/desligar');
+  let { paradas } = await completo();
+  assert.deepEqual(paradas.map((t) => t.agente), agentes);
+  for (const t of paradas) {
+    assert.equal(t.pedido, 'dormir');
+    assert.ok(t.parou >= t.parou - 1 && t.etapa);
+  }
+
+  const arquivosAntes = readFileSync(path.join(env.PREDIO_DADOS, 'eventos.jsonl'), 'utf8').length;
+  assert.equal((await post('/api/excluir', { ids: [paradas[2].id] }, {})).status, 401);
+  assert.equal((await post('/api/excluir', { ids: [paradas[2].id] })).status, 200);
+  assert.ok(readFileSync(path.join(env.PREDIO_DADOS, 'eventos.jsonl'), 'utf8').length > arquivosAntes);
+  assert.equal((await post('/api/excluir', { ids: [paradas[2].id] })).status, 400, 'já excluída');
+  assert.equal((await post('/api/ligar', { modo: 'continuar', ids: ['nada'] })).status, 400);
+  assert.equal((await completo()).ligada, false);
+
+  // três vagas, duas ocupadas por tarefas novas: das marcadas, uma entra e a outra espera na fila
+  await post('/api/ligar', { modo: 'so' });
+  await post('/api/nova', { agente: 'testador-desempenho', pedido: 'aprovar' });
+  await post('/api/nova', { agente: 'testador-equilibrio', pedido: 'aprovar' });
+  assert.equal((await post('/api/continuar', { ids: [paradas[0].id, paradas[1].id] })).status, 200);
+  assert.deepEqual((await completo()).paradas.map((t) => t.status), ['fila']);
+  for (const p of await ate(async () => { const l = await pedidos(); return l.length === 2 && l; }, 'os dois pedidos')) await post('/api/decidir', { id: p.id, permitir: true });
+  await ate(async () => (await completo()).paradas.length === 0, 'a fila andar');
+  await ate(async () => (await completo()).tarefas.every((t) => t.status === 'concluida' || t.status === 'erro'), 'tudo terminar');
+
+  const lista = await ate(async () => { const l = await mural(); return l.length >= 4 && l[0].resumo && l; }, 'mural');
+  assert.ok(!lista.some((r) => r.quem === 'relator-bugs'), 'a excluída não aparece');
+  const retomada = lista.find((r) => r.quem === 'lider-qa');
+  assert.equal(retomada.pedido, 'dormir');
+  assert.equal(retomada.area, 'qa');
+  assert.ok((await completo()).avisos.some((a) => a.texto === 'Líder de QA: dormir, concluído.'));
+  assert.equal(lista.find((r) => r.quem === 'testador-desempenho').aprovacoes.total, 1);
+  assert.equal((await fetch(`${BASE}/api/arquivo?tarefa=${lista[0].id}&n=0`)).status, 401);
+  assert.equal((await fetch(`${BASE}/api/arquivo?tarefa=${lista[0].id}&n=0`, { headers: { 'x-predio-chave': chave } })).status, 404);
+  assert.ok(registro().filter((l) => l.args).at(-1).args.includes('--append-system-prompt'));
+
+  // o histórico sobrevive à central
+  const antes = lista.map((r) => [r.id, r.status, r.duracao]);
+  central.removeAllListeners('exit');
+  central.kill();
+  await abrir();
+  assert.deepEqual((await mural()).map((r) => [r.id, r.status, r.duracao]), antes);
+  assert.deepEqual((await completo()).avisos, [], 'o que já passou não é avisado de novo');
+});
+
 test('sem central, o hook nega', () => {
   const r = spawnSync(process.execPath, [path.join(testes, '..', 'hooks', 'aprovar.mjs')], {
     input: '{"tool_name":"Bash"}', encoding: 'utf8',

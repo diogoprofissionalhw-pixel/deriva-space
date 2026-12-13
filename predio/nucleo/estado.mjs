@@ -135,6 +135,7 @@ export function aplicar(estado, ev) {
     case 'TarefaFim':
     case 'TarefaInterrompida':
     case 'TarefaPausada':
+    case 'TarefaExcluida':
       // fecha tudo o que era desta sessão
       for (const outro of estado.atores.values()) {
         for (const x of outro.instancias.values()) {
@@ -146,7 +147,7 @@ export function aplicar(estado, ev) {
         }
       }
       if (ev.res) i.resultado = ev.res;
-      anotar(a, ev, ev.ev === 'TarefaFim' ? `Terminou a tarefa${ev.res ? `: ${ev.res}` : ''}` : ev.ev === 'TarefaPausada' ? 'Pausou para a reunião' : 'Tarefa interrompida');
+      anotar(a, ev, ev.ev === 'TarefaFim' ? `Terminou a tarefa${ev.res ? `: ${ev.res}` : ''}` : ev.ev === 'TarefaPausada' ? 'Pausou para a reunião' : ev.ev === 'TarefaExcluida' ? 'Você excluiu a tarefa' : 'Tarefa interrompida');
       break;
     case 'SessionEnd':
       // fecha tudo o que era desta sessão

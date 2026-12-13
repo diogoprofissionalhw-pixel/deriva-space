@@ -4,6 +4,7 @@ import { randomBytes, randomUUID } from 'node:crypto';
 import { appendFileSync, existsSync, mkdirSync, readdirSync, readFileSync, writeFileSync } from 'node:fs';
 import { homedir } from 'node:os';
 import path from 'node:path';
+import { FECHO } from './historico.mjs';
 import { anotarFamilia, matarFamilia } from './processos.mjs';
 import { curto, mascarar } from './resumo.mjs';
 
@@ -43,16 +44,20 @@ export class Tarefas {
     try { this.lista = JSON.parse(readFileSync(this.arquivo, 'utf8')); } catch { this.lista = []; }
     // a central caiu no meio: o que sobrou vivo é encerrado e a tarefa pode ser retomada
     for (const t of this.lista) {
+      if (t.status === 'fila') t.status = 'interrompida';
       if (t.status !== 'rodando') continue;
       matarFamilia(0, new Map(t.familia ?? []), false);
       t.status = 'interrompida';
-      this.evento(t, 'TarefaInterrompida');
+      this.evento(t, 'TarefaInterrompida', { queda: true });
     }
     this.salvar();
   }
 
   salvar() {
-    this.lista = this.lista.slice(-60);
+    // só as terminadas saem da lista por idade: nada parado se perde
+    const paradas = (t) => t.status !== 'concluida' && t.status !== 'erro';
+    let sobram = this.lista.length - 60;
+    this.lista = this.lista.filter((t) => paradas(t) || sobram-- <= 0);
     writeFileSync(this.arquivo, JSON.stringify(this.lista, null, 1));
   }
 
@@ -63,6 +68,9 @@ export class Tarefas {
   }
 
   interrompidas() { return this.lista.filter((t) => t.status === 'interrompida'); }
+
+  /** Interrompidas e na fila: o que dá para continuar ou excluir. */
+  paradas() { return this.lista.filter((t) => t.status === 'interrompida' || t.status === 'fila'); }
 
   nova({ agente, pedido, origem, agenda, fluxo }) {
     const conhecido = !agente || this.agentes.some((a) => a.nome === agente);
@@ -85,10 +93,30 @@ export class Tarefas {
     if (rodando.some((t) => (t.agente ?? '') === (agente ?? '') && (t.fluxo ?? '') === (fluxo ?? ''))) throw new Error('Esse agente já está com uma tarefa em andamento.');
   }
 
+  /** Retoma já; sem vaga, entra na fila e começa quando der. */
   retomar(t) {
-    this.conferirVaga(t.agente, t.fluxo);
+    try {
+      this.conferirVaga(t.agente, t.fluxo);
+    } catch {
+      t.status = 'fila';
+      this.salvar();
+      return;
+    }
     t.status = 'rodando';
     this.abrir(t, true);
+  }
+
+  puxarFila() {
+    for (const t of this.lista.filter((x) => x.status === 'fila')) this.retomar(t);
+  }
+
+  /** Tira da lista e da fila. Os arquivos que a tarefa já produziu ficam como estão. */
+  excluir(id) {
+    const t = this.paradas().find((x) => x.id === id);
+    if (!t) throw new Error('Essa tarefa não está parada.');
+    this.lista.splice(this.lista.indexOf(t), 1);
+    this.evento(t, 'TarefaExcluida');
+    this.salvar();
   }
 
   abrir(t, retomando) {
@@ -107,6 +135,7 @@ export class Tarefas {
       '--setting-sources', 'project',
       '--strict-mcp-config',
       '--settings', path.join(this.raiz, 'predio', 'hooks', 'autonomo.json'),
+      '--append-system-prompt', FECHO,
       ...(area === 'qa' ? [] : pluginsDeMotion().flatMap((p) => ['--plugin-dir', p])),
       '--allowedTools', ...liberado(area),
     ];
@@ -158,7 +187,7 @@ export class Tarefas {
     t.resultado = curto(viva.resultado ?? viva.erros ?? '', 400);
     delete t.familia;
     if (falhou) this.evento(t, 'StopFailure', { erro: curto(viva.resultado || viva.erros || `saiu com código ${codigo}`, 200) });
-    else this.evento(t, 'TarefaFim', { res: t.resultado });
+    else this.evento(t, 'TarefaFim', { res: t.resultado, texto: mascarar(viva.resultado ?? '').slice(-4000) });
     this.salvar();
     this.aoEncerrar(t);
   }
@@ -175,11 +204,17 @@ export class Tarefas {
   /** Para tudo e devolve os ids. A reunião usa o evento 'TarefaPausada'. */
   interromperTudo(evento = 'TarefaInterrompida') {
     const paradas = [];
+    // a fila sai antes, para nada começar no lugar do que está parando
+    for (const t of this.lista.filter((x) => x.status === 'fila')) {
+      t.status = 'interrompida';
+      paradas.push(t.id);
+    }
     for (const [id, viva] of [...this.vivas]) {
       const t = this.lista.find((x) => x.id === id);
       this.vivas.delete(id);
       matarFamilia(viva.filho.pid, viva.familia, viva.filho.exitCode === null);
       t.status = 'interrompida';
+      t.parou = Date.now();
       delete t.familia;
       this.evento(t, evento);
       this.aoEncerrar(t);

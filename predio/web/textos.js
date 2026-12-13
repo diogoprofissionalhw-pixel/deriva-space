@@ -1,6 +1,9 @@
 export const ESTADOS = {
   trabalhando: 'trabalhando', passando: 'passando tarefa', parado: 'parado', esperando: 'esperando sua aprovação', erro: 'erro',
 };
+export const STATUS = {
+  concluida: 'concluída', reprovada: 'reprovada', aprovacao: 'aguardando aprovação', erro: 'com erro',
+};
 export const AREAS = { direcao: 'Orquestrador', marketing: 'Marketing', qa: 'QA', visitante: 'Visitantes' };
 
 export const NOMES = {

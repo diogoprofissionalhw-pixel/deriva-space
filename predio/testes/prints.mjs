@@ -1,6 +1,6 @@
 // Sobe a central com eventos simulados e tira prints:  node predio/testes/prints.mjs
 import { spawn } from 'node:child_process';
-import { mkdirSync } from 'node:fs';
+import { appendFileSync, mkdirSync, rmSync } from 'node:fs';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { chromium } from 'playwright';
@@ -9,6 +9,7 @@ const testes = path.dirname(fileURLToPath(import.meta.url));
 const dados = path.join(testes, '..', 'dados', 'simulacao');
 const saida = path.join(testes, '..', 'dados', 'prints');
 mkdirSync(saida, { recursive: true });
+rmSync(path.join(dados, 'modo.json'), { force: true });
 // claude falso e agenda à parte: nada aqui gasta uso nem mexe nos seus arquivos
 const env = {
   ...process.env, PREDIO_DADOS: dados, PREDIO_PORTA: '4318', PREDIO_PASSAGEM_MS: '6000',
@@ -56,7 +57,48 @@ try {
   await print('7-escritorio');
   await vista('Visão geral');
   await pagina.getByRole('button', { name: '⏻ LIGAR' }).click();
+  await pagina.locator('#dialogo input[type=checkbox]').first().check();
+  await pagina.locator('#dialogo input[type=checkbox]').nth(1).check();
   await print('9-ligar');
+  await pagina.locator('#dialogo').getByRole('button', { name: '🗑 Excluir', exact: true }).nth(2).click();
+  await pagina.waitForTimeout(400);
+  await print('9b-excluir');
+  await pagina.getByRole('button', { name: 'Sim, excluir' }).click();
+  await pagina.waitForTimeout(800);
+  await print('9c-excluida');
+  // uma entrega acontece agora: balão, aviso na tela e voz
+  await pagina.getByRole('button', { name: 'Cancelar' }).click();
+  await vista('Marketing');
+  await pagina.evaluate(() => {
+    window.__falas = [];
+    const falar = speechSynthesis.speak.bind(speechSynthesis);
+    speechSynthesis.speak = (u) => { window.__falas.push([u.lang, u.voice?.name, u.text]); falar(u); };
+  });
+  const entrega = (ev, extra) => appendFileSync(path.join(dados, 'eventos.jsonl'), JSON.stringify({ t: Date.now(), ev, s: 'ao-vivo', tarefa: 'ao-vivo', ...extra }) + '\n');
+  entrega('UserPromptSubmit', { ag: 'produtor-video', desc: 'Monte o vídeo dos planetas.' });
+  await pagina.waitForTimeout(900);
+  entrega('TarefaFim', { ag: 'produtor-video', texto: 'TÍTULO: vídeo dos planetas\nRESUMO: O vídeo está pronto.\nPROBLEMAS: nenhum\nSITUAÇÃO: aguardando sua aprovação' });
+  await pagina.locator('.fala').waitFor();
+  await pagina.waitForTimeout(1200);
+  await print('17-entrega');
+  console.log('falas:', await pagina.evaluate(() => window.__falas));
+  await vista('Térreo');
+  await print('18-mural-na-parede');
+  await pagina.getByRole('button', { name: /Mural/ }).click();
+  await pagina.locator('.mural-cartao').first().waitFor();
+  await print('19-mural');
+  await pagina.locator('.mural-cartao summary', { hasText: 'vídeo dos planetas' }).last().click();
+  await pagina.waitForTimeout(500);
+  await print('20-mural-aberto');
+  const [aba] = await Promise.all([pagina.context().waitForEvent('page'), pagina.locator('.arquivo button').first().click()]);
+  await aba.waitForURL(/^blob:/);
+  console.log('arquivo aberto:', (await aba.locator('body').innerText()).slice(0, 60).replace(/\n/g, ' '));
+  await aba.close();
+  await pagina.locator('.mural-filtros select').nth(1).selectOption('reprovada');
+  await print('21-mural-filtro');
+  await pagina.keyboard.press('Escape');
+  await vista('Visão geral');
+  await pagina.getByRole('button', { name: '⏻ LIGAR' }).click();
   await pagina.locator('#dialogo select').selectOption('testador-desempenho');
   await pagina.locator('#dialogo textarea').fill('aprovar');
   await pagina.getByRole('button', { name: 'Ligar e enviar esta mensagem' }).click();
