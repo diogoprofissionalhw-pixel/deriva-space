@@ -1,0 +1,2 @@
+# o git roda este arquivo com o sh: com CRLF ele não abre
+predio/hooks/git/* text eol=lf

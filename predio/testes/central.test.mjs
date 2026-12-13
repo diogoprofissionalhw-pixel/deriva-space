@@ -1,7 +1,7 @@
 // A central de verdade com um claude falso: chave, liga/desliga, processos, aprovação e agenda.
 import assert from 'node:assert/strict';
-import { spawn, spawnSync } from 'node:child_process';
-import { mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
+import { execFileSync, spawn, spawnSync } from 'node:child_process';
+import { existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import { createServer, request } from 'node:http';
 import { tmpdir } from 'node:os';
 import path from 'node:path';
@@ -11,6 +11,7 @@ import { fileURLToPath } from 'node:url';
 const testes = path.dirname(fileURLToPath(import.meta.url));
 const PORTA = 4319;
 const BASE = `http://127.0.0.1:${PORTA}`;
+const PEDIR = ['Bash(node predio/pedir-aprovacao.mjs:*)', 'PowerShell(node predio/pedir-aprovacao.mjs:*)'];
 const pasta = mkdtempSync(path.join(tmpdir(), 'predio-'));
 const LOG = path.join(pasta, 'falso.jsonl');
 const AGENDA = path.join(pasta, 'agenda.json');
@@ -20,8 +21,19 @@ writeFileSync(AGENDA, JSON.stringify([
   { id: 'um', fluxo: 'marketing', agente: 'analista-metricas', horario: '09:00', ativa: false, pedido: 'feito' },
   { id: 'proibido', fluxo: 'qa', agente: 'corretor-bugs', horario: '09:00', ativa: true, pedido: 'feito' },
 ]));
+// projeto de mentira para os pontos de restauração e o push: nada aqui mexe no repositório de verdade
+const PROJETO = path.join(pasta, 'projeto');
+const REMOTO = path.join(pasta, 'remoto.git');
+const gitDe = (dir, ...a) => execFileSync('git', ['-C', dir, '-c', 'user.name=t', '-c', 'user.email=t@t', ...a], { encoding: 'utf8' });
+mkdirSync(PROJETO);
+execFileSync('git', ['init', '-q', '--bare', '-b', 'main', REMOTO]);
+execFileSync('git', ['init', '-q', '-b', 'main', PROJETO]);
+writeFileSync(path.join(PROJETO, 'alvo.txt'), 'original');
+gitDe(PROJETO, 'add', '-A');
+gitDe(PROJETO, 'commit', '-qm', 'x');
+gitDe(PROJETO, 'remote', 'add', 'origin', REMOTO);
 const env = {
-  ...process.env, PREDIO_PORTA: String(PORTA), PREDIO_DADOS: path.join(pasta, 'dados'), PREDIO_AGENDA: AGENDA,
+  ...process.env, PREDIO_PROJETO: PROJETO, FALSO_PROJETO: PROJETO, PREDIO_PORTA: String(PORTA), PREDIO_DADOS: path.join(pasta, 'dados'), PREDIO_AGENDA: AGENDA,
   PREDIO_CLAUDE: path.join(testes, 'claude-falso.mjs'), PREDIO_SEM_GH: '1', FALSO_LOG: LOG,
 };
 let central;
@@ -80,7 +92,7 @@ test('desligada não aceita tarefa; desligar mata o processo e o que ele abriu; 
   const neto = await ate(() => registro().find((l) => l.neto)?.neto, 'o falso abrir um filho');
   const { pid, args } = registro().find((l) => l.args);
   assert.equal(args.includes('default') && args.includes('--strict-mcp-config'), true);
-  assert.deepEqual(args.slice(args.indexOf('--allowedTools') + 1), ['Edit(marketing/**)']);
+  assert.deepEqual(args.slice(args.indexOf('--allowedTools') + 1), [...PEDIR, 'Edit(marketing/**)']);
   assert.equal((await post('/api/nova', { agente: 'roteirista', pedido: 'feito' })).status, 400, 'mesmo agente duas vezes');
 
   assert.equal((await post('/api/desligar')).status, 200);
@@ -133,13 +145,13 @@ test('agenda: corretor fora, ativar grava e "rodar agora" é autônoma', async (
   let feita = registro().filter((l) => l.args).at(-1);
   assert.equal(sessaoDe(feita.args, '--agent'), 'orquestrador');
   assert.equal(feita.pedido, 'Fluxo: marketing\nEtapa única: analista-metricas\nPedido: feito');
-  assert.deepEqual(feita.args.slice(feita.args.indexOf('--allowedTools') + 1), ['Edit(marketing/**)']);
+  assert.deepEqual(feita.args.slice(feita.args.indexOf('--allowedTools') + 1), [...PEDIR, 'Edit(marketing/**)']);
 
   assert.equal((await post('/api/rodar', { id: 'qa-inteiro' })).status, 200);
   await ultima('concluida');
   feita = registro().filter((l) => l.args).at(-1);
   assert.equal(feita.pedido, 'Fluxo: qa\nFluxo completo\nPedido: feito');
-  assert.deepEqual(feita.args.slice(feita.args.indexOf('--allowedTools') + 1), ['Edit(qa/**)']);
+  assert.deepEqual(feita.args.slice(feita.args.indexOf('--allowedTools') + 1), [...PEDIR, 'Edit(qa/**)']);
 });
 
 test('reunião: pausa, uma única chamada haiku sem ferramentas, pergunta só leitura e retoma', async () => {
@@ -179,7 +191,7 @@ test('reunião: pausa, uma única chamada haiku sem ferramentas, pergunta só le
   assert.equal((await estado()).reuniao, null);
 });
 
-test('pedir aprovação: começa ligado; desligado aprova a rotina, registra, e o resto continua na mesa', async () => {
+test('pedir aprovação: começa ligado; desligado aprova tudo e registra', async () => {
   assert.equal((await estado()).pedirAprovacao, true);
   assert.equal((await post('/api/modo', { pedir: false }, {})).status, 401);
   assert.equal((await post('/api/modo', { pedir: 'nao' })).status, 400);
@@ -203,10 +215,68 @@ test('pedir aprovação: começa ligado; desligado aprova a rotina, registra, e 
   await ate(() => readFileSync(path.join(env.PREDIO_DADOS, 'eventos.jsonl'), 'utf8').includes('"auto":true'), 'evento no histórico');
 
   await post('/api/nova', { agente: 'testador-desempenho', pedido: 'aprovar' });
-  const [p] = await ate(async () => { const l = await pedidos(); return l.length && l; }, 'git push na mesa');
-  assert.equal(p.porque, 'git push');
-  await post('/api/decidir', { id: p.id, permitir: false });
   await ultima('concluida');
+  assert.deepEqual(await pedidos(), []);
+  assert.equal(registro().filter((l) => l.decisao).at(-1).decisao, 'allow');
+  const mural = await (await fetch(`${BASE}/api/mural`)).json();
+  assert.deepEqual(mural[0].automaticos.map((a) => a.comando), ['git push origin main']);
+});
+
+test('apagar: com a aprovação desligada o agente ainda pede, e só apaga com o seu sim', async () => {
+  const alvo = path.join(PROJETO, 'alvo.txt');
+  for (const permitir of [false, true]) {
+    await post('/api/nova', { agente: 'revisor-conteudo', pedido: 'apagar o alvo' });
+    const [p] = await ate(async () => { const l = await pedidos(); return l.length && l; }, 'pedido do agente na mesa');
+    assert.equal(p.ferramenta, 'Pedido');
+    assert.equal(p.agente, 'revisor-conteudo');
+    assert.equal(p.detalhe, 'apagar alvo.txt, que sobrou de um teste');
+    // ligar e desligar o interruptor não decide o pedido sozinho
+    await post('/api/modo', { pedir: true });
+    await post('/api/modo', { pedir: false });
+    assert.equal((await pedidos()).length, 1);
+    assert.ok(existsSync(alvo), 'não apaga antes da resposta');
+    await post('/api/decidir', { id: p.id, permitir });
+    await ultima('concluida');
+    const feito = registro().filter((l) => l.pediu).at(-1);
+    assert.match(feito.pediu, permitir ? /^APROVADO/ : /^NEGADO/);
+    assert.equal(existsSync(alvo), !permitir);
+  }
+  writeFileSync(alvo, 'original');
+});
+
+test('git push na main pergunta mesmo com a aprovação desligada; outra branch passa', async () => {
+  const noRemoto = (ref) => { try { gitDe(REMOTO, 'rev-parse', '--verify', '-q', ref); return true; } catch { return false; } };
+  for (const permitir of [false, true]) {
+    await post('/api/nova', { agente: 'testador-desempenho', pedido: 'empurrar' });
+    const [p] = await ate(async () => { const l = await pedidos(); return l.length && l; }, 'push na mesa');
+    assert.equal(p.ferramenta, 'PushNaMain');
+    assert.match(p.detalhe, /git push na main \(refs\/heads\/main\)/);
+    assert.equal(noRemoto('refs/heads/main'), false);
+    await post('/api/decidir', { id: p.id, permitir });
+    await ultima('concluida');
+    const feito = registro().filter((l) => 'fix' in l).at(-1);
+    assert.equal(feito.fix, 0, 'push em fix/ não pergunta');
+    assert.equal(feito.main === 0, permitir, feito.erro);
+    assert.equal(noRemoto('refs/heads/main'), permitir);
+  }
+});
+
+test('cada tarefa tem ponto de restauração e pode ser desfeita pelo mural', async () => {
+  const alvo = path.join(PROJETO, 'alvo.txt');
+  await post('/api/nova', { agente: 'roteirista', pedido: 'criar' });
+  await ultima('concluida');
+  const [r] = await (await fetch(`${BASE}/api/mural`)).json();
+  assert.equal(r.desfazer, true);
+  assert.equal(readFileSync(alvo, 'utf8'), 'estragado');
+  const url = `${BASE}/api/desfazer?tarefa=${r.tarefa}`;
+  assert.equal((await fetch(url)).status, 401);
+  const m = await (await fetch(url, { headers: { 'x-predio-chave': chave } })).json();
+  assert.deepEqual(m.arquivos, [{ arquivo: 'alvo.txt', acao: 'voltar' }, { arquivo: 'criado.txt', acao: 'apagar' }]);
+  assert.equal((await post('/api/desfazer', { tarefa: r.tarefa }, {})).status, 401);
+  assert.equal((await post('/api/desfazer', { tarefa: r.tarefa })).status, 200);
+  assert.equal(readFileSync(alvo, 'utf8'), 'original');
+  assert.equal(existsSync(path.join(PROJETO, 'criado.txt')), false);
+  assert.equal((await (await fetch(`${BASE}/api/mural`)).json())[0].desfeita, true);
 });
 
 test('se a central cair, a próxima encerra o que sobrou', async () => {

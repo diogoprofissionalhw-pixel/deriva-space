@@ -15,6 +15,7 @@ import { aplicar, criarEstado, diaDe, fotografar, ORQUESTRADOR } from './nucleo/
 import { Historico } from './nucleo/historico.mjs';
 import { pendencias } from './nucleo/pendencias.mjs';
 import { curto, mascarar } from './nucleo/resumo.mjs';
+import { Restauracao } from './nucleo/restauracao.mjs';
 import { Reuniao } from './nucleo/reuniao.mjs';
 import { Tarefas } from './nucleo/tarefas.mjs';
 
@@ -30,6 +31,8 @@ const CHAVE = randomBytes(24).toString('hex');
 const agentes = lerAgentes(RAIZ);
 const agenda = new Agenda(process.env.PREDIO_AGENDA || path.join(PREDIO, 'agenda.json'));
 let ligada = false;
+// os testes apontam os pontos de restauração para um projeto de mentira
+const restauracao = new Restauracao({ projeto: path.resolve(process.env.PREDIO_PROJETO || RAIZ), dados: DADOS });
 // "Pedir aprovação": a última escolha fica em dados/modo.json. Sem o arquivo, ou ilegível, pede.
 const MODO = path.join(DADOS, 'modo.json');
 let pedirAprovacao = true;
@@ -90,10 +93,14 @@ function acompanhar() {
 const aprovacoes = new Aprovacoes((p) => {
   const t = tarefas.lista.find((x) => x.id === p.tarefa);
   // pedido cancelado por DESLIGAR não é uma decisão sua
-  if (t && p.motivo !== 'tarefa interrompida') tarefas.evento(t, 'Decisao', { ag: p.agente, aid: p.idAgente, ok: p.decisao === 'allow', auto: p.auto, d: curto(p.resumo, 160) });
+  if (t && p.motivo !== 'tarefa interrompida') {
+    const cmd = p.auto ? mascarar(p.detalhe).slice(0, 600) : undefined;
+    tarefas.evento(t, 'Decisao', { ag: p.agente, aid: p.idAgente, ok: p.decisao === 'allow', auto: p.auto, d: curto(p.resumo, 160), cmd, ferr: p.ferramenta });
+  }
 });
 const tarefas = new Tarefas({
-  raiz: RAIZ, dados: DADOS, agentes, urlCentral: URL_CENTRAL,
+  raiz: RAIZ, dados: DADOS, agentes, urlCentral: URL_CENTRAL, restauracao,
+  avisar: (texto) => { aviso = texto; },
   aoEncerrar: (t) => {
     aprovacoes.cancelarDaTarefa(t.id);
     if (ligada) tarefas.puxarFila();
@@ -106,7 +113,7 @@ const tarefas = new Tarefas({
  */
 function decidirSozinha(p) {
   if (pedirAprovacao || p.decisao) return;
-  const { auto, motivo } = avaliar({ ferramenta: p.ferramenta, entrada: p.entrada, raiz: RAIZ, agente: p.agente });
+  const { auto, motivo } = avaliar({ ferramenta: p.ferramenta, entrada: p.entrada });
   if (!auto) { p.porque = motivo; return; }
   const linha = { t: Date.now(), agente: p.agente ?? null, tarefa: p.tarefa, ferramenta: p.ferramenta, detalhe: mascarar(p.detalhe).slice(0, 2000) };
   try {
@@ -146,7 +153,7 @@ function resumoDoMural() {
   const lista = historico.terminadas();
   return {
     total: lista.length,
-    versao: lista.map((r) => `${r.id}:${historico.statusDe(r)}:${r.fim}`).join('|'),
+    versao: lista.map((r) => `${r.id}:${historico.statusDe(r)}:${r.fim}:${restauracao.desfeita(r.tarefa)}`).join('|'),
     recentes: lista.slice(0, 6).map((r) => ({ id: r.id, titulo: r.titulo, nome: historico.nomeDoCartao(r), status: historico.statusDe(r), fim: r.fim })),
   };
 }
@@ -307,6 +314,12 @@ const ACOES = {
     if (!item) throw new Error('Tarefa agendada não encontrada.');
     rodarDaAgenda(item);
   },
+  '/api/desfazer': ({ tarefa }) => {
+    if (tarefas.vivas.size) throw new Error('Há tarefas rodando. Espere terminarem (ou desligue) antes de desfazer.');
+    if (!historico.porTarefa(tarefa)) throw new Error('Tarefa não encontrada no mural.');
+    const { feitos, pulados } = restauracao.desfazer(tarefa);
+    aviso = `Tarefa desfeita: ${feitos} arquivo(s) voltaram.${pulados ? ` ${pulados} ficaram como estão porque mudaram depois.` : ''}`;
+  },
   '/api/decidir': ({ id, permitir }) => {
     if (!aprovacoes.decidir(id, permitir === true, permitir === true ? undefined : 'negado por você')) throw new Error('Esse pedido já foi resolvido.');
   },
@@ -372,12 +385,15 @@ async function atender(req, res) {
     if (req.method === 'POST' && url === '/api/pedido') {
       const c = await corpoDe(req);
       const entrada = c.entrada ?? {};
+      // o script de pedir não sabe quem o chamou: é quem está trabalhando agora nesta tarefa
+      acompanhar();
+      const trabalhando = historico.porTarefa(t.id)?.etapas.findLast((e) => !e.fim)?.ag;
       const p = aprovacoes.criar({
-        tarefa: t.id, sessao: c.sessao ?? t.sessao, agente: c.agente ?? t.agente ?? undefined, idAgente: c.idAgente,
+        tarefa: t.id, sessao: c.sessao ?? t.sessao, agente: c.agente ?? trabalhando ?? t.agente ?? undefined, idAgente: c.idAgente,
         ferramenta: String(c.ferramenta),
         entrada,
-        resumo: `${c.ferramenta} ${entrada.command ?? entrada.file_path ?? entrada.url ?? entrada.subagent_type ?? ''}`.trim(),
-        detalhe: (typeof entrada.command === 'string' ? entrada.command : JSON.stringify(entrada, null, 2)).slice(0, 20_000),
+        resumo: `${c.ferramenta} ${entrada.motivo ?? entrada.command ?? entrada.file_path ?? entrada.url ?? entrada.subagent_type ?? ''}`.trim(),
+        detalhe: String(entrada.motivo ?? entrada.command ?? JSON.stringify(entrada, null, 2)).slice(0, 20_000),
       });
       decidirSozinha(p);
       publicar();
@@ -408,7 +424,20 @@ async function atender(req, res) {
     if (!temChave(req)) return json(res, 401, { erro: 'sem chave' });
     return json(res, 200, aprovacoes.abertos().map((p) => ({ id: p.id, agente: p.agente, ferramenta: p.ferramenta, detalhe: p.detalhe, criado: p.criado, porque: p.porque })));
   }
-  if (url === '/api/mural') return json(res, 200, historico.mural());
+  if (url === '/api/mural') {
+    return json(res, 200, historico.mural().map((r) => ({ ...r, desfazer: restauracao.tem(r.tarefa), desfeita: restauracao.desfeita(r.tarefa) })));
+  }
+  if (url === '/api/desfazer') {
+    if (!temChave(req)) return json(res, 401, { erro: 'Abra o prédio pelo endereço com a chave para desfazer.' });
+    const id = new URL(req.url, 'http://local').searchParams.get('tarefa');
+    const r = historico.porTarefa(id);
+    if (!r) return json(res, 404, { erro: 'Tarefa não encontrada no mural.' });
+    try {
+      const { arquivos, commits } = restauracao.mudancas(id);
+      const juntas = historico.terminadas().filter((o) => o !== r && o.inicio < r.fim && o.fim > r.inicio).map((o) => o.titulo);
+      return json(res, 200, { arquivos: arquivos.map(({ era, ...a }) => a), commits, juntas });
+    } catch (e) { return json(res, 400, { erro: e.message }); }
+  }
   if (url === '/api/arquivo') {
     if (!temChave(req)) return json(res, 401, { erro: 'Abra o prédio pelo endereço com a chave para abrir arquivos.' });
     const q = new URL(req.url, 'http://local').searchParams;

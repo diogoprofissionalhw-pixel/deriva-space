@@ -24,14 +24,14 @@ O hook `predio/hooks/registrar.mjs` (ligado em `.claude/settings.json`) grava um
 
 - **Marketing:** diretor-marketing → analista-skills-video → roteirista → captador-cenas → produtor-video → revisor-conteudo → publicador-instagram. Para em "Aguardando aprovação"; no máximo 2 devoluções do revisor. Seu pedido vai palavra por palavra a todos, e o captador-cenas só entra se o tipo de vídeo do briefing pedir cenas (não em "só animação").
 - **QA:** lider-qa (plano) → testadores do plano → relator-bugs → lider-qa (relatório).
-- **corretor-bugs:** só com o seu aval. No terminal o Claude Code pergunta; na central o pedido vai para **Sua mesa**, mesmo com "Pedir aprovação" desligado.
+- **corretor-bugs:** só com o seu aval. No terminal o Claude Code pergunta; na central, com "Pedir aprovação" ligado, o pedido vai para **Sua mesa**; desligado, vale só a instrução do orquestrador.
 
 ## Central
 
 - **LIGAR** mostra as tarefas pendentes e interrompidas (agente, pedido, quando parou e em que etapa) e um campo para uma mensagem nova. Cada uma tem **Continuar** e **Excluir**; marque várias para **Continuar as marcadas**. Sem vaga, a tarefa entra na fila e começa sozinha. Com a central ligada, o botão **Tarefas paradas** reabre a lista.
 - **Excluir** pede confirmação e tira a tarefa da lista e da fila. Os arquivos que ela produziu não são apagados.
 - **DESLIGAR** encerra na hora as tarefas da central e o que elas abriram. Fechar a central faz o mesmo. Pedidos feitos no seu terminal não são afetados.
-- Cada tarefa é um `claude -p` (até 3 ao mesmo tempo). Em "Nova tarefa", **Orquestrador** usa o agente; **Conversa livre** roda sem agente. Sem perguntar, ela só lê dentro do projeto e escreve em `marketing/` ou `qa/`. O resto aparece em **Sua mesa** para aprovar (vale uma vez) ou negar; sem resposta em 30 minutos, é negado.
+- Cada tarefa é um `claude -p` (até 3 ao mesmo tempo). Em "Nova tarefa", **Orquestrador** usa o agente; **Conversa livre** roda sem agente. Com "Pedir aprovação" ligado, sem perguntar ela só lê dentro do projeto e escreve em `marketing/` ou `qa/`; o resto aparece em **Sua mesa** para aprovar (vale uma vez) ou negar; sem resposta em 30 minutos, é negado.
 - As tarefas não carregam suas permissões pessoais do Claude Code nem seus conectores (Gmail, Drive etc.). Fora do QA, elas recebem só os plugins `motion-*` sincronizados na sua conta.
 - A chave de aprovação existe só na memória da central e no endereço impresso. Não a cole no chat de um agente nem rode a central por um agente.
 - **Agenda:** `predio/agenda.json` (os exemplos vêm desligados). Todo item roda como `claude -p --agent orquestrador` e precisa de `"fluxo": "marketing"` ou `"qa"`. Com `"agente"`, o orquestrador chama só ele; sem, roda o fluxo inteiro. Cabe uma tarefa do orquestrador por fluxo de cada vez. Só roda com a central aberta e ligada; horário perdido não é reposto. `corretor-bugs` nunca entra na agenda.
@@ -41,22 +41,31 @@ O hook `predio/hooks/registrar.mjs` (ligado em `.claude/settings.json`) grava um
 
 Interruptor no topo do painel esquerdo. A central **lembra a última escolha** (`dados/modo.json`); na primeira vez, abre LIGADA.
 
-- **LIGADO:** tudo que não é pré-liberado vai para a sua mesa.
-- **DESLIGADO:** a central aprova sozinha só o que reconhece como rotina (`nucleo/automatico.mjs`):
-  - ler dentro do projeto, `git status/log/diff/show`;
-  - criar e editar em `marketing/` e `qa/`;
-  - `npm run dev/build/preview/test/lint`, `npx tsc --noEmit`, `npx vitest run`;
-  - `node` de um script que está em `marketing/` ou `qa/`, com caminhos só nessas pastas;
-  - `npm install -D <pacote>` (altera `package.json`);
-  - `ffmpeg` (o oficial: `winget install Gyan.FFmpeg --scope machine`), só para `captador-cenas` e `produtor-video`, lendo do projeto e gravando em `marketing/` ou `qa/`;
-  - ler as pastas `motion-*` da conta, só para `diretor-marketing`, `analista-skills-video` e `produtor-video`.
-- **`marketing/scripts/` e `qa/lib/`:** criar ou alterar sempre pede o seu aval (mesmo com o botão ligado ou desligado). Com o botão desligado, rodar um script de lá é automático **se ele estiver igual ao último commit**.
-- Comando com variável, redirecionamento, heredoc, `&`, `find`, `sed` ou `node -e` sempre vai para a mesa: não dá para conferir.
-- Todo o resto vai para a mesa, com o motivo no cartão.
-- Cada aprovação automática aparece em **Aprovadas sozinhas**, no histórico do agente e em `dados/aprovacoes-automaticas.jsonl`.
+- **LIGADO:** tudo que não é pré-liberado vai para a sua mesa. Criar ou alterar em `marketing/scripts/` e `qa/lib/` também.
+- **DESLIGADO:** a central aprova sozinha **tudo** o que o Claude Code perguntaria, inclusive comandos com recursos de shell e caminhos fora do projeto, para todos os agentes. Vêm para a mesa só:
+  - **git push na main** (sempre, qualquer que seja o comando ou script);
+  - o que um agente pede com `pedir-aprovacao`;
+  - comando que tentaria desligar a trava do push (`--no-verify`, `core.hooksPath`, `GIT_CONFIG_*`).
+- Cada aprovação automática aparece em **Aprovadas sozinhas**, no cartão da tarefa no mural (com o comando) e em `dados/aprovacoes-automaticas.jsonl`.
 - Vale só para as tarefas da central. O seu terminal não muda.
 
-**Limite:** um script é código. A central lê o texto dele (e o que ele importa) atrás de publicação, git, PR/issue e chaves, mas não tem como garantir o que ele faz ao rodar: um script em `qa/` poderia apagar ou alterar arquivos sem passar pela mesa. O mesmo vale para a instalação de um pacote. Se isso não for aceitável numa rodada, deixe LIGADO.
+### Regras de conduta
+
+No topo de cada `.claude/agents/*.md` (o mesmo texto de `nucleo/regras.mjs`; um teste confere). Antes de push/merge/PR/issue, apagar, alterar `src/`, escrever fora do projeto (menos a Temp), instalar programas globais, usar senhas ou chaves, publicar, gastar dinheiro, alterar `.claude/` ou `predio/` e encerrar processos alheios, o agente roda:
+
+```
+node predio/pedir-aprovacao.mjs "o que quer fazer e por quê"
+```
+
+O pedido aparece na sua mesa e o script espera; só `APROVADO` autoriza, e sem resposta em 30 minutos é negado. No terminal (sem central) o script nega e manda perguntar na conversa.
+
+**São regras, não travas.** Com o botão DESLIGADO, um agente que erre ou que seja enganado por um texto que leu (comentário, arquivo, página) consegue apagar, publicar ou ler o que quiser sem passar por você. Continuam valendo, fora da aprovação: o `.claude/hooks/guard-writes.mjs` (QA e marketing só escrevem em `qa/`, `marketing/` e Temp, e só o corretor-bugs usa git, em branch `fix/`) e o push na main. A trava do push é um hook `pre-push` do git ligado só nas tarefas: protege contra engano, não contra quem resolva burlar.
+
+## Ponto de restauração
+
+Antes de cada tarefa da central (suas ou da agenda) e depois dela, o projeto é fotografado em `refs/predio/restauracao/` (local: não é branch nem vai em push). Entra tudo o que o git acompanha e também vídeos e imagens de `marketing/` e `qa/`; ficam de fora `marketing/trabalho/`, `qa/prints/`, temporários e `node_modules`. Guarda as 30 últimas.
+
+No mural, **↩ Desfazer esta tarefa** mostra o que vai mudar e pede confirmação. Arquivo alterado depois da tarefa fica como está. **Não desfaz:** commits, branches, pushes, PRs, o que foi publicado, programas instalados e nada fora do projeto. Se outra tarefa rodou ao mesmo tempo, a tela avisa: os arquivos dela podem estar na lista. Sem conseguir criar o ponto, a tarefa não começa.
 
 ## Aviso de entrega
 

@@ -1,6 +1,7 @@
 // Sobe a central com eventos simulados e tira prints:  node predio/testes/prints.mjs
-import { spawn } from 'node:child_process';
-import { appendFileSync, mkdirSync, rmSync } from 'node:fs';
+import { execFileSync, spawn } from 'node:child_process';
+import { appendFileSync, mkdirSync, mkdtempSync, rmSync, writeFileSync } from 'node:fs';
+import { tmpdir } from 'node:os';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { chromium } from 'playwright';
@@ -10,9 +11,12 @@ const dados = path.join(testes, '..', 'dados', 'simulacao');
 const saida = path.join(testes, '..', 'dados', 'prints');
 mkdirSync(saida, { recursive: true });
 rmSync(path.join(dados, 'modo.json'), { force: true });
-// claude falso e agenda à parte: nada aqui gasta uso nem mexe nos seus arquivos
+// claude falso, agenda à parte e um projeto de mentira: nada aqui gasta uso nem mexe nos seus arquivos
+const projeto = mkdtempSync(path.join(tmpdir(), 'predio-prints-'));
+writeFileSync(path.join(projeto, 'alvo.txt'), 'original');
+execFileSync('git', ['init', '-q', projeto]);
 const env = {
-  ...process.env, PREDIO_DADOS: dados, PREDIO_PORTA: '4318', PREDIO_PASSAGEM_MS: '6000',
+  ...process.env, PREDIO_PROJETO: projeto, FALSO_PROJETO: projeto, PREDIO_DADOS: dados, PREDIO_PORTA: '4318', PREDIO_PASSAGEM_MS: '6000',
   PREDIO_CLAUDE: path.join(testes, 'claude-falso.mjs'), PREDIO_SEM_GH: '1',
 };
 const simular = spawn('node', [path.join(testes, 'simular.mjs')], { env, stdio: 'ignore' });
@@ -128,6 +132,39 @@ try {
   await pagina.getByRole('button', { name: '⏹ Encerrar reunião' }).click();
   await pagina.waitForTimeout(12000);
   await print('16-de-volta');
+  // aprovação desligada: o agente ainda pede para apagar
+  await pagina.getByRole('switch').click();
+  await pagina.getByRole('button', { name: '⏻ LIGAR' }).click();
+  await pagina.getByRole('button', { name: 'Só ligar (para a agenda rodar)' }).click();
+  const novaTarefa = async (agente, texto) => {
+    await pagina.getByRole('button', { name: '➕ Nova tarefa' }).click();
+    await pagina.locator('#dialogo select').selectOption(agente);
+    await pagina.locator('#dialogo textarea').fill(texto);
+    await pagina.getByRole('button', { name: 'Enviar', exact: true }).click();
+  };
+  await novaTarefa('revisor-conteudo', 'apagar o alvo');
+  await pagina.getByRole('button', { name: '✔ Aprovar (só esta vez)' }).waitFor();
+  await pagina.waitForTimeout(800);
+  await print('22-pedido-do-agente');
+  await pagina.getByRole('button', { name: '✘ Negar' }).click();
+  await novaTarefa('testador-desempenho', 'rotina');
+  await novaTarefa('roteirista', 'criar os arquivos');
+  await pagina.waitForTimeout(4000);
+  await pagina.getByRole('button', { name: /Mural/ }).click();
+  await pagina.locator('.mural-filtros select').nth(1).selectOption('');
+  const cartaoDe = (titulo) => pagina.locator('.mural-cartao', { hasText: titulo }).first();
+  await cartaoDe('criar os arquivos').getByRole('button', { name: '↩ Desfazer esta tarefa' }).click();
+  await pagina.locator('.confirmar-desfazer').waitFor();
+  await print('23-desfazer');
+  await pagina.getByRole('button', { name: 'Sim, desfazer' }).click();
+  await pagina.waitForTimeout(1500);
+  await print('24-desfeita');
+  await cartaoDe('rotina').locator('summary strong').click();
+  await pagina.locator('.automaticos').first().scrollIntoViewIfNeeded();
+  await pagina.waitForTimeout(500);
+  await print('25-comandos-aprovados');
+  await pagina.keyboard.press('Escape');
+  await pagina.getByRole('button', { name: '⏻ DESLIGAR' }).click();
   const antes = await pagina.evaluate(() => window.__predio.quadros);
   await pagina.waitForTimeout(3000);
   console.log(await pagina.evaluate((a) => {
@@ -141,4 +178,5 @@ try {
   await navegador.close();
   central.kill();
   simular.kill();
+  rmSync(projeto, { recursive: true, force: true });
 }

@@ -4,11 +4,18 @@ import { randomBytes, randomUUID } from 'node:crypto';
 import { appendFileSync, existsSync, mkdirSync, readdirSync, readFileSync, writeFileSync } from 'node:fs';
 import { homedir } from 'node:os';
 import path from 'node:path';
+import { fileURLToPath } from 'node:url';
 import { FECHO } from './historico.mjs';
 import { anotarFamilia, matarFamilia } from './processos.mjs';
+import { REGRAS } from './regras.mjs';
 import { curto, mascarar } from './resumo.mjs';
 
 export const MAXIMO = 3;
+
+const PEDIR = 'node predio/pedir-aprovacao.mjs';
+const HOOKS_GIT = path.join(path.dirname(fileURLToPath(import.meta.url)), '..', 'hooks', 'git').replaceAll('\\', '/');
+// quem está esperando você não pode morrer pelo limite de tempo do terminal
+const ESPERA = String(32 * 60_000);
 
 /**
  * O que cada área faz sem perguntar. Fica no código: a agenda não consegue ampliar.
@@ -36,8 +43,8 @@ export function pluginsDeMotion(base = path.join(homedir(), '.claude', 'plugins'
 }
 
 export class Tarefas {
-  constructor({ raiz, dados, agentes, urlCentral, aoEncerrar }) {
-    Object.assign(this, { raiz, dados, agentes, urlCentral, aoEncerrar });
+  constructor({ raiz, dados, agentes, urlCentral, aoEncerrar, restauracao, avisar = () => {} }) {
+    Object.assign(this, { raiz, dados, agentes, urlCentral, aoEncerrar, restauracao, avisar });
     this.arquivo = path.join(dados, 'tarefas.json');
     this.vivas = new Map();
     mkdirSync(dados, { recursive: true });
@@ -49,6 +56,7 @@ export class Tarefas {
       matarFamilia(0, new Map(t.familia ?? []), false);
       t.status = 'interrompida';
       this.evento(t, 'TarefaInterrompida', { queda: true });
+      this.fotoDepois(t);
     }
     this.salvar();
   }
@@ -81,6 +89,7 @@ export class Tarefas {
       id: randomUUID().slice(0, 8), agente: agente || null, pedido: String(pedido).slice(0, 4000),
       origem, agenda, fluxo, sessao: randomUUID(), status: 'rodando', criada: Date.now(),
     };
+    this.fotoAntes(t);
     this.lista.push(t);
     this.abrir(t, false);
     return t;
@@ -102,12 +111,30 @@ export class Tarefas {
       this.salvar();
       return;
     }
+    this.fotoAntes(t);
     t.status = 'rodando';
     this.abrir(t, true);
   }
 
+  /** Sem ponto de restauração a tarefa não começa. */
+  fotoAntes(t) {
+    try {
+      this.restauracao?.antes(t.id);
+    } catch (e) {
+      throw new Error(`Não consegui criar o ponto de restauração, a tarefa não começou: ${curto(e.stderr || e.message, 200)}`);
+    }
+  }
+
+  fotoDepois(t) {
+    try {
+      this.restauracao?.depois(t.id);
+    } catch (e) { this.avisar(`Não consegui fotografar o fim da tarefa: ${curto(e.stderr || e.message, 200)}`); }
+  }
+
   puxarFila() {
-    for (const t of this.lista.filter((x) => x.status === 'fila')) this.retomar(t);
+    for (const t of this.lista.filter((x) => x.status === 'fila')) {
+      try { this.retomar(t); } catch (e) { this.avisar(e.message); }
+    }
   }
 
   /** Tira da lista e da fila. Os arquivos que a tarefa já produziu ficam como estão. */
@@ -135,11 +162,17 @@ export class Tarefas {
       '--setting-sources', 'project',
       '--strict-mcp-config',
       '--settings', path.join(this.raiz, 'predio', 'hooks', 'autonomo.json'),
-      '--append-system-prompt', FECHO,
+      '--append-system-prompt', `${REGRAS}\n\nRepasse essas regras a qualquer subagente que você chamar.\n\n${FECHO}`,
       ...(area === 'qa' ? [] : pluginsDeMotion().flatMap((p) => ['--plugin-dir', p])),
-      '--allowedTools', ...liberado(area),
+      // pedir a sua aprovação nunca pede aprovação
+      '--allowedTools', `Bash(${PEDIR}:*)`, `PowerShell(${PEDIR}:*)`, ...liberado(area),
     ];
-    const env = { ...process.env, PREDIO_TAREFA: t.id, PREDIO_ORIGEM: t.origem, PREDIO_CENTRAL: this.urlCentral, PREDIO_SEGREDO: segredo };
+    const env = {
+      ...process.env, PREDIO_TAREFA: t.id, PREDIO_ORIGEM: t.origem, PREDIO_CENTRAL: this.urlCentral, PREDIO_SEGREDO: segredo,
+      BASH_DEFAULT_TIMEOUT_MS: ESPERA, BASH_MAX_TIMEOUT_MS: ESPERA,
+      // a trava do push na main: um hook do git que só existe dentro das tarefas
+      GIT_CONFIG_COUNT: '1', GIT_CONFIG_KEY_0: 'core.hooksPath', GIT_CONFIG_VALUE_0: HOOKS_GIT,
+    };
     for (const k of ['CLAUDECODE', 'CLAUDE_CODE_ENTRYPOINT', 'CLAUDE_CODE_SESSION_ID', 'CLAUDE_PROJECT_DIR']) delete env[k];
 
     const filho = spawn(falso ? process.execPath : 'claude', args, {
@@ -186,6 +219,7 @@ export class Tarefas {
     t.fim = Date.now();
     t.resultado = curto(viva.resultado ?? viva.erros ?? '', 400);
     delete t.familia;
+    this.fotoDepois(t);
     if (falhou) this.evento(t, 'StopFailure', { erro: curto(viva.resultado || viva.erros || `saiu com código ${codigo}`, 200) });
     else this.evento(t, 'TarefaFim', { res: t.resultado, texto: mascarar(viva.resultado ?? '').slice(-4000) });
     this.salvar();
@@ -217,6 +251,7 @@ export class Tarefas {
       t.parou = Date.now();
       delete t.familia;
       this.evento(t, evento);
+      this.fotoDepois(t);
       this.aoEncerrar(t);
       paradas.push(id);
     }

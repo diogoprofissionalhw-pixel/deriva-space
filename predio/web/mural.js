@@ -74,6 +74,29 @@ export function criarMural({ central }) {
     }
   }
 
+  /** Mostra o que mudaria e só faz depois do seu "sim". */
+  async function desfazer(r, caixa) {
+    const falhou = (texto) => caixa.replaceChildren(el('div', { className: 'alerta', textContent: texto }));
+    let m;
+    try { m = await central.mudancas(r.tarefa); } catch (e) { falhou(e.message); return; }
+    const acoes = { apagar: 'será apagado (a tarefa criou)', recriar: 'volta a existir (a tarefa apagou)', voltar: 'volta à versão de antes' };
+    const vao = m.arquivos.filter((a) => !a.pulado);
+    const ficam = m.arquivos.filter((a) => a.pulado);
+    caixa.replaceChildren(el('div', { className: 'cartao erro confirmar-desfazer' },
+      el('strong', { textContent: vao.length ? `Desfazer "${r.titulo}" mexe em ${vao.length} arquivo(s):` : 'Não há nada para desfazer nos arquivos.' }),
+      el('div', { className: 'mudancas' }, ...vao.map((a) => el('div', { className: 'item', textContent: `${a.arquivo}: ${acoes[a.acao]}` }))),
+      ficam.length > 0 && el('div', { className: 'alerta', textContent: `${ficam.length} arquivo(s) mudaram depois da tarefa e ficam como estão: ${ficam.slice(0, 8).map((a) => a.arquivo).join(', ')}` }),
+      m.juntas.length > 0 && el('div', { className: 'alerta', textContent: `Atenção: outras tarefas rodaram ao mesmo tempo e podem estar nesta lista: ${m.juntas.join(', ')}` }),
+      m.commits && el('div', { className: 'alerta', textContent: 'Houve commits enquanto a tarefa rodava: eles continuam no git, só os arquivos voltam.' }),
+      vao.length > 0 && el('button', { className: 'desligar', textContent: 'Sim, desfazer', onclick: async () => {
+        if (await central.agir('/api/desfazer', { tarefa: r.tarefa })) buscar();
+        else falhou(central.erro());
+      } }),
+      el('button', { textContent: 'Não', onclick: () => caixa.replaceChildren() }),
+    ));
+    caixa.scrollIntoView({ block: 'nearest' });
+  }
+
   function detalhes(r) {
     return el('div', { className: 'detalhes' },
       el('h2', { textContent: 'Seu pedido' }),
@@ -96,6 +119,10 @@ export function criarMural({ central }) {
         : [el('div', { className: 'fraco', textContent: 'Nenhum.' })]),
       el('h2', { textContent: 'Aprovações' }),
       el('div', { textContent: aprovacoes(r.aprovacoes) }),
+      r.automaticos.length > 0 && el('h2', { textContent: `Comandos aprovados automaticamente (${r.automaticos.length})` }),
+      r.automaticos.length > 0 && el('div', { className: 'automaticos' }, ...r.automaticos.map((a) => el('div', { className: 'item' },
+        el('span', { className: 'fraco', textContent: [new Date(a.t).toLocaleTimeString('pt-BR'), a.nome, a.ferramenta].filter(Boolean).join(' · ') }),
+        el('div', { className: 'comando', textContent: a.comando })))),
     );
   }
 
@@ -107,6 +134,17 @@ export function criarMural({ central }) {
           el('span', { className: `selo ${r.status}`, textContent: STATUS[r.status] })),
         el('div', { className: 'fraco', textContent: `${r.nome} · ${NOMES_DAS_AREAS[r.area] ?? r.area} · ${quando(r.fim)} · durou ${duracao(r.duracao)}` })),
     );
+    const caixa = el('div');
+    const resumo = c.querySelector('summary');
+    if (r.desfeita) resumo.append(el('div', { className: 'fraco', textContent: '↩ Desfeita: os arquivos voltaram ao que eram antes desta tarefa.' }));
+    else if (r.desfazer) {
+      resumo.append(el('button', {
+        className: 'desfazer', textContent: '↩ Desfazer esta tarefa',
+        // o botão fica no resumo: não pode abrir e fechar o cartão junto
+        onclick: (e) => { e.preventDefault(); c.open = true; desfazer(r, caixa); },
+      }));
+      c.append(caixa);
+    }
     if (abertos.has(r.id)) c.append(detalhes(r));
     c.addEventListener('toggle', () => {
       if (c.open) { abertos.add(r.id); if (!c.querySelector('.detalhes')) c.append(detalhes(r)); } else abertos.delete(r.id);

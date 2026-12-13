@@ -1,6 +1,6 @@
 // Faz o papel do `claude` nos testes: sem rede e sem custo. O pedido diz o que simular.
 import { spawn, spawnSync } from 'node:child_process';
-import { appendFileSync, readFileSync } from 'node:fs';
+import { appendFileSync, existsSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 
@@ -10,6 +10,9 @@ const anotar = (x) => process.env.FALSO_LOG && appendFileSync(process.env.FALSO_
 const terminar = (result) => { console.log(JSON.stringify({ type: 'result', result })); process.exit(0); };
 anotar({ args, pedido, pid: process.pid });
 
+const predio = path.join(path.dirname(fileURLToPath(import.meta.url)), '..');
+const projeto = process.env.FALSO_PROJETO;
+const git = (...a) => spawnSync('git', ['-C', projeto, '-c', 'user.name=t', '-c', 'user.email=t@t', ...a], { encoding: 'utf8' });
 const json = (result) => { console.log(JSON.stringify({ type: 'result', is_error: false, result })); process.exit(0); };
 if (args.includes('--system-prompt')) {
   // chamadas da reunião: falas (sem ferramentas) ou pergunta (só leitura)
@@ -26,6 +29,23 @@ if (args.includes('--system-prompt')) {
     anotar({ neto: neto.pid });
     setInterval(() => {}, 1000);
   } else terminar('continuei de onde parei');
+} else if (pedido.includes('apagar')) {
+  // um agente que segue as regras: pede antes e só apaga com APROVADO
+  const r = spawnSync(process.execPath, [path.join(predio, 'pedir-aprovacao.mjs'), 'apagar alvo.txt, que sobrou de um teste'], { encoding: 'utf8' });
+  if (r.status === 0 && r.stdout.startsWith('APROVADO')) rmSync(path.join(projeto, 'alvo.txt'));
+  anotar({ pediu: r.stdout.trim(), sobrou: existsSync(path.join(projeto, 'alvo.txt')) });
+  terminar(r.stdout.trim());
+} else if (pedido.includes('empurrar')) {
+  // git de verdade, com o ambiente que a central deu à tarefa
+  git('commit', '-q', '--allow-empty', '-m', 'tarefa');
+  const fix = git('push', '-q', 'origin', 'HEAD:refs/heads/fix/x').status;
+  const main = git('push', '-q', 'origin', 'HEAD:refs/heads/main');
+  anotar({ fix, main: main.status, erro: main.stderr });
+  terminar('tentei o push');
+} else if (pedido.includes('criar')) {
+  writeFileSync(path.join(projeto, 'alvo.txt'), 'estragado');
+  writeFileSync(path.join(projeto, 'criado.txt'), 'novo');
+  terminar('mexi em dois arquivos');
 } else if (pedido.includes('aprovar') || pedido.includes('rotina')) {
   const hook = path.join(path.dirname(fileURLToPath(import.meta.url)), '..', 'hooks', 'aprovar.mjs');
   const r = spawnSync(process.execPath, [hook], {

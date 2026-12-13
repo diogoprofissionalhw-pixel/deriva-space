@@ -108,7 +108,7 @@ export class Historico {
   criar(ev, extra) {
     const r = {
       id: `${ev.tarefa ?? ev.s.slice(0, 8)}-${ev.t.toString(36)}`, sessao: ev.s, tarefa: ev.tarefa, inicio: ev.t, visto: ev.t,
-      aberto: true, ativo: 0, desde: ev.t, etapas: [], arquivos: [], problemas: [], falhas: 0, aprovacoes: semContagem(), chamadas: {},
+      aberto: true, ativo: 0, desde: ev.t, etapas: [], arquivos: [], problemas: [], automaticos: [], falhas: 0, aprovacoes: semContagem(), chamadas: {},
       ...extra,
     };
     this.registros.push(r);
@@ -169,8 +169,11 @@ export class Historico {
         break;
       case 'Decisao':
         r.aprovacoes.total++;
-        if (ev.auto) r.aprovacoes.automaticas++;
-        else if (ev.ok) r.aprovacoes.aprovadas++;
+        if (ev.auto) {
+          r.aprovacoes.automaticas++;
+          (r.automaticos ??= []).push({ t: ev.t, ag: ev.ag, ferramenta: ev.ferr, comando: ev.cmd ?? ev.d });
+          if (r.automaticos.length > 200) r.automaticos.shift();
+        } else if (ev.ok) r.aprovacoes.aprovadas++;
         else {
           r.aprovacoes.negadas++;
           r.problemas.push(curto(`Uma aprovação foi negada: ${ev.d ?? ''}`, 180));
@@ -360,6 +363,8 @@ export class Historico {
         })),
         arquivos: r.arquivos.map((a) => a.arquivo),
         aprovacoes: r.aprovacoes,
+        tarefa: r.tarefa,
+        automaticos: (r.automaticos ?? []).map((a) => ({ ...a, nome: nomeDe(a.ag ?? ORQUESTRADOR) })),
       };
     });
   }

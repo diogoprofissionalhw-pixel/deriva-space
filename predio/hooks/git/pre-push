@@ -1,0 +1,3 @@
+#!/bin/sh
+# Ligado só nas tarefas da central (core.hooksPath por variável de ambiente).
+exec node "$(dirname "$0")/pre-push.mjs" "$@"

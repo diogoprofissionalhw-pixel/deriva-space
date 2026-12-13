@@ -166,10 +166,10 @@ export function criarCentral() {
       }, el('span', { textContent: 'Pedir aprovação' }), el('strong', { textContent: pedindo ? 'LIGADO' : 'DESLIGADO' })),
       el('div', { className: 'fraco', textContent: pedindo
         ? 'Tudo que não é pré-liberado vai para a sua mesa.'
-        : 'A rotina é aprovada sozinha. Publicar, git, PR/issue, apagar, src/, fora do projeto e senhas continuam na mesa.' }),
+        : 'Tudo é aprovado sozinho. Só vêm para a mesa o git push na main e o que um agente pedir pelas regras de conduta.' }),
     );
     const selo = id('selo-modo');
-    selo.textContent = pedindo ? '🔒 Pedindo aprovação' : '⚡ APROVAÇÃO AUTOMÁTICA — a rotina passa sem você';
+    selo.textContent = pedindo ? '🔒 Pedindo aprovação' : '⚡ APROVAÇÃO AUTOMÁTICA — tudo passa, menos push na main';
     selo.className = pedindo ? 'pedindo' : 'sozinha';
     selo.hidden = false;
     id('cena').parentElement.classList.toggle('sozinha', !pedindo);
@@ -202,8 +202,8 @@ export function criarCentral() {
     const cartoes = [
       ...pedidos.map((p) => el('div', { className: 'cartao esperando' },
         el('strong', { textContent: nomeDe(p.agente ?? 'orquestrador') }),
-        el('div', { textContent: `quer usar ${p.ferramenta}:` }),
-        p.porque && el('div', { className: 'fraco', textContent: `Ficou para você: ${p.porque}` }),
+        el('div', { textContent: p.ferramenta === 'Pedido' ? 'pede a sua aprovação para:' : p.ferramenta === 'PushNaMain' ? '⚠ quer fazer push na main:' : `quer usar ${p.ferramenta}:` }),
+        p.porque && !['Pedido', 'PushNaMain'].includes(p.ferramenta) && el('div', { className: 'fraco', textContent: `Ficou para você: ${p.porque}` }),
         el('pre', { textContent: p.detalhe }),
         el('button', { className: 'ligar', textContent: '✔ Aprovar (só esta vez)', onclick: () => agir('/api/decidir', { id: p.id, permitir: true }) }),
         el('button', { className: 'desligar', textContent: '✘ Negar', onclick: () => agir('/api/decidir', { id: p.id, permitir: false }) }),
@@ -227,9 +227,13 @@ export function criarCentral() {
   }
 
   let marcaParadas = '';
+  const mudancas = (tarefa) => chamar(`/api/desfazer?tarefa=${encodeURIComponent(tarefa)}`);
+
   return {
     agir,
     arquivo,
+    mudancas,
+    erro: () => erro,
     async atualizar(foto) {
       central = foto.central;
       // a lista do diálogo aberto segue a central, sem apagar a mensagem que você está escrevendo
