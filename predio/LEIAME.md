@@ -38,7 +38,7 @@ O hook `predio/hooks/registrar.mjs` (ligado em `.claude/settings.json`) grava um
 
 ## Pedir aprovação
 
-Interruptor no topo do painel esquerdo. **Toda central abre LIGADA** (nada fica salvo).
+Interruptor no topo do painel esquerdo. A central **lembra a última escolha** (`dados/modo.json`); na primeira vez, abre LIGADA.
 
 - **LIGADO:** tudo que não é pré-liberado vai para a sua mesa.
 - **DESLIGADO:** a central aprova sozinha só o que reconhece como rotina (`nucleo/automatico.mjs`):
@@ -46,7 +46,11 @@ Interruptor no topo do painel esquerdo. **Toda central abre LIGADA** (nada fica 
   - criar e editar em `marketing/` e `qa/`;
   - `npm run dev/build/preview/test/lint`, `npx tsc --noEmit`, `npx vitest run`;
   - `node` de um script que está em `marketing/` ou `qa/`, com caminhos só nessas pastas;
-  - `npm install -D <pacote>` (altera `package.json`).
+  - `npm install -D <pacote>` (altera `package.json`);
+  - `ffmpeg` (o oficial: `winget install Gyan.FFmpeg --scope machine`), só para `captador-cenas` e `produtor-video`, lendo do projeto e gravando em `marketing/` ou `qa/`;
+  - ler as pastas `motion-*` da conta, só para `diretor-marketing`, `analista-skills-video` e `produtor-video`.
+- **`marketing/scripts/` e `qa/lib/`:** criar ou alterar sempre pede o seu aval (mesmo com o botão ligado ou desligado). Com o botão desligado, rodar um script de lá é automático **se ele estiver igual ao último commit**.
+- Comando com variável, redirecionamento, heredoc, `&`, `find`, `sed` ou `node -e` sempre vai para a mesa: não dá para conferir.
 - Todo o resto vai para a mesa, com o motivo no cartão.
 - Cada aprovação automática aparece em **Aprovadas sozinhas**, no histórico do agente e em `dados/aprovacoes-automaticas.jsonl`.
 - Vale só para as tarefas da central. O seu terminal não muda.

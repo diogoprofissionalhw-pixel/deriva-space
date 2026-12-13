@@ -2,7 +2,7 @@
 //   node predio/central.mjs     (abra o endereço com #chave=... que ela imprimir)
 import { execFile } from 'node:child_process';
 import { randomBytes, timingSafeEqual } from 'node:crypto';
-import { appendFileSync, closeSync, createReadStream, openSync, readdirSync, readFileSync, readSync, statSync } from 'node:fs';
+import { appendFileSync, closeSync, createReadStream, mkdirSync, openSync, readdirSync, readFileSync, readSync, statSync, writeFileSync } from 'node:fs';
 import { createServer } from 'node:http';
 import path from 'node:path';
 import { StringDecoder } from 'node:string_decoder';
@@ -29,8 +29,10 @@ const CHAVE = randomBytes(24).toString('hex');
 const agentes = lerAgentes(RAIZ);
 const agenda = new Agenda(process.env.PREDIO_AGENDA || path.join(PREDIO, 'agenda.json'));
 let ligada = false;
-// "Pedir aprovação": só na memória, então toda central abre pedindo.
+// "Pedir aprovação": a última escolha fica em dados/modo.json. Sem o arquivo, ou ilegível, pede.
+const MODO = path.join(DADOS, 'modo.json');
 let pedirAprovacao = true;
+try { pedirAprovacao = JSON.parse(readFileSync(MODO, 'utf8')).pedirAprovacao !== false; } catch { /* ainda não foi escolhido */ }
 const AUTOMATICAS = path.join(DADOS, 'aprovacoes-automaticas.jsonl');
 let automaticas = [];
 try {
@@ -75,7 +77,7 @@ const tarefas = new Tarefas({ raiz: RAIZ, dados: DADOS, agentes, urlCentral: URL
  */
 function decidirSozinha(p) {
   if (pedirAprovacao || p.decisao) return;
-  const { auto, motivo } = avaliar({ ferramenta: p.ferramenta, entrada: p.entrada, raiz: RAIZ });
+  const { auto, motivo } = avaliar({ ferramenta: p.ferramenta, entrada: p.entrada, raiz: RAIZ, agente: p.agente });
   if (!auto) { p.porque = motivo; return; }
   const linha = { t: Date.now(), agente: p.agente ?? null, tarefa: p.tarefa, ferramenta: p.ferramenta, detalhe: mascarar(p.detalhe).slice(0, 2000) };
   try {
@@ -189,6 +191,10 @@ const ACOES = {
   '/api/modo': ({ pedir }) => {
     if (typeof pedir !== 'boolean') throw new Error('Diga se é para pedir aprovação.');
     pedirAprovacao = pedir;
+    try {
+      mkdirSync(DADOS, { recursive: true });
+      writeFileSync(MODO, JSON.stringify({ pedirAprovacao }));
+    } catch (e) { aviso = `Não consegui salvar a escolha (${e.message}); vale até fechar a central.`; }
     // o que já estava esperando segue a regra nova
     if (!pedir) aprovacoes.abertos().forEach(decidirSozinha);
     else aprovacoes.abertos().forEach((p) => { delete p.porque; });

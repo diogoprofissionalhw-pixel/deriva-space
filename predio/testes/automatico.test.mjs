@@ -1,7 +1,8 @@
 // O que passa sozinho e o que sempre vai para a mesa.
 import assert from 'node:assert/strict';
+import { execFileSync } from 'node:child_process';
 import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from 'node:fs';
-import { tmpdir } from 'node:os';
+import { homedir, tmpdir } from 'node:os';
 import path from 'node:path';
 import { after, test } from 'node:test';
 import { avaliar } from '../nucleo/automatico.mjs';
@@ -13,7 +14,8 @@ const escrever = (arquivo, texto = '') => {
   mkdirSync(path.dirname(f), { recursive: true });
   writeFileSync(f, texto);
 };
-escrever('qa/scripts/ok.mjs', "import { x } from '../lib/a.mjs';");
+escrever('qa/scripts/ok.mjs', "import { x } from '../apoio/a.mjs';");
+escrever('qa/apoio/a.mjs', 'export const x = 1;');
 escrever('qa/lib/a.mjs', 'export const x = 1;');
 escrever('qa/scripts/empurra.mjs', "spawnSync('git', ['push']);");
 escrever('qa/scripts/indireto.mjs', "import './empurra.mjs';");
@@ -68,5 +70,66 @@ test('o que é do dono vai para a mesa', () => {
   }
   for (const ferramenta of ['WebFetch', 'WebSearch', 'mcp__gmail__send_message', 'Agent']) {
     assert.equal(avaliar({ ferramenta, raiz }).auto, false, ferramenta);
+  }
+});
+
+const agentePode = (ferramenta, entrada, agente) => avaliar({ ferramenta, entrada, raiz, agente }).auto;
+
+test('ffmpeg oficial: só para os agentes de vídeo, gravando só em marketing/ e qa/', () => {
+  const rodar = (resto, agente = 'produtor-video', programa = 'ffmpeg') => agentePode('Bash', { command: `${programa} ${resto}` }, agente);
+  for (const c of [
+    '-hide_banner -encoders', '-v error -y -ss 1.5 -i marketing/a.mp4 -frames:v 1 -vf scale=216:-1 marketing/fin-%d.png',
+    '-f lavfi -i "sine=frequency=200:duration=2" -c:a aac qa/som.m4a', '-i marketing/a.mp4 -f null -',
+  ]) assert.equal(rodar(c), true, c);
+  for (const c of [
+    '-i marketing/a.mp4 src/b.mp4', '-i ../fora.mp4 marketing/b.mp4', '-i https://exemplo.com/a.mp4 marketing/b.mp4',
+    '-i marketing/a.mp4 -vf "metadata=print:file=src/x" marketing/b.mp4', '-i marketing/a.mp4 -f tee "[f=mp4]src/x.mp4"',
+    '-i marketing/a.mp4 -passlogfile src/x marketing/b.mp4', '-i marketing/a.mp4 ../b.mp4', '-f lavfi -i "movie=/etc/passwd" marketing/b.mp4',
+    '-i marketing/a.mp4 marketing/scripts/b.mp4',
+  ]) assert.equal(rodar(c), false, c);
+  const simples = '-i marketing/a.mp4 marketing/b.mp4';
+  assert.equal(rodar(simples, 'captador-cenas'), true);
+  for (const agente of ['roteirista', 'revisor-conteudo', 'orquestrador', '']) assert.equal(rodar(simples, agente), false, agente);
+  const oficial = path.join(process.env.ProgramFiles ?? 'C:/Program Files', 'WinGet', 'Links', 'ffmpeg.exe').replaceAll('\\', '/');
+  if (process.platform === 'win32') assert.equal(rodar(simples, 'produtor-video', `"${oficial}"`), true);
+  for (const outro of ['ffplay', '"C:/outro/ffmpeg.exe"', '"C:/Users/x/AppData/Local/CapCut/Apps/9.4/ffmpeg.exe"', 'marketing/ffmpeg.exe']) {
+    assert.equal(rodar(simples, 'produtor-video', outro), false, outro);
+  }
+});
+
+test('skills de motion: leitura só para quem precisa, e só nas pastas motion-*', () => {
+  const motion = path.join(homedir(), '.claude', 'plugins', 'synced', 'conta', 'motion-x', 'SKILL.md');
+  const outra = path.join(homedir(), '.claude', 'plugins', 'synced', 'conta', 'canva', 'SKILL.md');
+  for (const agente of ['diretor-marketing', 'analista-skills-video', 'produtor-video']) {
+    assert.equal(agentePode('Read', { file_path: motion }, agente), true, agente);
+    assert.equal(agentePode('Glob', { path: path.dirname(motion), pattern: '**/*.md' }, agente), true, agente);
+    assert.equal(agentePode('Read', { file_path: outra }, agente), false, agente);
+    assert.equal(agentePode('Write', { file_path: motion }, agente), false, agente);
+    assert.equal(agentePode('Glob', { pattern: path.join(homedir(), '**') }, agente), false, agente);
+  }
+  assert.equal(agentePode('Read', { file_path: motion }, 'roteirista'), false);
+  assert.equal(agentePode('Glob', { pattern: path.join(tmpdir(), '*') }, 'roteirista'), false, 'padrão absoluto para fora');
+});
+
+test('scripts compartilhados: mudar pede o dono; rodar só o que está commitado', () => {
+  const git = (...args) => execFileSync('git', ['-C', raiz, '-c', 'user.name=t', '-c', 'user.email=t@t', ...args], { stdio: 'ignore' });
+  escrever('marketing/scripts/conf.mjs', 'export const x = 1;');
+  escrever('marketing/scripts/montar-video.mjs', 'export const y = 1;');
+  escrever('marketing/usa.mjs', "import './scripts/conf.mjs';");
+  escrever('marketing/videos/tema/render.mjs', "console.log('render')");
+  git('init', '-q');
+  assert.equal(bash('node marketing/scripts/conf.mjs').auto, false, 'novo, sem commit');
+  git('add', 'marketing', 'qa');
+  git('commit', '-qm', 'x');
+  assert.equal(bash('node marketing/scripts/conf.mjs').auto, true);
+  assert.equal(bash('node marketing/usa.mjs').auto, true);
+  assert.equal(bash('node marketing/scripts/montar-video.mjs tema').auto, true);
+  escrever('marketing/videos/tema/render.mjs', "spawnSync('git', ['push']);");
+  assert.equal(bash('node marketing/scripts/montar-video.mjs tema').auto, false, 'o render é lido');
+  escrever('marketing/scripts/conf.mjs', 'export const x = 2;');
+  assert.equal(bash('node marketing/scripts/conf.mjs').auto, false, 'alterado');
+  assert.equal(bash('node marketing/usa.mjs').auto, false, 'importa um alterado');
+  for (const file_path of ['marketing/scripts/conf.mjs', 'marketing/scripts/novo.mjs', 'qa/lib/a.mjs']) {
+    assert.equal(agentePode('Edit', { file_path }, 'produtor-video'), false, file_path);
   }
 });

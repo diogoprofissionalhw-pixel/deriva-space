@@ -220,7 +220,9 @@ test('se a central cair, a próxima encerra o que sobrou', async () => {
   await abrir();
   await ate(() => !vivo(pid) && !vivo(neto), 'sobras encerradas');
   assert.equal((await estado()).ligada, false);
-  assert.equal((await estado()).pedirAprovacao, true, 'abre sempre pedindo');
+  assert.equal((await estado()).pedirAprovacao, false, 'lembra a escolha');
+  assert.equal((await post('/api/modo', { pedir: true })).status, 200);
+  assert.equal(JSON.parse(readFileSync(path.join(env.PREDIO_DADOS, 'modo.json'), 'utf8')).pedirAprovacao, true);
   const ultimaTarefa = (await estado()).tarefas.at(-1);
   assert.deepEqual([ultimaTarefa.agente, ultimaTarefa.status], ['roteirista', 'interrompida']);
 });
@@ -263,4 +265,13 @@ test('aprovado na mesa, o hook libera o corretor no formato do PreToolUse', asyn
   await new Promise((ok) => filho.on('close', ok));
   falsa.close();
   assert.equal(JSON.parse(saida).hookSpecificOutput.permissionDecision, 'allow');
+});
+
+test('escrever em marketing/scripts ou qa/lib sempre pede; fora disso o hook não se mete', () => {
+  const hook = (file_path) => spawnSync(process.execPath, [path.join(testes, '..', 'hooks', 'aprovar.mjs')], {
+    input: JSON.stringify({ hook_event_name: 'PreToolUse', agent_type: 'produtor-video', tool_name: 'Write', tool_input: { file_path } }), encoding: 'utf8',
+    env: { ...process.env, PREDIO_CENTRAL: 'http://127.0.0.1:9', PREDIO_SEGREDO: 'x' },
+  });
+  assert.equal(hook('marketing/videos/a.md').stdout, '');
+  for (const f of ['marketing/scripts/novo.mjs', 'qa/lib/rodar.mjs']) assert.equal(JSON.parse(hook(f).stdout).hookSpecificOutput.permissionDecision, 'deny', f);
 });

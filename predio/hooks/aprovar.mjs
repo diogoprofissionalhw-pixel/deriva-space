@@ -1,7 +1,13 @@
 // Hook só das tarefas da central: manda o pedido à mesa e espera o dono. Qualquer falha nega.
 // PermissionRequest: tudo o que o Claude Code perguntaria.
-// PreToolUse: só o orquestrador chamando o corretor-bugs, que o Claude Code não perguntaria.
+// PreToolUse: o que o Claude Code não perguntaria, mas é do dono: o orquestrador chamando o
+// corretor-bugs e a escrita nos scripts compartilhados (marketing/scripts/ e qa/lib/).
 import { readFileSync } from 'node:fs';
+import path from 'node:path';
+import { fileURLToPath } from 'node:url';
+import { protegido } from '../nucleo/automatico.mjs';
+
+const RAIZ = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..', '..');
 
 const PRAZO = 31 * 60_000;
 
@@ -18,7 +24,9 @@ function responder(behavior, message) {
 try {
   const dados = JSON.parse(readFileSync(0, 'utf8'));
   if (dados.hook_event_name === 'PreToolUse') {
-    if (dados.agent_type !== 'orquestrador' || dados.tool_input?.subagent_type !== 'corretor-bugs') process.exit(0);
+    const arquivo = dados.tool_input?.file_path ?? dados.tool_input?.notebook_path;
+    const corretor = dados.agent_type === 'orquestrador' && dados.tool_input?.subagent_type === 'corretor-bugs';
+    if (!corretor && !(arquivo && protegido(RAIZ, path.resolve(dados.cwd ?? RAIZ, arquivo)))) process.exit(0);
     evento = 'PreToolUse';
   }
   const { PREDIO_CENTRAL: central, PREDIO_SEGREDO: segredo } = process.env;

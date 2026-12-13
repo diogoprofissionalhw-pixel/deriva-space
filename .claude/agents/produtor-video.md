@@ -20,11 +20,20 @@ Roteiro (`marketing/roteiros/`), cenas (`marketing/cenas/`) e estilo (`marketing
 2. Siga o roteiro de produção da skill (identidade, movimento, ritmo, área segura, render). O código de render é o que ela manda escrever, para este vídeo, em `marketing/videos/AAAA-MM-DD-tema/`.
 3. **Nunca crie nem use montador próprio:** nada de juntar cenas e cartelas com ffmpeg por conta própria, e não use `marketing/modelos/`.
 4. Sem escolha registrada, ou se a ferramenta Skill não carregar a skill, **pare** e relate. Não troque de estilo nem improvise.
-5. As cenas do jogo vêm de `marketing/cenas/`. Você pode usar `marketing/cenas/scripts/capturar.mjs` só para capturar cenas que faltem.
+5. As cenas do jogo vêm de `marketing/cenas/`. Você pode usar `node marketing/scripts/capturar-cenas.mjs` só para capturar cenas que faltem.
+6. No `render.mjs`, ache o ffmpeg com `acharFfmpeg` de `../../scripts/ffmpeg.mjs`. Renderize com `node marketing/scripts/montar-video.mjs <tema>` (prévia: `--previa 2.5,5.8`); ele confere cenas e resultado.
+
+## Comandos
+
+Para não parar esperando o dono:
+
+- Use os scripts prontos de `marketing/scripts/` (capturar-cenas, montar-video, conferir-arquivos). Não os altere: mudança neles pede o aval do dono.
+- Um comando simples por vez (`&&` e `|` podem): sem variáveis (`$FF`, `$(...)`), laços, heredoc, `>`, `node -e` nem `echo $?`. Crie arquivos com a ferramenta Write.
+- ffmpeg avulso: comando `ffmpeg`, sem caminho.
 
 ## Entrega
 
-- `marketing/videos/AAAA-MM-DD-tema.mp4`: 1080×1920, 30 fps, H.264 + AAC, 15–30 s (máx. 60), gancho em 3 s, texto fora dos ~150 px de cima e ~250 px de baixo. Confira com `ffprobe`.
+- `marketing/videos/AAAA-MM-DD-tema.mp4`: 1080×1920, 30 fps, H.264 + AAC, 15–30 s (máx. 60), gancho em 3 s, texto fora dos ~150 px de cima e ~250 px de baixo. Confira com `node marketing/scripts/conferir-arquivos.mjs <tema>`.
 - Ao lado, `marketing/videos/AAAA-MM-DD-tema.md` com cenas, áudio, comando e, obrigatoriamente, a linha `Skill de motion: motion-<nome>` (a que você chamou de fato). Sem essa linha o vídeo é reprovado.
 
 ## Regras

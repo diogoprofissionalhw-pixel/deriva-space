@@ -1,13 +1,11 @@
-# Cenas de 2026-12-12 · planetas
+# Capturas 2026-12-12 - planetas (roteiro marketing/roteiros/2026-12-12-planetas.md)
 
-Gravadas no código local (`npm run dev`) com `marketing/cenas/scripts/capturar.mjs`, 1080×1920, 30 fps, sem HUD e sem som. A câmera foi posta pelo console (`window.__game`), com o O₂ do traje mantido cheio.
+Todas em 1080x1920 (9:16), h264, 30 fps, sem áudio, HUD oculto, câmera posta por script (sem teclado/mouse). Gravadas no código local (npm run dev), modo ?teste=<planeta>, uma tomada por cena. Planos em marketing/cenas/scripts/planos/.
 
-| Arquivo | Mostra | Cena do roteiro |
-|---|---|---|
-| `cinza.mp4` (0–4 s), `cinza-G.png` | Cinza: horizonte subindo até o céu | G (gancho) |
-| `cinza.mp4` (4–10 s), `cinza-A.png` | Cinza: giro sobre o terreno, planeta com anéis | A |
-| `hydra.mp4`, `hydra-B.png` | Hydra: neve e aurora | B |
-| `vesper.mp4`, `vesper-C.png` | Vesper: árvore-cogumelo com frutas e eclipse | C e fundo do fecho |
-| `p3.mp4`, `p3-b0.png` a `p3-b8.png` | Cinza: volta de 360° a 30 m da plataforma | exploração (plano p3) |
-
-Planos: `marketing/trabalho/planos.mjs` (gera os JSON; pasta fora do git).
+| Arquivo | O que mostra | Duração | Local | Cena |
+|---|---|---|---|---|
+| G-cinza-gancho.mp4 / -foto.png | Cinza: horizonte escuro, câmera sobe até o céu com o Anel e a película de O2 ao lado | 6 s | Cinza, ~15 m da plataforma | Gancho 0-2 s (usar o melhor trecho de 2 s) |
+| A-cinza-giro.mp4 / -foto.png | Cinza: giro de ~90 graus sobre terreno e crateras, colunas de basalto ao fundo | 7 s | Cinza, ~40 m da plataforma | 2-6 s |
+| B-hydra-destrocos.mp4 / -foto.png | Hydra: neve branca, aurora verde, destroços ao fundo, sem tinta azul | 7 s | Hydra, longe da película, perto de um naufrágio (sem entrar) | 6-10 s |
+| C-vesper-selva.mp4 / -foto.png | Vesper: árvore-cogumelo, frutas penduradas com ponta turquesa, eclipse vermelho | 7 s | Vesper | 10-14 s |
+| C-vesper-fundo-fecho.mp4 / -foto.png | Mesma árvore, câmera quase parada olhando a copa | 4 s | Vesper | Fundo do fecho 14-18 s |

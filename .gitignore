@@ -49,3 +49,6 @@ marketing/trabalho/
 # marketing: vídeos e capturas ficam só na máquina (repositório público e pesados)
 marketing/**/*.mp4
 marketing/**/*.png
+
+# permissões pessoais do Claude Code
+.claude/settings.local.json
