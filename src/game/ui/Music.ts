@@ -1,7 +1,19 @@
 import { config, onConfig } from '../core/Settings';
 
 /**
- * Trilha do jogo, composta na hora com Web Audio (sem arquivos de música).
+ * Trilha oficial: "Hull of the Drifting Raft" (o usuário escolheu). Fica
+ * hospedada no Lovable (`src/assets/trilha.mp3.asset.json`, opcional): toca
+ * inteira, faz uma pausa curta só com o ar da nave e recomeça. Sem o arquivo
+ * (ou se ele não carregar), volta a trilha composta abaixo.
+ */
+const trackAsset = import.meta.glob<{ url: string }>('/src/assets/trilha.mp3.asset.json', { eager: true, import: 'default' });
+const TRACK_URL = Object.values(trackAsset)[0]?.url ?? null;
+/** Volume da trilha gravada (ela já vem masterizada: fora do compressor). */
+const TRACK_GAIN = 0.75;
+
+/**
+ * Trilha composta na hora com Web Audio (sem arquivos de música).
+ * Peças lentas de solidão com algo errado ao fundo: uma toca por 1,5–2 min,
  * Peças lentas de solidão com algo errado ao fundo: uma toca por 1,5–2 min,
  * vem um intervalo curto (só o ar da nave continua) e outra começa.
  * Em perigo (pouco O₂ fora da película, vida baixa, chuva de meteoros)
@@ -35,6 +47,11 @@ export class Music {
   private tension = 0;
   private nextBeat = 0;
   private unlock: (() => void) | null = null;
+  /** Trilha gravada: 'loading' enquanto baixa, o áudio pronto, ou null (usa a composta). */
+  private track: AudioBuffer | 'loading' | null = null;
+  private trackOut: GainNode | null = null;
+  private trackEnd = 0;
+  private nextTrackAt = 0;
   /** Perigo atual de 0 a 1 (o jogo informa). */
   danger: () => number = () => 0;
 
@@ -51,7 +68,8 @@ export class Music {
     this.setup(ctx);
     this.setVolume(true);
     onConfig(() => this.setVolume());
-    this.nextPieceAt = ctx.currentTime + delay;
+    this.nextPieceAt = this.nextTrackAt = ctx.currentTime + delay;
+    if (TRACK_URL) this.loadTrack(ctx, TRACK_URL);
     this.timer = window.setInterval(() => this.loop(), 200);
 
     if (ctx.state === 'suspended') {
@@ -108,6 +126,13 @@ export class Music {
     this.dropUnlock();
     this.out.gain.cancelScheduledValues(ctx.currentTime);
     this.out.gain.setTargetAtTime(0, ctx.currentTime, fadeMs / 4000);
+    if (this.trackOut) {
+      this.trackOut.gain.cancelScheduledValues(ctx.currentTime);
+      this.trackOut.gain.setTargetAtTime(0, ctx.currentTime, fadeMs / 4000);
+      this.trackOut = null;
+    }
+    this.track = null;
+    this.trackEnd = 0;
     setTimeout(() => { void ctx.close(); }, fadeMs + 200);
   }
 
@@ -123,6 +148,39 @@ export class Music {
     if (!ctx) return;
     this.out.gain.cancelScheduledValues(ctx.currentTime);
     this.out.gain.setTargetAtTime(config.music * MAKEUP, ctx.currentTime, slow ? 3 : 0.15);
+    this.trackVolume(slow ? 3 : 0.15);
+  }
+
+  /** Baixa e decodifica a trilha gravada; se falhar, fica a composta. */
+  private loadTrack(ctx: AudioContext, url: string) {
+    this.track = 'loading';
+    this.trackOut = ctx.createGain();
+    this.trackOut.gain.value = 0;
+    this.trackOut.connect(ctx.destination);
+    fetch(url)
+      .then((r) => { if (!r.ok) throw new Error(`HTTP ${r.status}`); return r.arrayBuffer(); })
+      .then((b) => ctx.decodeAudioData(b))
+      .then((buf) => { if (this.ctx === ctx) { this.track = buf; this.trackVolume(1); } })
+      .catch((e) => { console.warn('Trilha não carregou, usando a composta:', e); if (this.ctx === ctx) this.track = null; });
+  }
+
+  /** Volume da trilha gravada: o da configuração, um pouco mais baixo quando o coração do perigo bate. */
+  private trackVolume(tc: number) {
+    const ctx = this.ctx;
+    if (!ctx || !this.trackOut) return;
+    this.trackOut.gain.setTargetAtTime(config.music * TRACK_GAIN * (1 - this.tension * 0.45), ctx.currentTime, tc);
+  }
+
+  /** Toca a trilha gravada inteira; depois uma pausa de 10–20 s e de novo. */
+  private trackTick(ctx: AudioContext, buf: AudioBuffer, now: number) {
+    if (now < this.trackEnd || now < this.nextTrackAt) return;
+    const src = ctx.createBufferSource();
+    src.buffer = buf;
+    src.connect(this.trackOut!);
+    const at = Math.max(now, this.nextTrackAt) + 0.05;
+    src.start(at);
+    this.trackEnd = at + buf.duration;
+    this.nextTrackAt = this.trackEnd + rand(10, 20);
   }
 
   private loop() {
@@ -130,7 +188,9 @@ export class Music {
     if (!ctx || ctx.state !== 'running') return;
     const now = ctx.currentTime;
     const until = now + 1.2;
-    if (config.music > 0) {
+    if (this.track === 'loading') { /* espera a trilha antes de decidir */ }
+    else if (this.track) { if (config.music > 0) this.trackTick(ctx, this.track, now); }
+    else if (config.music > 0) {
       if (this.piece) {
         if (now >= this.pieceEnd) { this.piece = null; this.nextPieceAt = now + rand(12, 28); }
         else this.piece.tick(until);
@@ -140,6 +200,7 @@ export class Music {
     const target = Math.max(0, Math.min(1, this.danger()));
     this.tension += (target - this.tension) * 0.06;
     this.tensionBus.gain.setTargetAtTime(this.tension, now, 0.6);
+    if (this.track && this.track !== 'loading') this.trackVolume(1.2);
     if (this.tension > 0.04) {
       if (this.nextBeat < now) this.nextBeat = now + 0.1;
       while (this.nextBeat < until) {
