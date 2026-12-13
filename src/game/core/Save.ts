@@ -73,8 +73,28 @@ function readIndex(): SaveIndex {
   let idx: SaveIndex | null = null;
   try { idx = JSON.parse(localStorage.getItem(INDEX_KEY) ?? 'null'); } catch { /* corrompido: refaz */ }
   if (!idx || !Array.isArray(idx.slots)) idx = { next: 1, slots: [] };
+  // um item ruim (null, sem id, sem nome...) não pode derrubar a tela inicial inteira
+  idx.slots = idx.slots.map(cleanSlot).filter((s): s is SaveSlot => !!s);
+  if (typeof idx.next !== 'number' || !Number.isFinite(idx.next)) idx.next = idx.slots.length + 1;
   migrateOld(idx);
   return idx;
+}
+
+const num = (v: unknown) => (typeof v === 'number' && Number.isFinite(v) ? v : 0);
+
+/** Item da lista com os campos no tipo certo; null se nem o id serve. */
+function cleanSlot(s: unknown): SaveSlot | null {
+  if (!s || typeof s !== 'object') return null;
+  const o = s as Partial<Record<keyof SaveSlot, unknown>>;
+  if (typeof o.id !== 'string' || !o.id) return null;
+  return {
+    id: o.id,
+    name: typeof o.name === 'string' && o.name.trim() ? o.name : 'Jogo sem nome',
+    created: num(o.created), updated: num(o.updated), time: num(o.time), pieces: num(o.pieces),
+    planet: typeof o.planet === 'string' ? o.planet : null,
+    duo: o.duo === true,
+    ...(typeof o.thumb === 'string' ? { thumb: o.thumb } : {}),
+  };
 }
 
 function writeIndex(idx: SaveIndex): boolean {
@@ -98,7 +118,7 @@ function migrateOld(idx: SaveIndex) {
 
 function summarize(data: SaveData) {
   const landed = data.platform?.landed ? planetById(data.platform.landed) : null;
-  return { time: data.time, pieces: data.cells.length, planet: landed?.nome ?? null };
+  return { time: num(data.time), pieces: Array.isArray(data.cells) ? data.cells.length : 0, planet: landed?.nome ?? null };
 }
 
 const isObj = (v: unknown): v is Record<string, unknown> => !!v && typeof v === 'object' && !Array.isArray(v);
