@@ -12,7 +12,15 @@ const motorUrl = motorAsset.url;
  * altura ou maior medida = 1; 'base' = apoiado em y=0, 'centro' = na origem.
  * Créditos e licenças no README.
  */
-const URLS = { ouro: ouroUrl, iceberg: icebergUrl, motor: motorUrl };
+/**
+ * Minhoca-rei de Cinza (modelo do usuário, feito no Blender: `minhoca.glb`).
+ * Opcional: enquanto o arquivo não estiver hospedado no Lovable, a rei usa o
+ * modelo procedural (`deathWorm.ts`).
+ */
+const optional = import.meta.glob<{ url: string }>('/src/assets/minhoca.glb.asset.json', { eager: true, import: 'default' });
+const minhocaUrl = Object.values(optional)[0]?.url ?? null;
+
+const URLS: Record<'ouro' | 'iceberg' | 'motor' | 'minhoca', string | null> = { ouro: ouroUrl, iceberg: icebergUrl, motor: motorUrl, minhoca: minhocaUrl };
 export type ModelId = keyof typeof URLS;
 
 const cache = new Map<ModelId, THREE.Object3D>();
@@ -21,6 +29,7 @@ const cache = new Map<ModelId, THREE.Object3D>();
 export async function loadModels(): Promise<void> {
   const loader = new GLTFLoader();
   await Promise.all(Object.entries(URLS).map(async ([id, url]) => {
+    if (!url) return;
     try {
       const gltf = await loader.loadAsync(url);
       cache.set(id as ModelId, gltf.scene);
@@ -31,6 +40,9 @@ export async function loadModels(): Promise<void> {
 }
 
 export function hasModel(id: ModelId) { return cache.has(id); }
+
+/** O modelo carregado, sem copiar (para ler as malhas; não mexa nele). */
+export function modelSource(id: ModelId): THREE.Object3D | null { return cache.get(id) ?? null; }
 
 /**
  * Cópia do modelo. `tint` multiplica a cor de todos os materiais (ou só dos

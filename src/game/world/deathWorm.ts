@@ -1,6 +1,7 @@
 import * as THREE from 'three';
 import { mergeGeometries } from 'three/examples/jsm/utils/BufferGeometryUtils.js';
 import { mulberry } from './relicKit';
+import { glbRei, vcolMat, type GlbWormParts } from './wormGlb';
 
 /**
  * Minhocas da Morte de Cinza (modelo 3D, procedural): um verme gigante de anéis
@@ -447,27 +448,27 @@ const FILL = new THREE.Color(0x1f1d23);
 export class DeathWormModel {
   readonly root = new THREE.Group();
   readonly bones: THREE.Bone[] = [];
-  readonly head: THREE.Group;
+  head!: THREE.Group;
   readonly look: WormLook;
-  readonly body: THREE.SkinnedMesh;
+  body!: THREE.SkinnedMesh;
   /** Materiais que piscam ao levar golpe. */
   readonly mats: THREE.MeshStandardMaterial[] = [];
   private petals: THREE.Group[] = [];
   private tendrils: THREE.Group[] = [];
-  private glowMat: THREE.MeshStandardMaterial;
-  private gullet: THREE.MeshBasicMaterial;
-  private gulletBase: THREE.Color;
+  private glowMat!: THREE.MeshStandardMaterial;
+  private gullet!: THREE.MeshBasicMaterial;
+  private gulletBase!: THREE.Color;
   private headUp = new THREE.Vector3(0, 1, 0);
   private wave = 0;
   /** Pele entre as pétalas (refeita a cada quadro, segue as bordas delas). */
-  private web: THREE.BufferGeometry;
+  private web: THREE.BufferGeometry | null = null;
   private petalM: THREE.Matrix4[] = [];
-  private fleshMat: THREE.MeshStandardMaterial;
+  private fleshMat!: THREE.MeshStandardMaterial;
 
   constructor(readonly kind: WormKind) {
-    const L = (this.look = WORM_LOOK[kind]);
-    const sh = shared(kind);
-    const R = L.R;
+    // a rei usa o modelo do usuário (minhoca.glb) quando ele carregou
+    const glb = kind === 'rei' ? glbRei(WORM_LOOK.rei) : null;
+    const L = (this.look = glb ? glb.look : WORM_LOOK[kind]);
     const skel = new THREE.Group();
     this.root.add(skel);
     for (let i = 0; i < L.bones; i++) {
@@ -476,6 +477,9 @@ export class DeathWormModel {
       skel.add(b);
       this.bones.push(b);
     }
+    if (glb) { this.fromGlb(glb); return; }
+    const sh = shared(kind);
+    const R = L.R;
     const bodyMat = new THREE.MeshStandardMaterial({ vertexColors: true, roughness: 0.78, metalness: 0.04 });
     const body = new THREE.SkinnedMesh(sh.body, bodyMat);
     this.glowMat = new THREE.MeshStandardMaterial({ color: 0x120604, emissive: L.glow, emissiveIntensity: 1, roughness: 0.5 });
@@ -583,6 +587,49 @@ export class DeathWormModel {
     this.mats.push(armor, petalMat, lipMat);
   }
 
+  /** Monta a rei com as peças do `minhoca.glb` (ver `wormGlb.ts`). */
+  private fromGlb(glb: GlbWormParts) {
+    const skeleton = new THREE.Skeleton(this.bones);
+    const bodyMat = vcolMat();
+    this.glowMat = new THREE.MeshStandardMaterial({ color: 0x120604, emissive: 0xff8a2a, emissiveIntensity: 1, roughness: 0.5 });
+    const body = (this.body = new THREE.SkinnedMesh(glb.body, bodyMat));
+    const glow = new THREE.SkinnedMesh(glb.pores, this.glowMat);
+    this.root.updateMatrixWorld(true);
+    body.bind(skeleton);
+    glow.bind(skeleton);
+    for (const m of [body, glow]) { m.frustumCulled = false; this.root.add(m); }
+    body.castShadow = true;
+    body.receiveShadow = true;
+    // cabeça presa ao primeiro osso
+    const head = (this.head = new THREE.Group());
+    this.bones[0].add(head);
+    const tpl = glb.head.clone(true);
+    head.add(tpl);
+    const armor = vcolMat({ metalness: 0.05 });
+    const petalMat = vcolMat({ metalness: 0.05 });
+    // a garganta é virada para dentro de propósito: só aparece olhando a boca
+    this.fleshMat = vcolMat({ emissive: 0x3a0804, emissiveIntensity: 0.4 });
+    this.gulletBase = new THREE.Color(0xff4a1a);
+    this.gullet = new THREE.MeshBasicMaterial({ color: this.gulletBase.clone() });
+    const tMat = vcolMat();
+    tpl.traverse((o) => {
+      const m = o as THREE.Mesh;
+      if (!m.isMesh) return;
+      const n = m.name;
+      m.material = n.includes('gullet') ? this.gullet : n.includes('throat') ? this.fleshMat : n.includes('tendril') ? tMat : n.includes('petal') ? petalMat : armor;
+      if (n.includes('helm') || n.includes('horns') || n.includes('petal')) m.castShadow = true;
+    });
+    for (let i = 0; i < this.look.petals; i++) {
+      const p = tpl.getObjectByName(`wrm_petal_${i}`);
+      if (p) { this.petals.push(p as THREE.Group); this.petalM.push(new THREE.Matrix4()); }
+    }
+    for (let i = 0; i < this.look.tendrils; i++) {
+      const t = tpl.getObjectByName(`wrm_tendril_${i}`);
+      if (t) this.tendrils.push(t as THREE.Group);
+    }
+    this.mats.push(bodyMat, armor, petalMat);
+  }
+
   /**
    * Estica o corpo pelos pontos (`pts[i]` = osso i, a cabeça primeiro) e vira a
    * cabeça para `dir`. As costas ficam para cima sempre que dá (sem torcer o corpo).
@@ -653,6 +700,7 @@ export class DeathWormModel {
 
   /** Estica a pele de cada vão entre duas pétalas, das bordas delas, afundando um pouco no meio. */
   private updateWeb(open: number) {
+    if (!this.web) return;
     const L = this.look, P = L.petals, R = L.R;
     const pos = this.web.attributes.position as THREE.BufferAttribute;
     const mats = this.petalM;
