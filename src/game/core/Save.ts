@@ -101,6 +101,24 @@ function summarize(data: SaveData) {
   return { time: data.time, pieces: data.cells.length, planet: landed?.nome ?? null };
 }
 
+const isObj = (v: unknown): v is Record<string, unknown> => !!v && typeof v === 'object' && !Array.isArray(v);
+const isNum = (v: unknown): v is number => typeof v === 'number' && Number.isFinite(v);
+const isVec = (v: unknown) => Array.isArray(v) && v.length >= 3 && v.every(isNum);
+
+/** Confere os campos obrigatórios (todos existem desde o primeiro save v2) antes de mexer no jogo. */
+function isValid(d: unknown): d is SaveData {
+  if (!isObj(d) || d.version !== 2 || !isNum(d.time)) return false;
+  const { player: p, crafting: cr, eco, events: ev, platform: pl } = d as Record<string, Record<string, unknown>>;
+  if (!isObj(p) || !isVec(p.pos) || !isNum(p.yaw) || !isNum(p.pitch)) return false;
+  if (!isObj(d.inventory) || !isObj(d.survival) || !isNum(d.attraction)) return false;
+  if (!Array.isArray(d.cells) || !d.cells.every((c) => isObj(c) && isNum(c.x) && isNum(c.y) && isNum(c.z) && typeof c.type === 'string')) return false;
+  if (!isObj(cr) || !isObj(cr.queues) || !Array.isArray(cr.recipes) || !Array.isArray(cr.modules) || !isObj(cr.scans)) return false;
+  if (!isObj(eco) || !Array.isArray(eco.flags) || !Array.isArray(eco.logs) || !isNum(eco.memory) || !isNum(eco.objective)) return false;
+  if (!isObj(ev) || typeof ev.phase !== 'string' || !isNum(ev.timer) || !isNum(ev.showers)) return false;
+  if (pl != null && (!isObj(pl) || !isVec(pl.pos) || !isNum(pl.rotY) || !Array.isArray(pl.visited))) return false;
+  return true;
+}
+
 function newId() { return Date.now().toString(36) + Math.random().toString(36).slice(2, 6); }
 
 function hasData(id: string) {
@@ -192,14 +210,15 @@ export const Save = {
     return false;
   },
 
+  /** Carrega o jogo `id`. Falso (sem mexer no jogo) se não existe, está danificado ou é de outra versão. */
   read(g: Game, id: string): boolean {
-    let data: SaveData;
+    let data: unknown;
     try {
       const raw = localStorage.getItem(dataKey(id));
       if (!raw) return false;
       data = JSON.parse(raw);
     } catch { return false; }
-    if (data?.version !== 2) return false;
+    if (!isValid(data)) return false;
     g.time = data.time;
     // saves de antes da semente do mundo ficam com a sorteada agora (e passam a guardá-la)
     if (data.world) g.worldSeed = data.world;
