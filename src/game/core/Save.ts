@@ -72,9 +72,26 @@ const SURVIVAL_KEYS = ['energy', 'oxygen', 'food', 'capsuleHealth', 'health', 's
 function readIndex(): SaveIndex {
   let idx: SaveIndex | null = null;
   try { idx = JSON.parse(localStorage.getItem(INDEX_KEY) ?? 'null'); } catch { /* corrompido: refaz */ }
-  if (!idx || !Array.isArray(idx.slots)) idx = { next: 1, slots: [] };
+  if (!idx || !Array.isArray(idx.slots)) { idx = { next: 1, slots: [] }; recover(idx); }
   migrateOld(idx);
   return idx;
+}
+
+/** Lista ilegível ou apagada: refaz a partir dos jogos que ainda estão guardados (`deriva.save.v2:<id>`). */
+function recover(idx: SaveIndex) {
+  const prefix = dataKey('');
+  try {
+    for (let i = 0; i < localStorage.length; i++) {
+      const k = localStorage.key(i);
+      if (!k?.startsWith(prefix) || k.length === prefix.length) continue;
+      let data: SaveData | null = null;
+      try { data = JSON.parse(localStorage.getItem(k) ?? 'null'); } catch { /* ilegível: fica de fora */ }
+      if (data?.version !== 2 || !Array.isArray(data.cells)) continue;
+      const now = Date.now();
+      idx.slots.push({ id: k.slice(prefix.length), name: `Jogo ${idx.next++}`, created: now, updated: now, duo: false, ...summarize(data) });
+    }
+  } catch { return; /* sem armazenamento */ }
+  if (idx.slots.length) writeIndex(idx);
 }
 
 function writeIndex(idx: SaveIndex): boolean {
