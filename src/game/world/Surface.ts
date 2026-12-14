@@ -1,3 +1,4 @@
+import { brushParts, type BrushKind } from './vesperBrush';
 import * as THREE from 'three';
 import { model as readyModel } from '../resources/models';
 
@@ -1293,8 +1294,8 @@ export class Surface implements TargetSource {
   private vesperKitDecor(minR: number) {
     const K = (n: string): ScatterPart[] => vesperPack.kit.get(n) ?? [];
     const d0 = this.decor.length;
-    this.scatter(K('cog_medio_sino'), { count: 30, reach: 150, scale: [0.8, 1.3], minR: minR + 4, tilt: 0.1, salt: 40, vary: 0.2, solid: { r: 0.22, h: 2.9 }, cap: CAP.cog_medio_sino });
-    this.scatter(K('cog_medio_prato'), { count: 30, reach: 150, scale: [0.8, 1.3], minR: minR + 4, tilt: 0.1, salt: 41, vary: 0.2, solid: { r: 0.17, h: 2.1 }, cap: CAP.cog_medio_prato });
+    this.scatter(K('cog_medio_sino'), { count: 75, reach: 150, scale: [0.8, 1.3], minR: minR + 4, tilt: 0.1, salt: 40, vary: 0.2, solid: { r: 0.22, h: 2.9 }, cap: CAP.cog_medio_sino });
+    this.scatter(K('cog_medio_prato'), { count: 75, reach: 150, scale: [0.8, 1.3], minR: minR + 4, tilt: 0.1, salt: 41, vary: 0.2, solid: { r: 0.17, h: 2.1 }, cap: CAP.cog_medio_prato });
     this.treeDecor = this.decor.slice(d0);
     // chapéu-mola: dá para subir com um pulo (ver o quique em `bounceAt`)
     this.scatter(K('cog_mola'), { count: 16, reach: 170, scale: [0.9, 1.2], minR: minR + 4, tilt: 0.06, salt: 48, vary: 0.15, solid: { e: [1.6, 0.85, 1.6, 0.05], bounce: [0.85, 6] }, mark: 1.6 });
@@ -1317,6 +1318,14 @@ export class Surface implements TargetSource {
     this.scatter(K('cascalho'), { count: 50, reach: 120, scale: [0.7, 1.4], minR: minR - 3, tilt: 0.05, salt: 50, shadow: false });
     this.scatter(K('brotos'), { count: 60, reach: 90, scale: [0.7, 1.3], minR: minR - 2, tilt: 0.25, salt: 51, shadow: false, vary: 0 });
     this.scatter(K('capim_lume').map(([g, m]) => [g, windy(m, 0.22)] as ScatterPart), { count: 120, reach: 80, scale: [0.7, 1.4], minR: minR - 3, tilt: 0.3, salt: 52, shadow: false, vary: 0 });
+    // mato (procedural, ver `vesperBrush`): moitas, samambaias e juncos, nas duas cores
+    const B = (kind: BrushKind, pink: boolean): ScatterPart[] => brushParts(kind, pink, windy);
+    this.scatter(B('moita', false), { count: 550, reach: 150, scale: [1.0, 1.9], minR: minR - 1, tilt: 0.15, salt: 60, shadow: false, vary: 0.25 });
+    this.scatter(B('moita', true), { count: 330, reach: 150, scale: [1.0, 1.8], minR: minR - 1, tilt: 0.15, salt: 61, shadow: false, vary: 0.25 });
+    this.scatter(B('samambaia', false), { count: 520, reach: 130, scale: [1.0, 1.8], minR: minR - 2, tilt: 0.12, salt: 62, shadow: false, vary: 0.25 });
+    this.scatter(B('samambaia', true), { count: 320, reach: 130, scale: [1.0, 1.7], minR: minR - 2, tilt: 0.12, salt: 63, shadow: false, vary: 0.25 });
+    this.scatter(B('junco', false), { count: 260, reach: 120, scale: [0.9, 1.4], minR: minR, tilt: 0.1, salt: 64, shadow: false, vary: 0.2 });
+    this.scatter(B('junco', true), { count: 160, reach: 120, scale: [0.9, 1.4], minR: minR, tilt: 0.1, salt: 65, shadow: false, vary: 0.2 });
     this.scatter(K('cogumelinhos'), { count: 30, reach: 120, scale: [0.7, 1.3], minR: minR - 2, tilt: 0.15, salt: 53, shadow: false, vary: 0 });
     this.vesperCaves();
     this.scatter(K('anel_cogumelinhos'), { count: 4, reach: 200, scale: [0.9, 1.2], minR: minR + 10, tilt: 0.04, salt: 54, shadow: false, vary: 0 });
@@ -1430,6 +1439,7 @@ export class Surface implements TargetSource {
     const padR = (this.pad?.r ?? 0) + 12;
     const q = new THREE.Quaternion(), e = new THREE.Euler();
     const placed: { x: number; z: number; r: number }[] = trees.map((t) => ({ x: t.x, z: t.z, r: 3 }));
+    const bush = new Map<string, THREE.Matrix4[]>();
     const free = (x: number, z: number, r: number) => {
       if (this.pad && Math.hypot(x - this.pad.x, z - this.pad.z) < padR + r) return false;
       const cs = this.caveAt(x, z);
@@ -1456,11 +1466,11 @@ export class Surface implements TargetSource {
       let st = (hash3(i, 17, this.seed) * 2147483646 + 1) | 0;
       const rnd = () => { st = (st * 16807) % 2147483647; return st / 2147483647; };
       const dom = t.pink ? PINK : TURQ, other = t.pink ? TURQ : PINK;
-      const want = 8 + Math.floor(rnd() * 8);
+      const want = 14 + Math.floor(rnd() * 11);
       for (let n = 0, tries = 0; n < want && tries < want * 10; tries++) {
         const kit = rnd() < 0.75 ? dom : other, big = rnd() < 0.55;
         const name = (big ? kit.big : kit.mid)[Math.floor(rnd() * (big ? kit.big.length : kit.mid.length))];
-        const a = rnd() * Math.PI * 2, d = 4 + rnd() * 12;
+        const a = rnd() * Math.PI * 2, d = 3.5 + rnd() * 13.5;
         const x = t.x + Math.cos(a) * d, z = t.z + Math.sin(a) * d;
         const s = big ? 0.7 + rnd() * 0.6 : 0.8 + rnd() * 0.5;
         if (!free(x, z, big ? 2.6 : 1.6)) continue;
@@ -1475,7 +1485,32 @@ export class Surface implements TargetSource {
         }
         n++;
       }
+      // mato fechado em volta do pé (moitas e samambaias da cor do bosque, alguns juncos)
+      const bushes = Math.round((14 + Math.floor(rnd() * 8)) * decorK());
+      for (let n = 0; n < bushes; n++) {
+        const a = rnd() * Math.PI * 2, d = 1.6 + rnd() * 9;
+        const x = t.x + Math.cos(a) * d, z = t.z + Math.sin(a) * d;
+        if (this.pad && Math.hypot(x - this.pad.x, z - this.pad.z) < padR) continue;
+        const cs = this.caveAt(x, z);
+        if ((cs && cs.m > 0.003) || this.holes.inside(x, z, 1.2) || this.relics.blocked(x, z, 1)) continue;
+        const r = rnd(), kind: BrushKind = r < 0.45 ? 'moita' : r < 0.85 ? 'samambaia' : 'junco';
+        const key = `${kind}|${rnd() < 0.8 ? t.pink : !t.pink}`;
+        let list = bush.get(key);
+        if (!list) bush.set(key, (list = []));
+        const s = 1.0 + rnd() * 0.8;
+        list.push(new THREE.Matrix4().compose(new THREE.Vector3(x, this.topAt(x, z) - 0.03, z), q.setFromEuler(e.set((rnd() - 0.5) * 0.15, rnd() * Math.PI * 2, (rnd() - 0.5) * 0.15)), new THREE.Vector3(s, s, s)));
+      }
     });
+    for (const [key, list] of bush) {
+      const [kind, pink] = key.split('|');
+      for (const [geo, mat] of brushParts(kind as BrushKind, pink === 'true', windy)) {
+        const inst = new THREE.InstancedMesh(geo, mat, list.length);
+        list.forEach((m, i) => inst.setMatrixAt(i, m));
+        inst.receiveShadow = true;
+        this.group.add(inst);
+        this.decor.push(inst);
+      }
+    }
     // gigantes: marcos no horizonte, longe do pouso
     let st = (hash3(91, 7, this.seed) * 2147483646 + 1) | 0;
     const rnd = () => { st = (st * 16807) % 2147483647; return st / 2147483647; };
@@ -1621,7 +1656,7 @@ export class Surface implements TargetSource {
     if (!kit && !pack) return id;
     const trees: { x: number; z: number; m: THREE.Matrix4; pink: boolean }[] = [];
     const q = new THREE.Quaternion(), e = new THREE.Euler();
-    for (let tries = 0; trees.length < 26 && tries < 500; tries++) {
+    for (let tries = 0; trees.length < 38 && tries < 700; tries++) {
       const ang = this.rand() * Math.PI * 2;
       const r = (this.pad?.r ?? 12) + 14 + Math.pow(this.rand(), 0.75) * 190;
       const x = this.center.x + Math.cos(ang) * r, z = this.center.z + Math.sin(ang) * r;
@@ -1631,7 +1666,7 @@ export class Surface implements TargetSource {
       if (cs && (cs.m > 0.003 || cs.hm > 0.05)) continue;
       if (this.relics.blocked(x, z, 3)) continue;
       if (this.holes.inside(x, z, 2)) continue;
-      if (trees.some((t) => Math.hypot(t.x - x, t.z - z) < 12)) continue;
+      if (trees.some((t) => Math.hypot(t.x - x, t.z - z) < 10)) continue;
       const y = this.topAt(x, z) - 0.15;
       this.clearTreesNear(x, z, pack ? 4 : 6);
       const m = new THREE.Matrix4().compose(new THREE.Vector3(x, y, z), q.setFromEuler(e.set(tx, yaw, tz)), new THREE.Vector3(s, s, s));
