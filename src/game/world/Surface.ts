@@ -584,7 +584,8 @@ export class Surface implements TargetSource {
    * longe ou atrás da câmera. Aqui cada uma vira blocos por região (com ~24 peças ou
    * mais cada, para não multiplicar as chamadas de desenho), cada bloco com a sua
    * esfera: o que sai da tela ou da área da sombra é pulado. As peças miúdas (sem
-   * sombra: mato, musgo, cascalho) somem além de 90 m (ver `cull`).
+   * sombra: mato, musgo, cascalho) somem além de 90 m e os detalhes dos cogumelos
+   * (pintas 160 m, lamelas/véu/raízes 110 m), já apagados pela névoa (ver `cull`).
    */
   private chunkDecor() {
     const m = new THREE.Matrix4(), p = new THREE.Vector3(), q = new THREE.Quaternion(), sc = new THREE.Vector3(), col = new THREE.Color();
@@ -629,7 +630,7 @@ export class Surface implements TargetSource {
         this.group.add(c);
         out.push(c);
         if (trees.has(inst)) newTrees.push(c);
-        this.chunks.push({ inst: c, x: bs.center.x, z: bs.center.z, r: bs.radius, far: small ? 90 : detail ? 70 : 0 });
+        this.chunks.push({ inst: c, x: bs.center.x, z: bs.center.z, r: bs.radius, far: small ? 90 : detail ? (/pinta/.test(mname) ? 160 : 110) : 0 });
       }
       this.group.remove(inst);
       inst.dispose();
@@ -863,9 +864,10 @@ export class Surface implements TargetSource {
 
   /**
    * O globo virou chão (ver `Descent`): monta o relevo com o nível de referência em `groundY`
-   * (bem abaixo da plataforma) em volta de `origin`, e troca o céu.
+   * (bem abaixo da plataforma) em volta de `origin`, e troca o céu. `build = false` quando
+   * um `settle` vem logo em seguida (ele monta tudo de novo: montar duas vezes travava o pouso).
    */
-  prepare(planet: PlanetDef, seed: number, groundY: number, origin: THREE.Vector3, exact = false, anchor?: [number, number] | null) {
+  prepare(planet: PlanetDef, seed: number, groundY: number, origin: THREE.Vector3, exact = false, anchor?: [number, number] | null, build = true) {
     const g = this.game;
     if (this.def) this.clear();
     this.def = planet;
@@ -885,7 +887,8 @@ export class Surface implements TargetSource {
     this.holes.clear();
     // o que já foi cavado neste planeta (coordenadas do mapa → mundo)
     this.digs.enter(planet.id, this.anchor.x - this.origin.x, this.anchor.z - this.origin.z);
-    this.rebuild();
+    if (build) this.rebuild();
+    else this.clear();
     g.scene.add(this.group);
     this.saved ??= { bg: g.scene.background as THREE.Color, fog: g.scene.fog };
     g.scene.background = this.skyColor;
@@ -963,6 +966,19 @@ export class Surface implements TargetSource {
     return level;
   }
 
+  /**
+   * Compila os shaders do chão novo em segundo plano (KHR_parallel_shader_compile) e só o
+   * mostra quando prontos: sem isso o primeiro quadro no planeta compilava tudo e travava.
+   */
+  warm() {
+    const g = this.game, grp = this.group;
+    let done = false;
+    const show = () => { if (!done) { done = true; grp.visible = true; } };
+    grp.visible = false;
+    setTimeout(show, 1200);
+    try { g.renderer.compileAsync(grp, g.camera, g.scene).then(show, show); } catch { show(); }
+  }
+
   /** Pousou de vez: o chão vale para tudo (gravidade, recursos, objetivo). */
   activate() {
     const g = this.game;
@@ -985,14 +1001,14 @@ export class Surface implements TargetSource {
    */
   land(planet: PlanetDef, seed = Math.floor(this.rand() * 1e6) + 1, ground?: SurfaceGround | null) {
     if (ground) {
-      this.prepare(planet, ground.seed, ground.gy, new THREE.Vector3(ground.o[0], 0, ground.o[1]), false, ground.a);
+      this.prepare(planet, ground.seed, ground.gy, new THREE.Vector3(ground.o[0], 0, ground.o[1]), false, ground.a, false);
       this.settle(ground.pad[0], ground.pad[1], ground.pad[2]);
       this.activate();
       return;
     }
     const gp = this.game.platform.group.position;
     const level = this.game.platform.lowestY() - 0.02;
-    this.prepare(planet, seed, level, gp);
+    this.prepare(planet, seed, level, gp, false, null, false);
     this.settle(gp.x, gp.z, level);
     this.activate();
   }
@@ -1513,7 +1529,17 @@ export class Surface implements TargetSource {
     };
     const padR = (this.pad?.r ?? 0) + 12;
     const q = new THREE.Quaternion(), e = new THREE.Euler();
-    const placed: { x: number; z: number; r: number }[] = trees.map((t) => ({ x: t.x, z: t.z, r: 3 }));
+    // `cr`/`ch`: raio e altura do chapéu (para os chapéus não se atravessarem)
+    const placed: { x: number; z: number; r: number; cr: number; ch: number }[] = trees.map((t) => ({ x: t.x, z: t.z, r: 3, cr: 2.8, ch: this.topAt(t.x, t.z) + 5.7 }));
+    // altura do chapéu em y do mundo (o chão sobe e desce entre um pé e outro)
+    // (raio real da aba e altura do topo, medidos no vesper_kit.glb: o CAP de colisão é menor)
+    const SPREAD: Record<string, [number, number]> = {
+      cog_sino: [4.0, 10], cog_prato: [5.4, 11.3], cog_funil: [3.2, 8.4], cog_candelabro: [2.9, 8],
+      cog_medio_sino: [1.6, 3.8], cog_medio_prato: [1.3, 2.5],
+    };
+    const capOf = (name: string, s: number, x: number, z: number): [number, number] => { const c = SPREAD[name] ?? [1.8, 4.2]; return [c[0] * s, this.topAt(x, z) + c[1] * s]; };
+    /** Chapéu livre: nenhum outro chapéu na mesma faixa de altura se sobrepondo. */
+    const capFree = (x: number, z: number, cr: number, ch: number) => !placed.some((o) => Math.abs(o.ch - ch) < 3.5 && Math.hypot(o.x - x, o.z - z) < (o.cr + cr) * 0.95);
     const bush = new Map<string, THREE.Matrix4[]>();
     const free = (x: number, z: number, r: number) => {
       if (this.pad && Math.hypot(x - this.pad.x, z - this.pad.z) < padR + r) return false;
@@ -1542,14 +1568,15 @@ export class Surface implements TargetSource {
       const rnd = () => { st = (st * 16807) % 2147483647; return st / 2147483647; };
       const dom = t.pink ? PINK : TURQ, other = t.pink ? TURQ : PINK;
       const want = 14 + Math.floor(rnd() * 11);
-      for (let n = 0, tries = 0; n < want && tries < want * 10; tries++) {
+      for (let n = 0, tries = 0; n < want && tries < want * 14; tries++) {
         const kit = rnd() < 0.75 ? dom : other, big = rnd() < 0.55;
         const name = (big ? kit.big : kit.mid)[Math.floor(rnd() * (big ? kit.big.length : kit.mid.length))];
         const a = rnd() * Math.PI * 2, d = 3.5 + rnd() * 13.5;
         const x = t.x + Math.cos(a) * d, z = t.z + Math.sin(a) * d;
         const s = big ? 0.7 + rnd() * 0.6 : 0.8 + rnd() * 0.5;
-        if (!free(x, z, big ? 2.6 : 1.6)) continue;
-        placed.push({ x, z, r: big ? 2.6 : 1.6 });
+        const [cr, ch] = capOf(name, s, x, z);
+        if (!free(x, z, big ? 2.6 : 1.6) || !capFree(x, z, cr, ch)) continue;
+        placed.push({ x, z, r: big ? 2.6 : 1.6, cr, ch });
         plant(name, x, z, s, 3 + rnd() * 4, rnd);
         // raízes saindo dos pés (as compridas nos grandes, as finas nos médios)
         if (rnd() < 0.6) {
@@ -1594,7 +1621,7 @@ export class Surface implements TargetSource {
       const a = (n / 3) * Math.PI * 2 + rnd() * 1.6, d = 70 + rnd() * 90;
       const x = cx + Math.cos(a) * d, z = cz + Math.sin(a) * d;
       if (!free(x, z, 8)) continue;
-      placed.push({ x, z, r: 8 });
+      placed.push({ x, z, r: 8, cr: 13.5, ch: this.topAt(x, z) + 27 });
       plant('cog_gigante', x, z, 0.9 + rnd() * 0.25, 2 + rnd() * 3, rnd);
       n++;
     }

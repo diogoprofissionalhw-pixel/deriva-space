@@ -229,7 +229,7 @@ export class Descent {
     const gp = g.platform.group.position;
     const alt = Math.max(20, this.groundAlt());
     g.enterAtmosphere();
-    g.surface.prepare(p, this.seed, g.platform.lowestY() - alt, gp, true, this.anchor);
+    g.surface.prepare(p, this.seed, g.platform.lowestY() - alt, gp, true, this.anchor, false);
     this.prep = { o: [gp.x, gp.z], gy: g.surface.level, a: this.anchor };
     this.swapped = true;
     this.buildClouds();
@@ -244,6 +244,7 @@ export class Descent {
     const pad = gp.clone().addScaledVector(v0, (1 - Math.exp(-LAND_DECAY * LAND_TIME)) / LAND_DECAY);
     // nivela na altura do próprio ponto: a altitude continua a mesma de antes da troca
     const level = g.surface.settle(pad.x, pad.z, g.surface.baseHeight(pad.x, pad.z));
+    g.surface.warm();
     const y0 = gp.y;
     const yEnd = gp.y + (level + 0.02 - g.platform.lowestY());
     const drop = Math.max(1, y0 - yEnd);
