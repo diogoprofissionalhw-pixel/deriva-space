@@ -1,3 +1,4 @@
+import { ShipRamp } from '../platform/shipRamp';
 import * as THREE from 'three';
 import { EffectComposer } from 'three/examples/jsm/postprocessing/EffectComposer.js';
 import { RenderPass } from 'three/examples/jsm/postprocessing/RenderPass.js';
@@ -109,6 +110,7 @@ export class Game {
   readonly meteors: Meteors;
   readonly radar: Radar;
   readonly film: OxygenFilm;
+  readonly ramp: ShipRamp;
   readonly eco: Eco;
   readonly events: EventSystem;
   readonly nav: Navigation;
@@ -215,10 +217,11 @@ export class Game {
     this.platform = new Platform(this.scene);
     this.createStartingPlatform();
     this.film = new OxygenFilm(this.platform);
+    this.ramp = new ShipRamp(this.platform);
     // colisão: plataforma + chão do planeta (quando pousado)
     const platform = this.platform;
     const collider: Collider = {
-      resolveSphere: (pos, r, vel) => Math.max(platform.resolveSphere(pos, r, vel), this.surface?.ready ? this.surface.resolveSphere(pos, r, vel) : -Infinity),
+      resolveSphere: (pos, r, vel) => Math.max(platform.resolveSphere(pos, r, vel), this.ramp.resolveSphere(pos, r, vel), this.surface?.ready ? this.surface.resolveSphere(pos, r, vel) : -Infinity),
       distanceTo: (p) => platform.distanceTo(p),
       lowestY: () => (this.surface?.active ? -1e9 : platform.lowestY()),
     };
@@ -854,6 +857,7 @@ export class Game {
     const region = this.nav.region;
     this.debris.population = region.debrisPopulation;
     this.film.update(this.time, this.survival.oxygen);
+    this.ramp.update(dt, !!this.surface.planet);
     if (this.descent.inAtmosphere) {
       this.surface.update(dt, this.tools.hand, (loot, node) => this.asPlayer(this.net?.ownerInv(node) ?? null, () => { for (const [id, n] of Object.entries(loot)) this.inventory.add(id, n); }));
       if (this.surface.active) { this.creatures.update(dt); this.worms.update(dt); this.boss.update(dt); }
@@ -904,6 +908,7 @@ export class Game {
     this.build.update();
     this.survival.update(dt);
     this.film.update(this.time, this.survival.oxygen);
+    this.ramp.update(dt, !!this.surface.planet);
     if (this.surface.active) { this.surface.update(dt, this.tools.hand, () => {}); this.creatures.guestUpdate(dt); this.worms.guestUpdate(dt); this.boss.guestUpdate(dt); }
     this.weather.guestUpdate(dt);
     this.flares.update(dt, this.time);
