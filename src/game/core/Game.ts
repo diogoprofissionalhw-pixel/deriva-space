@@ -799,6 +799,7 @@ export class Game {
     if (id !== this.motesPlanet) { this.motesPlanet = id; this.motes.setPlanet(id); }
   }
   private motesPlanet: string | null = null;
+  private shadowFrame = 0;
 
   /** Aplica as configurações de imagem (chamado ao abrir e a cada mudança). */
   applyConfig() {
@@ -806,7 +807,7 @@ export class Game {
     // celular: tela pequena, então a resolução mínima pode ser a nativa (1×)
     this.pixelRatio = this.input.touch
       ? Math.min(config.quality === 'alta' ? 2 : config.quality === 'media' ? 1.5 : 1, dpr)
-      : config.quality === 'alta' ? Math.min(2, dpr) : config.quality === 'media' ? Math.min(1.25, dpr) : Math.min(0.75, dpr);
+      : config.quality === 'alta' ? Math.min(1.5, dpr) : config.quality === 'media' ? Math.min(1.25, dpr) : Math.min(0.75, dpr);
     this.bloom.enabled = config.quality !== 'baixa';
     const light = this.space.light, size = config.quality === 'alta' ? 2048 : 1024;
     light.castShadow = config.quality !== 'baixa';
@@ -952,6 +953,11 @@ export class Game {
       this.vignette.className = `vignette ${cls}`;
       this.vignette.style.opacity = cls ? '1' : '0';
       this.updateAtmosphere();
+      // desempenho: a sombra do sol é redesenhada em quadros alternados (o mapa da
+      // sombra é o passe mais pesado depois da cena; a 30 Hz não se nota)
+      const sh = this.space.light.shadow;
+      sh.autoUpdate = false;
+      sh.needsUpdate = (this.shadowFrame = (this.shadowFrame + 1) & 1) === 0;
       this.composer.render();
       if (!this.cinematic) this.tools.viewModel.render(this.renderer);
       this.input.endFrame();

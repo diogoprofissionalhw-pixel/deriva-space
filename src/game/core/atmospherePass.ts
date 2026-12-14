@@ -89,7 +89,7 @@ const SHADER = {
       if (uSunVis > 0.001 && uRays > 0.0) {
         vec2 dir = uSunUV - vUv;
         float acc = 0.0, w = 1.0, wsum = 0.0;
-        const int N = 32;
+        const int N = 20;
         float jitter = fract(sin(dot(vUv, vec2(12.9898, 78.233))) * 43758.5453);
         for (int i = 0; i < N; i++) {
           float t = (float(i) + jitter) / float(N);

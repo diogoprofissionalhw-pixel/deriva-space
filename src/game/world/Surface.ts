@@ -284,6 +284,9 @@ export class Surface implements TargetSource {
   readonly fruitFx = new FruitFx();
   /** Instâncias dos pés de cogumelo da decoração (somem onde nasce uma árvore com frutos). */
   private treeDecor: THREE.InstancedMesh[] = [];
+  /** Blocos da decoração (ver `chunkDecor`): centro, raio e distância máxima (0 = sem limite). */
+  private chunks: { inst: THREE.InstancedMesh; x: number; z: number; r: number; far: number }[] = [];
+  private cullT = 0;
   /** O jogador quicou num chapéu-mola desde a última olhada (`takeSpring`). */
   private sprung = false;
   /** Almofadas de musgo (x, z, raio): amortecem a queda (ver `SurfaceFeel`). */
@@ -573,6 +576,76 @@ export class Surface implements TargetSource {
       up = 1;
     }
     return up;
+  }
+
+  /**
+   * Desempenho: cada `InstancedMesh` da decoração cobre o mapa todo, então o Three
+   * nunca a descarta (nem na tela, nem na sombra) e desenhava milhões de triângulos
+   * longe ou atrás da câmera. Aqui cada uma vira blocos por região (com ~24 peças ou
+   * mais cada, para não multiplicar as chamadas de desenho), cada bloco com a sua
+   * esfera: o que sai da tela ou da área da sombra é pulado. As peças miúdas (sem
+   * sombra: mato, musgo, cascalho) somem além de 90 m (ver `cull`).
+   */
+  private chunkDecor() {
+    const m = new THREE.Matrix4(), p = new THREE.Vector3(), q = new THREE.Quaternion(), sc = new THREE.Vector3(), col = new THREE.Color();
+    const out: THREE.InstancedMesh[] = [], trees = new Set(this.treeDecor), newTrees: THREE.InstancedMesh[] = [];
+    for (const inst of this.decor) {
+      if (!inst.isInstancedMesh || inst.userData.chunked || inst.count < 32) { out.push(inst); if (trees.has(inst)) newTrees.push(inst); continue; }
+      let R = 1;
+      const pts: [number, number, number][] = [];
+      for (let k = 0; k < inst.count; k++) {
+        inst.getMatrixAt(k, m);
+        m.decompose(p, q, sc);
+        if (sc.x === 0) continue;
+        pts.push([k, p.x, p.z]);
+        R = Math.max(R, Math.hypot(p.x - this.center.x, p.z - this.center.z));
+      }
+      const tile = Math.max(40, Math.sqrt((Math.PI * R * R * 24) / Math.max(1, pts.length)));
+      const cells = new Map<string, number[]>();
+      for (const [k, x, z] of pts) {
+        const key = `${Math.floor((x - this.center.x) / tile)},${Math.floor((z - this.center.z) / tile)}`;
+        let l = cells.get(key);
+        if (!l) cells.set(key, (l = []));
+        l.push(k);
+      }
+      const small = !inst.castShadow;
+      // detalhes dos cogumelos do kit (pintas, lamelas, véu, raízes): sem sombra e só de perto
+      const mname = (Array.isArray(inst.material) ? inst.material[0] : inst.material).name;
+      const detail = /pinta|lamela|veu|raiz/.test(mname);
+      for (const list of cells.values()) {
+        const c = new THREE.InstancedMesh(inst.geometry, inst.material, list.length);
+        c.name = inst.name;
+        c.castShadow = inst.castShadow && !detail;
+        c.receiveShadow = inst.receiveShadow;
+        c.renderOrder = inst.renderOrder;
+        c.userData = { ...inst.userData, chunked: true };
+        list.forEach((k, i) => {
+          inst.getMatrixAt(k, m);
+          c.setMatrixAt(i, m);
+          if (inst.instanceColor) { inst.getColorAt(k, col); c.setColorAt(i, col); }
+        });
+        c.computeBoundingSphere();
+        const bs = c.boundingSphere!;
+        this.group.add(c);
+        out.push(c);
+        if (trees.has(inst)) newTrees.push(c);
+        this.chunks.push({ inst: c, x: bs.center.x, z: bs.center.z, r: bs.radius, far: small ? 90 : detail ? 70 : 0 });
+      }
+      this.group.remove(inst);
+      inst.dispose();
+    }
+    this.decor = out;
+    this.treeDecor = newTrees;
+  }
+
+  /** Esconde blocos miúdos e frutos/minérios soltos longe da câmera (a névoa já os apagava). */
+  private cull() {
+    const c = this.game.camera.position;
+    for (const ch of this.chunks) if (ch.far) ch.inst.visible = Math.hypot(ch.x - c.x, ch.z - c.z) - ch.r < ch.far;
+    for (const n of this.nodes) {
+      const o = n.object.position;
+      n.object.visible = n.hooked || Math.abs(o.x - c.x) + Math.abs(o.z - c.z) < 120;
+    }
   }
 
   /**
@@ -883,6 +956,7 @@ export class Surface implements TargetSource {
     this.rs = this.site;
     this.rebuild();
     this.spawnNodes(this.def!);
+    this.chunkDecor();
     this.game.creatures.populate();
     this.game.worms.populate();
     this.game.boss.populate();
@@ -965,6 +1039,7 @@ export class Surface implements TargetSource {
     this.nodes = [];
     this.decor = [];
     this.treeDecor = [];
+    this.chunks = [];
     this.fruitTrees = [];
     this.moss = [];
     this.nearInfo = null;
@@ -1956,6 +2031,7 @@ export class Surface implements TargetSource {
       else if (n.drop) this.fallFruit(n, dt);
     }
     this.fruitFx.update(dt);
+    if ((this.cullT -= dt) <= 0) { this.cullT = 0.2; this.cull(); }
     {
       const pp = this.game.player.position;
       const want = this.def?.id === 'vesper' && vesperPack.kit.size && this.insideCave(pp) ? 1 - this.lightAt(pp.x, pp.y, pp.z) : 0;
