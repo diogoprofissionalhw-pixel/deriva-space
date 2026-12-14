@@ -2,6 +2,7 @@ import * as THREE from 'three';
 import type { Game } from '../core/Game';
 import { JUMP } from '../player/Player';
 import type { PlanetDef, PlanetId } from './planets';
+import { vesperPack } from '../resources/vesperPack';
 
 /**
  * Física do chão de cada planeta (plano Hydra 2.0, parte 3). Só vale pousado num planeta;
@@ -21,11 +22,22 @@ interface Feel {
   hurtAt: number;
   /** Deixa pegadas na neve. */
   prints: boolean;
+  /** Cor das pegadas, quanto duram (s) e se brilham (somam luz em vez de escurecer). */
+  printColor?: number; printLife?: number; glow?: boolean;
+  /** Queda em cima de musgo: tira vida só acima desta velocidade, e o musgo quica um pouco. */
+  softHurtAt?: number; softBounce?: number;
 }
 
 const FEEL: Partial<Record<PlanetId, Feel>> = {
   hydra: { jump: 1.5, deep: 0.85, slide: 32, hurtAt: 11, prints: true },
 };
+
+/**
+ * Vesper 2.0 (só com o kit do pacote do Blender): pulo de 1 m (o chapéu-mola leva
+ * mais alto), queda que machuca a partir de ~6 m (12 m em cima de musgo, que quica
+ * um pouco) e pegadas turquesa acesas que somem em 8 s. Sem neve funda nem escorregão.
+ */
+const VESPER2: Feel = { jump: 1, deep: 1, slide: 90, hurtAt: 10.7, prints: true, printColor: 0x3fffd8, printLife: 8, glow: true, softHurtAt: 15.1, softBounce: 0.35 };
 
 /** Pegadas: quantas ficam ao mesmo tempo, a distância entre elas e quanto duram (s). */
 const PRINTS = 256;
@@ -91,10 +103,14 @@ export class SurfaceFeel {
   /** Pousou (depois da gravidade do planeta valer). */
   enter(p: PlanetDef) {
     this.leave();
-    const f = (this.feel = FEEL[p.id] ?? null);
+    const f = (this.feel = (p.id === 'vesper' && vesperPack.kit.size ? VESPER2 : FEEL[p.id]) ?? null);
     if (!f) return;
     const pl = this.game.player;
     pl.jumpSpeed = Math.sqrt(2 * pl.gravity * f.jump);
+    const m = this.prints.material as THREE.ShaderMaterial;
+    m.uniforms.uColor.value.setHex(f.printColor ?? 0x52677f);
+    m.uniforms.uLife.value = f.printLife ?? LIFE;
+    m.blending = f.glow ? THREE.AdditiveBlending : THREE.NormalBlending;
     if (f.prints) this.game.scene.add(this.prints);
   }
 
@@ -123,12 +139,17 @@ export class SurfaceFeel {
     pl.speedMul = 1;
     pl.push.set(0, 0, 0);
 
-    // pouso pesado: a câmera afunda e treme; acima de `hurtAt` machuca
+    // o chapéu-mola devolveu o pulo: nada de pouso pesado
+    if (s.takeSpring()) pl.impact = 0;
+    // pouso pesado: a câmera afunda e treme; acima de `hurtAt` machuca (no musgo, bem depois)
     if (pl.impact > THUD) {
       const v = pl.impact;
-      pl.kick(Math.min(0.5, (v - THUD) * 0.07));
-      g.effects.shake = Math.max(g.effects.shake, Math.min(1.2, (v - THUD) * 0.14));
-      if (v > f.hurtAt) g.hurtPlayer(Math.round((v - f.hurtAt) * 7), 'Queda', false);
+      const soft = f.softHurtAt !== undefined && s.mossAt(pl.feet.x, pl.feet.z);
+      pl.kick(Math.min(0.5, (v - THUD) * (soft ? 0.03 : 0.07)));
+      g.effects.shake = Math.max(g.effects.shake, Math.min(1.2, (v - THUD) * (soft ? 0.05 : 0.14)));
+      const hurt = soft ? f.softHurtAt! : f.hurtAt;
+      if (v > hurt) g.hurtPlayer(Math.round((v - hurt) * 7), 'Queda', false);
+      if (soft && f.softBounce) { pl.velocity.y = v * f.softBounce; pl.grounded = false; }
     }
 
     // pisando na neve aberta? (fora do pouso, das naves, das cavernas e da plataforma)

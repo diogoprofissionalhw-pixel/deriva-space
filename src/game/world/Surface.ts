@@ -6,8 +6,8 @@ import type { Target, TargetSource } from './targets';
 import type { PlanetDef } from './planets';
 import { buildItemModel, waterPodModel, FRUIT_STEM_TOP } from '../resources/itemModels';
 import { itemName } from '../resources/items';
-import { CaveSystem, floorK, type Cave, type CaveSample } from './Caves';
-import { shadeObject } from './caveLight';
+import { CaveSystem, floorK, ceilK, type Cave, type CaveSample } from './Caves';
+import { shadeObject, occUniform } from './caveLight';
 import { HeightFog } from './heightFog';
 import { SurfaceMood } from './SurfaceMood';
 import { Relics } from './Relics';
@@ -97,7 +97,11 @@ const segsFor = () => (config.quality === 'alta' ? 300 : config.quality === 'med
 const decorK = () => (config.quality === 'baixa' ? 0.5 : 1);
 
 /** Corpo sólido da decoração: rocha (elipsoide) ou tronco/coluna (cilindro de pé). */
-interface Solid { x: number; y: number; z: number; ax: number; ay: number; az: number; cyl: boolean }
+interface Solid {
+  x: number; y: number; z: number; ax: number; ay: number; az: number; cyl: boolean;
+  /** Chapéu-mola: devolve esta fração da velocidade de chegada, no mínimo `kick` m/s para cima. */
+  bounce?: number; kick?: number;
+}
 const ORIGIN = new THREE.Vector3();
 const UP = new THREE.Vector3(0, 1, 0);
 /** Casa da grade das colisões da decoração (m). */
@@ -114,7 +118,7 @@ interface ScatterOpts {
    * Colisão: rocha (elipsoide), cilindro de pé (raio e altura por unidade de escala) ou
    * elipsoide com raios e altura do centro dados (`e: [rx, ry, rz, y]`, por unidade de escala).
    */
-  solid?: 'rock' | { r: number; h: number } | { e: [number, number, number, number] };
+  solid?: 'rock' | { r: number; h: number } | { e: [number, number, number, number]; bounce?: [number, number] };
   /** Raio em volta do centro onde a peça nasce (padrão: o mapa todo); `count` vale para esse disco. */
   reach?: number;
   /**
@@ -235,6 +239,10 @@ export class Surface implements TargetSource {
   private tmpVel = new THREE.Vector3();
   /** Instâncias dos pés de cogumelo da decoração (somem onde nasce uma árvore com frutos). */
   private treeDecor: THREE.InstancedMesh[] = [];
+  /** O jogador quicou num chapéu-mola desde a última olhada (`takeSpring`). */
+  private sprung = false;
+  /** Almofadas de musgo (x, z, raio): amortecem a queda (ver `SurfaceFeel`). */
+  private moss: [number, number, number][] = [];
   /** Pés frutíferos de Vesper (onde ficam os bandos de pacos e, na beira, os caçadores). */
   fruitTrees: { x: number; z: number }[] = [];
   /** Pé de cogumelo de Vesper (tronco, chapéu e lamelas, nas duas cores): o mesmo nas árvores com frutos. */
@@ -373,6 +381,14 @@ export class Surface implements TargetSource {
     const r = this.rock(s, x, z, f);
     if (!r.covered || y > (r.C + r.T) / 2) return ship;
     return Math.min(ship, this.caves.occ(s.cave, x, z));
+  }
+
+  /** Quicou num chapéu-mola? (lê e zera) */
+  takeSpring() { const s = this.sprung; this.sprung = false; return s; }
+
+  /** Em cima de uma almofada de musgo? */
+  mossAt(x: number, z: number) {
+    return this.moss.some(([mx, mz, r]) => Math.abs(mx - x) < r && Math.abs(mz - z) < r && Math.hypot(mx - x, mz - z) < r);
   }
 
   /** Chão aberto para os bichos da superfície andarem: fora das cavernas, dos buracos e da plataforma. */
@@ -654,6 +670,12 @@ export class Surface implements TargetSource {
         nx /= nl; ny /= nl; nz /= nl;
         pos.set(sd.x + px, sd.y + py, sd.z + pz);
         const vn = vel.x * nx + vel.y * ny + vel.z * nz;
+        if (sd.bounce && ny > 0.5 && vel.y < -0.5) {
+          // chapéu-mola: o chapéu afunda e devolve o pulo
+          vel.y = Math.max(sd.kick ?? 0, -vel.y * sd.bounce);
+          this.sprung = true;
+          continue;
+        }
         if (vn < 0) { vel.x -= nx * vn; vel.y -= ny * vn; vel.z -= nz * vn; }
         up = Math.max(up, ny);
       }
@@ -881,6 +903,7 @@ export class Surface implements TargetSource {
     this.decor = [];
     this.treeDecor = [];
     this.fruitTrees = [];
+    this.moss = [];
     this.nearInfo = null;
   }
 
@@ -1082,7 +1105,10 @@ export class Surface implements TargetSource {
       if (o.space || o.mark) spots.push({ x, z, r: (o.space ?? o.mark!) * sc });
       if (o.solid && sc >= 0.55) {
         if (o.solid === 'rock') this.addSolid({ x, y, z, ax: 0.85 * (sc + sz) / 2, ay: 0.68 * sy, az: 0.85 * (sc + sz) / 2, cyl: false });
-        else if ('e' in o.solid) { const [ex, ey, ez, ec] = o.solid.e; this.addSolid({ x, y: y + ec * sy, z, ax: ex * sc, ay: ey * sy, az: ez * sz, cyl: false }); }
+        else if ('e' in o.solid) {
+          const [ex, ey, ez, ec] = o.solid.e, b = o.solid.bounce;
+          this.addSolid({ x, y: y + ec * sy, z, ax: ex * sc, ay: ey * sy, az: ez * sz, cyl: false, bounce: b?.[0], kick: b?.[1] });
+        }
         else this.addSolid({ x, y, z, ax: o.solid.r * sc, ay: o.solid.h * sy, az: 0, cyl: true });
       }
       if (o.cols) {
@@ -1208,20 +1234,99 @@ export class Surface implements TargetSource {
     this.scatter(K('cog_medio_prato'), { count: 30, reach: 150, scale: [0.8, 1.3], minR: minR + 4, tilt: 0.1, salt: 41, vary: 0.2, solid: { r: 0.17, h: 2.1 } });
     this.treeDecor = this.decor.slice(d0);
     // chapéu-mola: dá para subir com um pulo (ver o quique em `bounceAt`)
-    this.scatter(K('cog_mola'), { count: 16, reach: 170, scale: [0.9, 1.2], minR: minR + 4, tilt: 0.06, salt: 48, vary: 0.15, solid: { e: [1.6, 0.85, 1.6, 0.05] }, mark: 1.6 });
+    this.scatter(K('cog_mola'), { count: 16, reach: 170, scale: [0.9, 1.2], minR: minR + 4, tilt: 0.06, salt: 48, vary: 0.15, solid: { e: [1.6, 0.85, 1.6, 0.05], bounce: [0.85, 6] }, mark: 1.6 });
     this.scatter(K('rocha_A'), { count: 90, scale: [0.6, 1.5], minR, tilt: 0.3, salt: 42, solid: { e: [1.4, 0.84, 1.4, 0.54] }, mark: 1.2 });
     this.scatter(K('rocha_B'), { count: 30, scale: [0.7, 1.3], minR: minR + 6, tilt: 0.15, salt: 43, solid: { e: [2.6, 1.17, 2.6, 0.79] }, mark: 2.4 });
     this.scatter(K('rocha_C'), { count: 260, reach: 220, scale: [0.4, 1.2], minR: minR - 2, tilt: 0.4, salt: 44, shadow: false });
     // chão da mata: só perto (o resto some na névoa)
     this.scatter(K('musgo_A'), { count: 80, reach: 120, scale: [0.7, 1.4], minR: minR - 2, tilt: 0.1, salt: 45, shadow: false });
     this.scatter(K('musgo_B'), { count: 30, reach: 120, scale: [0.7, 1.3], minR: minR - 2, tilt: 0.08, salt: 46, shadow: false });
+    // as almofadas de musgo (A e B) amortecem a queda: guarda onde ficaram
+    const mm = new THREE.Matrix4(), mp = new THREE.Vector3(), mq = new THREE.Quaternion(), ms = new THREE.Vector3();
+    this.moss = [];
+    for (const [name, r] of [['musgo_A', 0.71], ['musgo_B', 1.39]] as const) {
+      const geo = vesperPack.kit.get(name)?.[0]?.[0];
+      const inst = this.decor.find((d) => d.geometry === geo);
+      if (inst) for (let k = 0; k < inst.count; k++) { inst.getMatrixAt(k, mm); mm.decompose(mp, mq, ms); this.moss.push([mp.x, mp.z, r * ms.x + 0.3]); }
+    }
     this.scatter(K('musgo_C'), { count: 100, reach: 90, scale: [0.7, 1.5], minR: minR - 3, tilt: 0.2, salt: 47, shadow: false });
     this.scatter(K('torroes'), { count: 240, reach: 150, scale: [0.7, 1.4], minR: minR - 3, tilt: 0.2, salt: 49, shadow: false });
     this.scatter(K('cascalho'), { count: 50, reach: 120, scale: [0.7, 1.4], minR: minR - 3, tilt: 0.05, salt: 50, shadow: false });
     this.scatter(K('brotos'), { count: 60, reach: 90, scale: [0.7, 1.3], minR: minR - 2, tilt: 0.25, salt: 51, shadow: false, vary: 0 });
     this.scatter(K('capim_lume'), { count: 120, reach: 80, scale: [0.7, 1.4], minR: minR - 3, tilt: 0.3, salt: 52, shadow: false, vary: 0 });
     this.scatter(K('cogumelinhos'), { count: 30, reach: 120, scale: [0.7, 1.3], minR: minR - 2, tilt: 0.15, salt: 53, shadow: false, vary: 0 });
+    this.vesperCaves();
     this.scatter(K('anel_cogumelinhos'), { count: 4, reach: 200, scale: [0.9, 1.2], minR: minR + 10, tilt: 0.04, salt: 54, shadow: false, vary: 0 });
+  }
+
+  /**
+   * Cavernas de Vesper 2.0: em cada sala, 12 a 15 estalactites no teto, estalagmites
+   * no chão (uma em cada três com a ponta acesa) e cristais perto das paredes. As
+   * peças apagam com a escuridão da caverna (o que brilha continua brilhando).
+   */
+  private vesperCaves() {
+    const caves = this.caves;
+    const q = new THREE.Quaternion(), e = new THREE.Euler();
+    caves.caves.forEach((cave, ci) => {
+      let st = (hash3(ci, 33, this.seed) * 2147483646 + 1) | 0;
+      const rnd = () => { st = (st * 16807) % 2147483647; return st / 2147483647; };
+      const put = new Map<string, THREE.Matrix4[]>();
+      const add = (name: string, x: number, y: number, z: number, sc: number, flip = false) => {
+        let list = put.get(name);
+        if (!list) put.set(name, (list = []));
+        list.push(new THREE.Matrix4().compose(new THREE.Vector3(x, y, z), q.setFromEuler(e.set(flip ? 0 : (rnd() - 0.5) * 0.15, rnd() * Math.PI * 2, 0)), new THREE.Vector3(sc, sc, sc)));
+      };
+      const spot = (room: { x: number; z: number; r: number }, m0: number, m1: number, frac: number) => {
+        for (let n = 0; n < 12; n++) {
+          const a = rnd() * Math.PI * 2, d = Math.sqrt(rnd()) * room.r * frac;
+          const x = room.x + Math.cos(a) * d, z = room.z + Math.sin(a) * d;
+          const smp = caves.sample(cave, x, z);
+          if (smp.m >= m0 && smp.m <= m1) return { x, z, smp };
+        }
+        return null;
+      };
+      for (const room of cave.rooms) {
+        // estalactites: a ponta fica a mais de 2,3 m do chão
+        const nT = 12 + Math.floor(rnd() * 4);
+        for (let k = 0; k < nT; k++) {
+          const p = spot(room, 0.7, 1, 0.9);
+          if (!p) continue;
+          const floor = this.heightAt(p.x, p.z), ceil = floor + p.smp.room * ceilK(p.smp.m);
+          const pick = rnd(), name = pick < 0.4 ? 'estalactite_A' : pick < 0.75 ? 'estalactite_B' : 'estalactite_C';
+          const len = name === 'estalactite_A' ? 1.11 : name === 'estalactite_B' ? 2.21 : 3.4;
+          const sc = 0.7 + rnd() * 0.6;
+          if (ceil - len * sc < floor + 2.3) continue;
+          add(name, p.x, ceil + 0.1, p.z, sc, true);
+        }
+        // estalagmites (com colisão)
+        const nG = 4 + Math.floor(rnd() * 3);
+        for (let k = 0; k < nG; k++) {
+          const p = spot(room, 0.75, 1, 0.85);
+          if (!p) continue;
+          const glow = rnd() < 1 / 3, sc = 0.8 + rnd() * 0.5, y = this.heightAt(p.x, p.z) - 0.1;
+          add(glow ? 'estalagmite_A' : 'estalagmite_B', p.x, y, p.z, sc);
+          this.addSolid({ x: p.x, y, z: p.z, ax: (glow ? 0.3 : 0.25) * sc, ay: (glow ? 1.6 : 1.2) * sc, az: 0, cyl: true });
+        }
+        // cristais perto das paredes
+        const nC = 3 + Math.floor(rnd() * 3);
+        for (let k = 0; k < nC; k++) {
+          const p = spot(room, 0.6, 0.85, 1.1);
+          if (!p) continue;
+          const big = rnd() < 0.35, sc = 0.7 + rnd() * 0.5, y = this.heightAt(p.x, p.z) - 0.1;
+          add(big ? 'cristal_B' : 'cristal_A', p.x, y, p.z, sc);
+          this.addSolid({ x: p.x, y, z: p.z, ax: (big ? 0.9 : 0.4) * sc, ay: (big ? 1.9 : 1) * sc, az: 0, cyl: true });
+        }
+      }
+      // escuridão da caverna: um uniforme por caverna (as salas ficam todas no fundo)
+      const occ = { value: cave.rooms.reduce((a, r) => a + this.lightAt(r.x, this.heightAt(r.x, r.z) + 1, r.z), 0) / Math.max(1, cave.rooms.length) };
+      for (const [name, list] of put) for (const [geo, mat] of vesperPack.kit.get(name) ?? []) {
+        const inst = new THREE.InstancedMesh(geo, occUniform((mat as THREE.MeshStandardMaterial).clone(), occ), list.length);
+        list.forEach((m, i) => inst.setMatrixAt(i, m));
+        inst.receiveShadow = true;
+        this.group.add(inst);
+        this.decor.push(inst);
+      }
+    });
   }
 
   /**
