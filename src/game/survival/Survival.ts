@@ -6,7 +6,7 @@ import type { Inventory } from '../resources/Inventory';
 import { MODULES } from '../platform/modules';
 import { clamp } from '../core/util';
 import { itemName } from '../resources/items';
-import { takeFruit } from '../resources/vesperFruits';
+import { takeFruit, fruitHint } from '../resources/vesperFruits';
 import type { OxygenFilm } from '../world/OxygenFilm';
 
 /**
@@ -53,6 +53,8 @@ export class Survival {
   cause = '';
   private warned: Record<string, number> = {};
   /** Planeta onde a plataforma está pousada (ar, frio). */
+  /** Mastigando um fruto demorado (cabaça): aplica quando o tempo acaba. */
+  private chew: { t: number; id: string; fome: number; vida: number } | null = null;
   planet: () => import('../world/planets').PlanetDef | null = () => null;
 
   constructor(private platform: Platform, private player: Player, private inventory: Inventory, private film: OxygenFilm) {}
@@ -64,6 +66,7 @@ export class Survival {
   remoteEat: (() => void) | null = null;
 
   update(dt: number) {
+    if (this.chew && (this.chew.t -= dt) <= 0) { const c = this.chew; this.chew = null; this.ateFruit(c.id, c.fome, c.vida); }
     if (this.platformSim) this.simulatePlatform(dt); else this.extraDemand = 0;
     this.simulateKael(dt);
   }
@@ -205,6 +208,7 @@ export class Survival {
 
   /** [F] comer: estoque de comida da plataforma ou uma ração. */
   eat(): boolean {
+    if (this.chew) return false;
     if (this.satiety > 90) { bus.emit('toast', { text: 'Sem fome agora', tone: 'info' }); return false; }
     if (this.remoteEat) { this.remoteEat(); return true; }
     if (this.food >= 10) { this.food -= 10; this.satiety = Math.min(100, this.satiety + 30); }
@@ -212,16 +216,29 @@ export class Survival {
       // frutos de Vesper (os comuns primeiro; os que curam por último) e depois a ração
       const f = takeFruit(this.inventory);
       if (f) {
-        this.satiety = Math.min(100, this.satiety + f.fome);
-        this.health = Math.max(1, Math.min(100, this.health + f.vida));
-        bus.emit('toast', { text: `Você comeu: ${itemName(f.id)}${f.vida > 0 ? ` (+${f.vida} de vida)` : f.vida < 0 ? ' (espetou!)' : ''}`, tone: 'good' });
+        // a cabaça é grande: leva 2 s para comer (ver `update`)
+        if (f.id === 'cabaca') { this.chew = { t: 2, ...f }; bus.emit('toast', { text: 'Comendo a cabaça-espiral…', tone: 'info' }); return true; }
+        this.ateFruit(f.id, f.fome, f.vida);
         return true;
       }
       if (this.inventory.remove('racao')) this.satiety = Math.min(100, this.satiety + 35);
-      else { bus.emit('toast', { text: 'Nada para comer — procure caixas de suprimentos ou cultive algas', tone: 'warn' }); return false; }
+      else { bus.emit('toast', { text: fruitHint(this.inventory) ?? 'Nada para comer — procure caixas de suprimentos ou cultive algas', tone: 'warn' }); return false; }
     }
     bus.emit('toast', { text: 'Você comeu', tone: 'good' });
     return true;
+  }
+
+  /** Fruto mastigado: mata a fome, cura (ou espeta) e o efeito especial de cada um. */
+  ateFruit(id: string, fome: number, vida: number, quiet = false) {
+    this.satiety = Math.min(100, this.satiety + fome);
+    this.health = Math.max(1, Math.min(100, this.health + vida));
+    this.fruitEffect(id);
+    if (!quiet) bus.emit('toast', { text: `Você comeu: ${itemName(id)}${vida > 0 ? ` (+${vida} de vida)` : vida < 0 ? ' (espetou!)' : ''}${id === 'noz_eclipse' ? ' — dois golpes de picareta e a casca abriu' : ''}`, tone: 'good' });
+  }
+
+  /** Efeito do fruto em quem comeu (também na dupla: ver 'ate' na rede). */
+  fruitEffect(id: string) {
+    if (id === 'bulbo_mel') { this.player.boost = 1.2; this.player.boostT = 30; bus.emit('toast', { text: 'Mel aceso: você corre 20% mais rápido por 30 s', tone: 'good' }); }
   }
 
   respawn() {

@@ -26,6 +26,7 @@ export const ITEMS: Record<string, ItemDef> = Object.fromEntries([
   I('hidrogenio', 'Hidrogênio', '#ffb3f0', 'meteoro', 'Combustível do gerador.'),
   I('cristal', 'Cristal de energia', '#7dffea', 'meteoro', 'Armazena energia. Instável.'),
   I('nucleo', 'Minério do Núcleo', '#ff5edb', 'meteoro', 'Minério raro. Atrai os Vazios.'),
+  I('valva', 'Fragmento de valva', '#8f7fc4', 'meteoro', 'Placa da carapaça do Escaravelho-Núcleo: leve e duríssima (material de armadura).'),
   I('fragmento_anel', 'Fragmento do Anel', '#f2f2ff', 'especial', 'Um pedaço de algo que não deveria existir.'),
   // sobrevivência fora da nave (Bancada de Expedição): na mão, clique para usar
   I('tanque_o2', 'Tanque de O₂ básico', '#7fd4ff', 'especial', '+60 s de ar no traje. Clique com ele na mão; é usado sozinho quando o ar acaba.'),

@@ -212,7 +212,7 @@ export class NetSession {
         if (this.isGuest && this.connected) { this.applyCells(m.cells as (string | number)[][]); g.platform.wires.apply((m.wires as number[][]) ?? []); }
         break;
       case 'act': if (this.isHost && this.members.has(m.from)) this.handleAct(m.a as Action, m.from); break;
-      case 'ate': g.survival.satiety = Math.min(100, g.survival.satiety + (m.amt as number)); g.survival.health = Math.max(1, Math.min(100, g.survival.health + ((m.vida as number) || 0))); if ((m.amt as number) > 0) bus.emit('toast', { text: 'Você comeu', tone: 'good' }); else bus.emit('toast', { text: 'Nada para comer', tone: 'warn' }); break;
+      case 'ate': if (m.id) g.survival.fruitEffect(m.id as string); g.survival.satiety = Math.min(100, g.survival.satiety + (m.amt as number)); g.survival.health = Math.max(1, Math.min(100, g.survival.health + ((m.vida as number) || 0))); if ((m.amt as number) > 0) bus.emit('toast', { text: 'Você comeu', tone: 'good' }); else bus.emit('toast', { text: 'Nada para comer', tone: 'warn' }); break;
       case 'hurt': {
         const push = m.push as number[] | undefined;
         if (push) { g.player.velocity.set(push[0], push[1], push[2]); g.player.grounded = false; }
@@ -409,12 +409,12 @@ export class NetSession {
       case 'died': g.inventory.loseFraction(0.3, (id) => ITEMS[id]?.categoria === 'ferramenta'); break;
       case 'eat': {
         const s = g.survival;
-        let amt = 0, vida = 0;
+        let amt = 0, vida = 0, id = '';
         const f = s.food >= 10 ? null : takeFruit(g.inventory);
         if (s.food >= 10) { s.food -= 10; amt = 30; }
-        else if (f) { amt = Math.max(1, f.fome); vida = f.vida; }
+        else if (f) { amt = Math.max(1, f.fome); vida = f.vida; id = f.id; }
         else if (g.inventory.remove('racao')) amt = 35;
-        this.send({ t: 'ate', to: from, amt, vida });
+        this.send({ t: 'ate', to: from, amt, vida, id });
         break;
       }
       case 'use': if (g.inventory.remove(a.id)) this.send({ t: 'used', to: from, id: a.id }); break;

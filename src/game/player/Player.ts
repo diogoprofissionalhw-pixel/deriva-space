@@ -51,6 +51,9 @@ export class Player {
   jumpSpeed = JUMP;
   /** Multiplica a velocidade de andar (ex.: neve funda). */
   speedMul = 1;
+  /** Fôlego de um fruto (bulbo-de-mel): multiplica a velocidade até `boostT` acabar. */
+  boost = 1;
+  boostT = 0;
   /** Velocidade extra no chão (ex.: escorregando ladeira abaixo). */
   push = new THREE.Vector3();
   /** Velocidade (m/s, para baixo) com que tocou o chão neste passo; 0 se não pousou agora. */
@@ -100,7 +103,8 @@ export class Player {
     if (this.inputEnabled && inp.wasPressed('KeyC')) this.sneak = !this.sneak;
     const run = inp.isDown('ShiftLeft') || stick > 0.94;
     if (run && wish.lengthSq() > 0) this.sneak = false;
-    const speed = run ? RUN : this.sneak ? SNEAK : WALK;
+    if (this.boostT > 0 && (this.boostT -= dt) <= 0) this.boost = 1;
+    const speed = (run ? RUN : this.sneak ? SNEAK : WALK) * this.boost;
     if (wish.lengthSq() > 0) wish.normalize().multiplyScalar((stick > 0 ? speed * Math.max(0.35, stick) : speed) * this.speedMul);
     const walking = wish.lengthSq() > 0;
     wish.add(this.push); // quem liga o empurrão (`SurfaceFeel`) só liga rente ao chão

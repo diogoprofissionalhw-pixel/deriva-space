@@ -5,6 +5,8 @@ import type { Game } from '../core/Game';
 import type { Target, TargetSource } from './targets';
 import type { PlanetDef } from './planets';
 import { buildItemModel, waterPodModel, FRUIT_STEM_TOP } from '../resources/itemModels';
+import { FruitFx, glowSprite, GLOW_DOT } from './fruitFx';
+import { fruitPhys } from '../resources/vesperFruits';
 import { itemName } from '../resources/items';
 import { CaveSystem, floorK, ceilK, type Cave, type CaveSample } from './Caves';
 import { shadeObject, occUniform } from './caveLight';
@@ -58,9 +60,9 @@ function siteSeed(seed: number, ax: number, az: number) {
 interface Node extends Target {
   item: string; baseY: number; cave: boolean; occU: { value: number } | null;
   /** Pendurado num pé de cogumelo: ponto do chapéu onde o talo prende, comprimento até o centro do fruto, fase do balanço e o talo (fica na árvore quando o gancho arranca o fruto). */
-  hang?: { at: THREE.Vector3; len: number; ph: number; vine: THREE.Object3D | null; fs: number };
+  hang?: { at: THREE.Vector3; len: number; ph: number; vine: THREE.Object3D | null; fs: number; ax: number; az: number; wx: number; wz: number };
   /** Arrancado do talo e solto pelo gancho no meio do caminho: cai e fica deitado no chão. */
-  drop?: { vy: number; r: number };
+  drop?: { vy: number; r: number; top: number; vx: number; vz: number; roll: number };
   /** Minério desenterrado de um veio (ver `OreVeins`). */
   vein?: Vein;
   /** Minério de caverna preso na rocha: golpes de picareta que faltam para soltar (0 = solto). */
@@ -101,8 +103,44 @@ interface Solid {
   x: number; y: number; z: number; ax: number; ay: number; az: number; cyl: boolean;
   /** Chapéu-mola: devolve esta fração da velocidade de chegada, no mínimo `kick` m/s para cima. */
   bounce?: number; kick?: number;
+  /** Chapéu de cogumelo: disco de raio `ax` com o topo em `y`; dá para ficar em pé em cima (por baixo passa). */
+  top?: boolean;
 }
+/**
+ * Topo dos chapéus do kit (`vesper_kit.json`, colisor "disco"): raio útil e altura
+ * do topo (m, escala 1). Sino e guarda-chuva são cúpulas: só o miolo serve de piso;
+ * o funil é côncavo (o piso fica abaixo da borda).
+ */
+const CAP: Record<string, [number, number]> = {
+  cog_sino: [1.6, 9.9], cog_prato: [4.1, 11.2], cog_funil: [2.2, 7.9], cog_gigante: [5.4, 27.1],
+  cog_medio_sino: [0.62, 3.7], cog_medio_prato: [1, 2.48], cog_frutifero: [1.3, 5.5],
+};
 const ORIGIN = new THREE.Vector3();
+const CAVE_FOG = new THREE.Color(0x2a1040);
+/** Relógio do vento (capim que balança, ver `windy`). */
+const WIND = { value: 0 };
+/**
+ * Material que balança com o vento: a ponta (y alto) vai mais que o pé, cada tufo
+ * numa fase (pela posição da instância). Uma cópia do material do kit.
+ */
+function windy(src: THREE.Material, amp: number): THREE.Material {
+  const m = src.clone();
+  m.onBeforeCompile = (sh) => {
+    sh.uniforms.uWind = WIND;
+    sh.vertexShader = 'uniform float uWind;\n' + sh.vertexShader.replace('#include <begin_vertex>', `#include <begin_vertex>
+      #ifdef USE_INSTANCING
+        vec2 wp = instanceMatrix[3].xz;
+      #else
+        vec2 wp = vec2(0.0);
+      #endif
+      float bend = transformed.y * transformed.y * ${amp.toFixed(3)};
+      float ph = uWind * 1.7 + wp.x * 0.31 + wp.y * 0.23;
+      transformed.x += (sin(ph) + 0.35 * sin(ph * 2.7 + 1.3)) * bend;
+      transformed.z += (cos(ph * 0.8 + 0.6) * 0.6) * bend;`);
+  };
+  m.customProgramCacheKey = () => 'windy' + amp;
+  return m;
+}
 const UP = new THREE.Vector3(0, 1, 0);
 /** Casa da grade das colisões da decoração (m). */
 const SOLID_CELL = 12;
@@ -119,6 +157,8 @@ interface ScatterOpts {
    * elipsoide com raios e altura do centro dados (`e: [rx, ry, rz, y]`, por unidade de escala).
    */
   solid?: 'rock' | { r: number; h: number } | { e: [number, number, number, number]; bounce?: [number, number] };
+  /** Chapéu sólido em cima (ver `CAP`). */
+  cap?: [number, number];
   /** Raio em volta do centro onde a peça nasce (padrão: o mapa todo); `count` vale para esse disco. */
   reach?: number;
   /**
@@ -237,6 +277,10 @@ export class Surface implements TargetSource {
   /** Decoração espalhada (some dentro dos buracos). */
   private decor: THREE.InstancedMesh[] = [];
   private tmpVel = new THREE.Vector3();
+  /** Névoa roxa da caverna de Vesper (0 fora, 1 no fundo). */
+  private caveFogK = 0;
+  /** Estilhaços, sementes, nuvem de esporos e poça de mel dos frutos que quebram. */
+  readonly fruitFx = new FruitFx();
   /** Instâncias dos pés de cogumelo da decoração (somem onde nasce uma árvore com frutos). */
   private treeDecor: THREE.InstancedMesh[] = [];
   /** O jogador quicou num chapéu-mola desde a última olhada (`takeSpring`). */
@@ -648,6 +692,15 @@ export class Surface implements TargetSource {
       const list = this.solids.get(this.solidKey(ci + di, cj + dj));
       if (!list) continue;
       for (const sd of list) {
+        if (sd.top) {
+          // chapéu: só segura quem desce em cima dele
+          const dx = pos.x - sd.x, dz = pos.z - sd.z, foot = pos.y - radius;
+          if (vel.y > 0.01 || dx * dx + dz * dz > sd.ax * sd.ax || foot > sd.y || foot < sd.y - 0.45) continue;
+          pos.y = sd.y + radius;
+          vel.y = 0;
+          up = 1;
+          continue;
+        }
         if (sd.cyl) {
           if (pos.y + radius < sd.y || pos.y - radius > sd.y + sd.ay) continue;
           const dx = pos.x - sd.x, dz = pos.z - sd.z, d = Math.hypot(dx, dz), min = sd.ax + radius;
@@ -792,6 +845,12 @@ export class Surface implements TargetSource {
     this.fog.mist = L.mist;
     this.fog.falloff = L.mistFall;
     this.fog.base = (this.pad?.level ?? this.groundY) + L.mistBase;
+    // Vesper 2.0: dentro da caverna a névoa fica roxa e grossa (0x2a1040, 0,02)
+    if (this.caveFogK > 0.001) {
+      this.fog.color.lerp(CAVE_FOG, this.caveFogK);
+      this.fog.density += (0.02 - this.fog.density) * this.caveFogK;
+      this.fog.mist *= 1 - this.caveFogK;
+    }
     const w = this.weatherFog;
     if (w && w.k > 0) {
       this.fog.color.lerp(w.color, w.k);
@@ -888,6 +947,7 @@ export class Surface implements TargetSource {
   }
 
   private clear() {
+    kitOres = this.def?.id === 'vesper';
     this.vertH.clear();
     this.patches.reset();
     this.solids.clear();
@@ -899,6 +959,8 @@ export class Surface implements TargetSource {
     this.group.traverse((o) => { const m = o as THREE.Mesh; if (m.isMesh) m.geometry.dispose(); });
     this.group = new THREE.Group();
     if (this.def) this.game.scene.add(this.group);
+    this.fruitFx.clear();
+    this.group.add(this.fruitFx.group);
     this.nodes = [];
     this.decor = [];
     this.treeDecor = [];
@@ -1110,6 +1172,7 @@ export class Surface implements TargetSource {
           this.addSolid({ x, y: y + ec * sy, z, ax: ex * sc, ay: ey * sy, az: ez * sz, cyl: false, bounce: b?.[0], kick: b?.[1] });
         }
         else this.addSolid({ x, y, z, ax: o.solid.r * sc, ay: o.solid.h * sy, az: 0, cyl: true });
+        if (o.cap) this.addSolid({ x, y: y + o.cap[1] * sy, z, ax: o.cap[0] * sc, ay: 0, az: 0, cyl: false, top: true });
       }
       if (o.cols) {
         const c = Math.cos(yaw), si = Math.sin(yaw);
@@ -1230,8 +1293,8 @@ export class Surface implements TargetSource {
   private vesperKitDecor(minR: number) {
     const K = (n: string): ScatterPart[] => vesperPack.kit.get(n) ?? [];
     const d0 = this.decor.length;
-    this.scatter(K('cog_medio_sino'), { count: 30, reach: 150, scale: [0.8, 1.3], minR: minR + 4, tilt: 0.1, salt: 40, vary: 0.2, solid: { r: 0.22, h: 2.9 } });
-    this.scatter(K('cog_medio_prato'), { count: 30, reach: 150, scale: [0.8, 1.3], minR: minR + 4, tilt: 0.1, salt: 41, vary: 0.2, solid: { r: 0.17, h: 2.1 } });
+    this.scatter(K('cog_medio_sino'), { count: 30, reach: 150, scale: [0.8, 1.3], minR: minR + 4, tilt: 0.1, salt: 40, vary: 0.2, solid: { r: 0.22, h: 2.9 }, cap: CAP.cog_medio_sino });
+    this.scatter(K('cog_medio_prato'), { count: 30, reach: 150, scale: [0.8, 1.3], minR: minR + 4, tilt: 0.1, salt: 41, vary: 0.2, solid: { r: 0.17, h: 2.1 }, cap: CAP.cog_medio_prato });
     this.treeDecor = this.decor.slice(d0);
     // chapéu-mola: dá para subir com um pulo (ver o quique em `bounceAt`)
     this.scatter(K('cog_mola'), { count: 16, reach: 170, scale: [0.9, 1.2], minR: minR + 4, tilt: 0.06, salt: 48, vary: 0.15, solid: { e: [1.6, 0.85, 1.6, 0.05], bounce: [0.85, 6] }, mark: 1.6 });
@@ -1253,7 +1316,7 @@ export class Surface implements TargetSource {
     this.scatter(K('torroes'), { count: 240, reach: 150, scale: [0.7, 1.4], minR: minR - 3, tilt: 0.2, salt: 49, shadow: false });
     this.scatter(K('cascalho'), { count: 50, reach: 120, scale: [0.7, 1.4], minR: minR - 3, tilt: 0.05, salt: 50, shadow: false });
     this.scatter(K('brotos'), { count: 60, reach: 90, scale: [0.7, 1.3], minR: minR - 2, tilt: 0.25, salt: 51, shadow: false, vary: 0 });
-    this.scatter(K('capim_lume'), { count: 120, reach: 80, scale: [0.7, 1.4], minR: minR - 3, tilt: 0.3, salt: 52, shadow: false, vary: 0 });
+    this.scatter(K('capim_lume').map(([g, m]) => [g, windy(m, 0.22)] as ScatterPart), { count: 120, reach: 80, scale: [0.7, 1.4], minR: minR - 3, tilt: 0.3, salt: 52, shadow: false, vary: 0 });
     this.scatter(K('cogumelinhos'), { count: 30, reach: 120, scale: [0.7, 1.3], minR: minR - 2, tilt: 0.15, salt: 53, shadow: false, vary: 0 });
     this.vesperCaves();
     this.scatter(K('anel_cogumelinhos'), { count: 4, reach: 200, scale: [0.9, 1.2], minR: minR + 10, tilt: 0.04, salt: 54, shadow: false, vary: 0 });
@@ -1317,6 +1380,28 @@ export class Surface implements TargetSource {
           this.addSolid({ x: p.x, y, z: p.z, ax: (big ? 0.9 : 0.4) * sc, ay: (big ? 1.9 : 1) * sc, az: 0, cyl: true });
         }
       }
+      // pontinhos acesos no teto e no pé das paredes (turquesa e rosa)
+      const dots: number[] = [], cols: number[] = [];
+      const tq = new THREE.Color(0x3fffd8), pk = new THREE.Color(0xff6ae6);
+      for (const room of cave.rooms) {
+        for (let k = 0; k < 70; k++) {
+          const ceilDot = rnd() < 0.6;
+          const p = ceilDot ? spot(room, 0.7, 1, 1) : spot(room, 0.5, 0.72, 1.15);
+          if (!p) continue;
+          const floor = this.heightAt(p.x, p.z);
+          const y = ceilDot ? floor + p.smp.room * ceilK(p.smp.m) - 0.04 : floor + 0.05 + rnd() * 0.25;
+          dots.push(p.x, y, p.z);
+          const c = rnd() < 0.7 ? tq : pk;
+          cols.push(c.r, c.g, c.b);
+        }
+      }
+      if (dots.length) {
+        const geo = new THREE.BufferGeometry();
+        geo.setAttribute('position', new THREE.Float32BufferAttribute(dots, 3));
+        geo.setAttribute('color', new THREE.Float32BufferAttribute(cols, 3));
+        const pts = new THREE.Points(geo, new THREE.PointsMaterial({ map: GLOW_DOT, size: 0.16, vertexColors: true, transparent: true, depthWrite: false, blending: THREE.AdditiveBlending }));
+        this.group.add(pts);
+      }
       // escuridão da caverna: um uniforme por caverna (as salas ficam todas no fundo)
       const occ = { value: cave.rooms.reduce((a, r) => a + this.lightAt(r.x, this.heightAt(r.x, r.z) + 1, r.z), 0) / Math.max(1, cave.rooms.length) };
       for (const [name, list] of put) for (const [geo, mat] of vesperPack.kit.get(name) ?? []) {
@@ -1361,8 +1446,11 @@ export class Surface implements TargetSource {
       if (!list) put.set(name, (list = []));
       list.push(m);
       const [r, h] = TRUNK[name];
-      this.addSolid({ x, y, z, ax: r * s, ay: h * s, az: 0, cyl: true });
+      // primeiro limpa os pés soltos em volta (senão a limpeza levaria o tronco novo junto)
       this.clearTreesNear(x, z, Math.max(2, r * s * 4));
+      this.addSolid({ x, y, z, ax: r * s, ay: h * s, az: 0, cyl: true });
+      const cap = CAP[name];
+      if (cap) this.addSolid({ x, y: y + cap[1] * s, z, ax: cap[0] * s, ay: 0, az: 0, cyl: false, top: true });
     };
     trees.forEach((t, i) => {
       let st = (hash3(i, 17, this.seed) * 2147483646 + 1) | 0;
@@ -1378,10 +1466,11 @@ export class Surface implements TargetSource {
         if (!free(x, z, big ? 2.6 : 1.6)) continue;
         placed.push({ x, z, r: big ? 2.6 : 1.6 });
         plant(name, x, z, s, 3 + rnd() * 4, rnd);
-        // raízes finas saindo dos pés grandes
-        if (big && rnd() < 0.6) {
-          let list = put.get('raiz_A');
-          if (!list) put.set('raiz_A', (list = []));
+        // raízes saindo dos pés (as compridas nos grandes, as finas nos médios)
+        if (rnd() < 0.6) {
+          const root = big ? 'raiz_A' : 'raiz_B';
+          let list = put.get(root);
+          if (!list) put.set(root, (list = []));
           list.push(new THREE.Matrix4().compose(new THREE.Vector3(x, this.topAt(x, z) - 0.04, z), q.setFromEuler(e.set(0, rnd() * Math.PI * 2, 0)), new THREE.Vector3(s, s, s)));
         }
         n++;
@@ -1408,7 +1497,7 @@ export class Surface implements TargetSource {
       for (const [geo, mat] of parts) {
         const inst = new THREE.InstancedMesh(geo, mat, list.length);
         list.forEach((m, i) => inst.setMatrixAt(i, m));
-        inst.castShadow = name !== 'raiz_A';
+        inst.castShadow = !name.startsWith('raiz');
         inst.receiveShadow = true;
         this.group.add(inst);
         this.decor.push(inst);
@@ -1457,6 +1546,23 @@ export class Surface implements TargetSource {
     n.vein = v;
     n.label = v.n > 1 ? `${itemName(v.item)} ×${v.n}` : itemName(v.item);
     if (!quiet) this.game.digging?.veinExposed(n.object.position, v);
+  }
+
+  /** Torrões do kit em volta do buraco que o escaravelho cavou. */
+  veinRubble(x: number, z: number) {
+    const parts = vesperPack.kit.get('torroes');
+    if (!parts) return;
+    for (let k = 0; k < 4; k++) {
+      const a = (k / 4) * Math.PI * 2 + Math.random(), d = 0.9 + Math.random() * 0.8;
+      const px = x + Math.cos(a) * d, pz = z + Math.sin(a) * d;
+      for (const [geo, mat] of parts) {
+        const m = new THREE.Mesh(geo, mat);
+        m.position.set(px, this.heightAt(px, pz) - 0.02, pz);
+        m.rotation.y = Math.random() * 6;
+        m.scale.setScalar(0.8 + Math.random() * 0.5);
+        this.group.add(m);
+      }
+    }
   }
 
   /** Quem hospeda: cavou em volta de (x, z); algum veio ficou à mostra? */
@@ -1530,7 +1636,10 @@ export class Surface implements TargetSource {
       this.clearTreesNear(x, z, pack ? 4 : 6);
       const m = new THREE.Matrix4().compose(new THREE.Vector3(x, y, z), q.setFromEuler(e.set(tx, yaw, tz)), new THREE.Vector3(s, s, s));
       trees.push({ x, z, m, pink });
-      if (pack) this.addSolid({ x, y, z, ax: 0.4 * s, ay: 4.61 * s, az: 0, cyl: true });
+      if (pack) {
+        this.addSolid({ x, y, z, ax: 0.4 * s, ay: 4.61 * s, az: 0, cyl: true });
+        this.addSolid({ x, y: y + CAP.cog_frutifero[1] * s, z, ax: CAP.cog_frutifero[0] * s, ay: 0, az: 0, cyl: false, top: true });
+      }
       else this.addSolid({ x, y, z, ax: 0.45 * s, ay: 8 * s, az: 0, cyl: true });
       // frutos em volta, embaixo da aba do chapéu (as lamelas sobem até o tronco)
       const k = 2 + Math.floor(this.rand() * 3), a0 = this.rand() * Math.PI * 2;
@@ -1595,7 +1704,7 @@ export class Surface implements TargetSource {
     for (let di = -n; di <= n; di++) for (let dj = -n; dj <= n; dj++) {
       const k = this.solidKey(ci + di, cj + dj);
       const list = this.solids.get(k);
-      if (list) this.solids.set(k, list.filter((sd) => !sd.cyl || Math.hypot(sd.x - x, sd.z - z) > r));
+      if (list) this.solids.set(k, list.filter((sd) => !(sd.cyl || sd.top) || Math.hypot(sd.x - x, sd.z - z) > r));
     }
   }
 
@@ -1607,17 +1716,21 @@ export class Surface implements TargetSource {
     body.rotation.y = r * Math.PI * 2;
     obj.add(body);
     const top = FRUIT_STEM_TOP * fs;
-    const v = new THREE.Mesh(VINE_GEO, VINE_MAT);
+    // o talo do pacote (`fru_talo`, de y = 0 no fruto a y = 1 no chapéu) ou um cilindro fino
+    const talo = vesperPack.fruits.get('talo') as THREE.Mesh | undefined;
+    const v = talo?.isMesh ? new THREE.Mesh(talo.geometry, talo.material) : new THREE.Mesh(VINE_GEO, VINE_MAT);
     v.position.y = top - 0.02;
     v.scale.set(1, vine + 0.04, 1);
     obj.add(v);
     const len = top + vine;
     obj.position.set(at.x, at.y - len, at.z);
+    // a lágrima-rubi brilha de longe (dá para achar a 40 m)
+    if (item === 'lagrima') { const g = glowSprite('#ff3a5a', 1.6); g.position.y = 0.15 * fs; obj.add(g); }
     this.group.add(obj);
     this.nodes.push({
       object: obj, velocity: new THREE.Vector3(), radius: 0.9, label: item === 'agua' ? "Bolsa d'água" : itemName(item), hookable: true, hooked: false,
       id, loot: { [item]: 1 }, dead: false, item, baseY: obj.position.y, cave: false, occU: null,
-      hang: { at: at.clone(), len, ph: r * 40, vine: v, fs },
+      hang: { at: at.clone(), len, ph: r * 40, vine: v, fs, ax: 0, az: 0, wx: 0, wz: 0 },
     });
   }
 
@@ -1632,7 +1745,7 @@ export class Surface implements TargetSource {
       n.object.updateMatrixWorld(true);
       this.group.attach(h.vine);
     }
-    n.drop = { vy: 0, r: 0.21 * h.fs };
+    n.drop = { vy: 0, r: 0.21 * h.fs, top: n.object.position.y, vx: 0, vz: 0, roll: 0 };
     n.hang = undefined;
   }
 
@@ -1683,6 +1796,110 @@ export class Surface implements TargetSource {
     }
   }
 
+  /**
+   * Fruto no talo: pêndulo de verdade (período 2π√(L/g), amortecido), tocado por
+   * um vento fraco e empurrado por quem passa encostando (jogador ou bicho, ver `nudge`).
+   */
+  private swingFruit(n: Node, dt: number, t: number) {
+    const h = n.hang!, g = this.planet?.gravidade || 9.5, w2 = g / h.len;
+    const wind = 0.05 * w2 * Math.sin(t * 0.7 + h.ph), gust = 0.04 * w2 * Math.sin(t * 0.58 + h.ph * 1.7 + 2);
+    // passos curtos: o talo curto oscila rápido
+    const steps = Math.max(1, Math.ceil(dt * Math.sqrt(w2) * 6));
+    const k = dt / steps;
+    for (let i = 0; i < steps; i++) {
+      h.wz += (-w2 * Math.sin(h.az) - 0.7 * h.wz + wind) * k;
+      h.wx += (-w2 * Math.sin(h.ax) - 0.7 * h.wx + gust) * k;
+      h.az = THREE.MathUtils.clamp(h.az + h.wz * k, -1.1, 1.1);
+      h.ax = THREE.MathUtils.clamp(h.ax + h.wx * k, -1.1, 1.1);
+    }
+    // a cabeça de quem passa por baixo empurra o fruto
+    const pl = this.game.player, o = n.object.position;
+    const dx = o.x - pl.position.x, dz = o.z - pl.position.z, dy = o.y - pl.position.y;
+    if (Math.abs(dy) < 0.7 && dx * dx + dz * dz < 0.5) this.nudge(n, pl.velocity.x + dx * 2, pl.velocity.z + dz * 2, dt * 4);
+    n.object.rotation.set(h.ax, 0, h.az);
+    o.set(h.at.x + h.len * Math.sin(h.az), h.at.y - h.len * Math.cos(h.az) * Math.cos(h.ax), h.at.z - h.len * Math.cos(h.az) * Math.sin(h.ax));
+  }
+
+  /** Fruto ainda pendurado mais perto de (x, z), até `r` m (o paco come os de baixo dos chapéus). */
+  hangingNear(x: number, z: number, r: number) {
+    let best: Node | null = null, bd = r;
+    for (const n of this.nodes) {
+      if (!n.hang || n.dead || n.hooked) continue;
+      const d = Math.hypot(n.object.position.x - x, n.object.position.z - z);
+      if (d < bd) { bd = d; best = n; }
+    }
+    return best;
+  }
+
+  /** Um bicho arrancou o fruto: come (some) ou derruba no chão (o jogador pode pegar). */
+  pluckFruit(n: Node, eat: boolean, push?: THREE.Vector3) {
+    if (!n.hang || n.dead) return;
+    if (eat) { n.dead = true; n.loot = {}; return; }
+    this.snap(n);
+    if (n.drop && push) { n.drop.vx = push.x; n.drop.vz = push.z; n.drop.vy = 1; }
+  }
+
+  /** Empurrão num fruto pendurado (velocidade horizontal em m/s, `k` = força do toque). */
+  nudge(n: Node, vx: number, vz: number, k = 1) {
+    const h = n.hang;
+    if (!h) return;
+    h.wz += (vx / h.len) * k;
+    h.wx -= (vz / h.len) * k;
+  }
+
+  /**
+   * Fruto caindo (`vesper_frutos.json`): quica (`quique`), rola ladeira abaixo
+   * (`rola`) e quebra se caiu de mais alto que `quebra_m` (estilhaços e o efeito
+   * de cada fruto: ver `FruitFx`). Parado, fica deitado no chão.
+   */
+  private fallFruit(n: Node, dt: number) {
+    const d = n.drop!, o = n.object.position, ph = fruitPhys(n.item);
+    const g = this.planet?.gravidade || 9.5;
+    if (d.roll > 0) {
+      // rolando: desce a ladeira, perde força e para
+      const e = 0.6, gx = (this.heightAt(o.x + e, o.z) - this.heightAt(o.x - e, o.z)) / (2 * e), gz = (this.heightAt(o.x, o.z + e) - this.heightAt(o.x, o.z - e)) / (2 * e);
+      d.vx += -gx * g * 0.6 * dt; d.vz += -gz * g * 0.6 * dt;
+      const f = Math.exp(-1.6 * dt);
+      d.vx *= f; d.vz *= f;
+      o.x += d.vx * dt; o.z += d.vz * dt;
+      o.y = this.heightAt(o.x, o.z) + d.r * 0.8;
+      this.game.player.collider.resolveSphere(o, d.r, this.tmpVel.set(0, 0, 0));
+      const sp = Math.hypot(d.vx, d.vz);
+      n.object.rotateOnWorldAxis(this.tmpVel.set(d.vz, 0, -d.vx).normalize(), (sp / Math.max(0.05, d.r)) * dt);
+      d.roll -= dt;
+      if (d.roll <= 0 || sp < 0.08) { n.baseY = o.y; n.drop = undefined; }
+      return;
+    }
+    d.vy -= g * dt;
+    o.x += d.vx * dt; o.z += d.vz * dt; o.y += d.vy * dt;
+    d.top = Math.max(d.top, o.y);
+    const before = o.y;
+    this.game.player.collider.resolveSphere(o, d.r, this.tmpVel.set(0, 0, 0));
+    if (!(o.y > before + 1e-4 || o.y < this.heightAt(o.x, o.z) - 1)) return;
+    o.y = Math.max(o.y, this.heightAt(o.x, o.z) + d.r * 0.8);
+    const fall = d.top - o.y;
+    // caiu alto demais: quebra (sem loot)
+    if (ph.quebra > 0 && fall > ph.quebra && !this.game.net?.isGuest) {
+      n.dead = true;
+      n.loot = {};
+      this.fruitFx.burst(n.item, o, (x, z) => this.heightAt(x, z), this.game.player.position);
+      return;
+    }
+    // quica (a altura do quique cai com o quadrado do coeficiente)
+    const up = -d.vy * ph.quique;
+    if (up > 1.2) {
+      d.vy = up;
+      d.top = o.y;
+      d.vx = d.vx * 0.7 + (Math.random() - 0.5) * up * 0.3;
+      d.vz = d.vz * 0.7 + (Math.random() - 0.5) * up * 0.3;
+      return;
+    }
+    if (ph.rola) { d.roll = 2.5; d.vx += (Math.random() - 0.5) * 0.6; d.vz += (Math.random() - 0.5) * 0.6; return; }
+    n.object.rotation.set(0, n.object.rotation.y, 1.35);
+    n.baseY = o.y;
+    n.drop = undefined;
+  }
+
   update(dt: number, pullTo: THREE.Vector3, onCollected: (loot: Record<string, number>, node: Target) => void) {
     if (this.def) { this.mood.update(dt); this.updateShadows(dt); }
     if (!this.planet) return;
@@ -1700,27 +1917,19 @@ export class Surface implements TargetSource {
         n.object.rotation.y += dt * 3;
         if (n.occU) n.occU.value = this.lightAt(n.object.position.x, n.object.position.y, n.object.position.z);
         if (dist < 1.4) { n.dead = true; if (n.vein) this.veins.take(n.vein); onCollected(n.loot, n); }
-      } else if (n.hang) {
-        // balanço lento no talo, preso no chapéu (o talo aponta sempre para o ponto de cima)
-        const h = n.hang, w = t * 0.7 + h.ph;
-        const az = Math.sin(w) * 0.05 + Math.sin(w * 2.3 + 1) * 0.018, ax = Math.sin(w * 0.83 + 2) * 0.04;
-        n.object.rotation.set(ax, 0, az);
-        n.object.position.set(h.at.x + h.len * Math.sin(az), h.at.y - h.len * Math.cos(az) * Math.cos(ax), h.at.z - h.len * Math.cos(az) * Math.sin(ax));
-      } else if (n.drop) {
-        // caindo até encostar no chão (ou numa pedra, numa peça da plataforma) e fica deitado
-        const d = n.drop, o = n.object.position;
-        d.vy -= (this.planet.gravidade || 9.5) * dt;
-        o.y += d.vy * dt;
-        const before = o.y;
-        this.game.player.collider.resolveSphere(o, d.r, this.tmpVel.set(0, 0, 0));
-        if (o.y > before + 1e-4 || o.y < this.heightAt(o.x, o.z) - 1) {
-          o.y = Math.max(o.y, this.heightAt(o.x, o.z) + d.r * 0.8);
-          n.object.rotation.set(0, n.object.rotation.y, 1.35);
-          n.baseY = o.y;
-          n.drop = undefined;
-        }
-      }
+      } else if (n.hang) this.swingFruit(n, dt, t);
+      else if (n.drop) this.fallFruit(n, dt);
     }
+    this.fruitFx.update(dt);
+    {
+      const pp = this.game.player.position;
+      const want = this.def?.id === 'vesper' && vesperPack.kit.size && this.insideCave(pp) ? 1 - this.lightAt(pp.x, pp.y, pp.z) : 0;
+      this.caveFogK += (want - this.caveFogK) * Math.min(1, dt * 1.5);
+    }
+    WIND.value = t;
+    // poça de mel gruda nos pés
+    const pp = this.game.player.position;
+    if (this.fruitFx.sticky(pp.x, pp.z)) this.game.player.speedMul *= 0.5;
     for (const n of this.nodes) if (n.dead) { this.snap(n); this.group.remove(n.object); }
     this.nodes = this.nodes.filter((n) => !n.dead);
   }
@@ -1860,7 +2069,26 @@ function crystalCluster(rand: () => number, color = 0x0d3b3a, glow = 0x3dffe2): 
  * Recurso no chão já em escala; `lift` = quanto a origem fica acima do chão.
  * Minério sai meio enterrado, com cascalho em volta (o mímico usa o mesmo disfarce).
  */
+/** Vesper com o kit: os minérios usam as pedras do pacote (ver `oreObject`). */
+let kitOres = false;
+const KIT_ORE: Record<string, string> = { nucleo: 'minerio_nucleo', ferro: 'minerio_ferro', cristal: 'cristal_A' };
+
 export function oreObject(item: string, rand: () => number): { model: THREE.Group; lift: number } {
+  const kit = kitOres ? vesperPack.kit.get(KIT_ORE[item] ?? '') : undefined;
+  if (kit) {
+    // pedra do kit meio enterrada no cascalho (rocha preta com veios âmbar, placas de ferrugem, cristal turquesa)
+    const model = new THREE.Group();
+    for (const [geo, mat] of kit) model.add(new THREE.Mesh(geo, mat));
+    model.scale.setScalar(item === 'cristal' ? 1.25 : 1.45);
+    model.rotation.set((rand() - 0.5) * 0.3, rand() * 6, (rand() - 0.5) * 0.3);
+    model.userData.real = true;
+    const wrap = new THREE.Group();
+    wrap.add(model);
+    const rb = rubble(rand);
+    rb.scale.setScalar(0.9);
+    wrap.add(rb);
+    return { model: wrap, lift: item === 'cristal' ? -0.08 : -0.28 };
+  }
   const model = nodeModel(item, rand);
   const big = item === 'fruta' ? 1.8 : 2.6;
   if (!model.userData.real && !model.userData.cluster) model.scale.multiplyScalar(big);

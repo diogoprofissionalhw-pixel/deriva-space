@@ -2,6 +2,7 @@ import * as THREE from 'three';
 import type { Game } from '../core/Game';
 import type { Target, TargetSource } from './targets';
 import { ceilK, type Cave } from './Caves';
+import type { Vein } from './oreVeins';
 import { shadeObject } from './caveLight';
 import { buildMimic, buildScorpion, buildSpider, buildWorm, collectMats, WORM_SEGS, WORM_SPACING, type Rig } from './creatureModels';
 import { oreObject } from './Surface';
@@ -121,6 +122,16 @@ export interface Creature extends Target {
   /** Convidado: posição e rumo recebidos. */
   goal: THREE.Vector3;
   goalYaw: number;
+  /** Golpe em curso: 0 = o golpe do bicho (ferrão, mordida...), 1 = pinça do escorpião (8 de dano, rápida). */
+  atkKind: number;
+  /** Escorpião que patrulha em par: segue o outro a ~4 m. */
+  lead: Creature | null;
+  /** Escaravelho: veio enterrado que ele foi cavar. */
+  vein: Vein | null;
+  /** Material que acende (bolsa do ferrão / pintas do paco) e o brilho dele no modelo. */
+  glow: { m: THREE.MeshStandardMaterial; i: number } | null;
+  /** Inclinação do corpo no chão (pés acompanham a ladeira). */
+  tilt: { x: number; z: number };
 }
 
 interface Prey { id: string; body: THREE.Vector3 }
@@ -187,7 +198,18 @@ export class Creatures implements TargetSource {
         }
         return new THREE.Vector3(room.x, s.heightAt(room.x, room.z), room.z);
       };
-      if (p.id === 'vesper') { this.add(id++, 'escorpiao', cave, spot(1, 0.5), R); this.add(id++, 'escorpiao', cave, spot(rooms.length - 1, 0.5), R); }
+      if (p.id === 'vesper') {
+        // patrulha em par: o segundo segue o primeiro a ~4 m
+        const a = spot(1, 0.5);
+        const lead = this.add(id++, 'escorpiao', cave, a, R);
+        let b = spot(1, 0.6);
+        for (let n = 0; n < 16; n++) {
+          const ang = R() * Math.PI * 2, x = a.x + Math.cos(ang) * 4, z = a.z + Math.sin(ang) * 4;
+          if (s.caves.sample(cave, x, z).m >= 0.8) { b = new THREE.Vector3(x, s.heightAt(x, z), z); break; }
+        }
+        const f = this.add(id++, 'escorpiao', cave, b, R);
+        if (f && lead?.glb) f.lead = lead;
+      }
       const ores = p.cavernas.filter(([it]) => it !== 'gelo' && it !== 'cristal');
       const mimics = R() < 0.5 ? 2 : 1;
       for (let i = 0; i < mimics; i++) {
@@ -239,7 +261,7 @@ export class Creatures implements TargetSource {
     }
   }
 
-  private add(id: number, kind: CreatureKind, cave: Cave | null, home: THREE.Vector3, R: () => number, item = '') {
+  private add(id: number, kind: CreatureKind, cave: Cave | null, home: THREE.Vector3, R: () => number, item = ''): Creature | null {
     let spec = CREATURE_SPEC[kind];
     let rig: Rig;
     let segs: THREE.Group[] | null = null;
@@ -247,7 +269,7 @@ export class Creatures implements TargetSource {
     const glbRig = kind === 'escorpiao' || SURFACE.has(kind) ? faunaRig(kind as 'escorpiao' | 'cacador' | 'escaravelho' | 'paco') : null;
     if (glbRig && kind === 'escorpiao') spec = { ...spec, cd: 2.4, reach: 3.2, radius: 1.5, atkDur: 1.5, atkHit: 0.75, walk: 1.74 };
     if (glbRig) rig = glbRig;
-    else if (SURFACE.has(kind)) return;
+    else if (SURFACE.has(kind)) return null;
     else if (kind === 'minhocao') { const w = buildWorm(); rig = w; segs = w.segs; }
     else if (kind === 'aranha') rig = buildSpider();
     else if (kind === 'escorpiao') rig = buildScorpion();
@@ -285,9 +307,18 @@ export class Creatures implements TargetSource {
       base: mats.map((m) => ({ m, e: m.emissive.clone(), i: m.emissiveIntensity })),
       prey: null, way: null, wayT: 0, rest: 0, vy: 0, dustT: 0, trail: [], respawn: 0, item, silk,
       goal: new THREE.Vector3(), goalYaw: 0,
+      atkKind: 0, lead: null, vein: null, tilt: { x: 0, z: 0 },
+      glow: (() => {
+        const m = glbRig ? mats.find((m) => m.name === (kind === 'escorpiao' ? 'M_esc_bolsa' : kind === 'paco' ? 'M_paco_pinta' : '-')) : undefined;
+        return m ? { m, i: m.emissiveIntensity } : null;
+      })(),
     };
+    // o escorpião do pacote solta 2 ou 3 cristais; o escaravelho, um fragmento de valva
+    if (glbRig && kind === 'escorpiao') c.loot.cristal = 2 + (R() < 0.5 ? 1 : 0);
+    if (kind === 'escaravelho') c.loot.valva = 1;
     this.reset(c);
     this.list.push(c);
+    return c;
   }
 
   /** Volta ao começo: em casa, inteiro, sem perseguir ninguém. */
@@ -362,6 +393,16 @@ export class Creatures implements TargetSource {
       if (d < bd) { bd = d; best = p; }
     }
     return best;
+  }
+
+  /**
+   * O caçador caça pelo brilho: enxerga longe quem está de lanterna acesa (escuro)
+   * ou perto de um sinalizador; no claro, com a lanterna apagada, só de perto.
+   */
+  private lightSense(c: Creature) {
+    const base = c.spec.sense;
+    const lit = this.game.flares.burning().some((f) => flat(f, this.game.player.position) < 8);
+    return lit ? base * 1.6 : base * (0.5 + this.game.lampK);
   }
 
   private notify(c: Creature, text: string, tone: 'info' | 'warn' | 'bad' = 'bad') {
@@ -492,6 +533,15 @@ export class Creatures implements TargetSource {
         heal(5);
         const p = this.sense(c, preys, sp.sense);
         if (p) { c.prey = p.id; this.set(c, 'chase'); this.notify(c, `Um ${sp.nome.toLowerCase()} viu você!`); return; }
+        // em par: quem segue anda atrás do outro, a ~4 m
+        const L = c.lead;
+        if (L && L.state !== 'dead') {
+          if (L.state === 'chase' && L.prey) { c.prey = L.prey; this.set(c, 'chase'); return; }
+          const bx = L.pos.x - Math.sin(L.yaw) * 4, bz = L.pos.z - Math.cos(L.yaw) * 4;
+          if (Math.hypot(bx - c.pos.x, bz - c.pos.z) > 1.2 && s.caves.sample(c.cave!, bx, bz).m >= 0.7) this.walk(c, bx, bz, 1.74, dt);
+          else c.speed = 0;
+          return;
+        }
         c.wayT -= dt;
         if (!c.way || c.wayT <= 0) {
           c.wayT = 3 + Math.random() * 4;
@@ -530,7 +580,7 @@ export class Creatures implements TargetSource {
           return;
         }
         const d = flat(c.pos, prey.body);
-        if (c.atkT < 0 && c.cd <= 0 && d < sp.reach) { c.atkT = 0; c.hitDone = false; c.cd = sp.cd; }
+        if (c.atkT < 0 && c.cd <= 0 && d < sp.reach) this.strike(c, d);
         if (c.stun > 0) c.speed = 0;
         else if (d < c.radius + 0.35 && c.kind !== 'minhocao') {
           // não entra dentro de quem persegue: recua um pouco
@@ -553,14 +603,29 @@ export class Creatures implements TargetSource {
   }
 
   /** Ataque: o golpe vale no meio da animação, se a presa ainda estiver perto. */
+  /** Começa um golpe: o escorpião do pacote fecha a pinça em quem está colado (rápida, 8 de dano) e ferroa de mais longe. */
+  private strike(c: Creature, d: number) {
+    c.atkT = 0;
+    c.hitDone = false;
+    c.atkKind = c.glb && c.kind === 'escorpiao' && d < 2.2 ? 1 : 0;
+    c.cd = c.atkKind ? 1.4 : c.spec.cd;
+  }
+
+  /** Duração, momento do acerto e dano do golpe em curso. */
+  private blow(c: Creature) {
+    // pinça: 20 quadros (0,83 s), fecha no quadro 10
+    if (c.atkKind === 1) return { dur: 0.83, hit: 0.42, dmg: 8, reach: 2.2 };
+    return { dur: c.spec.atkDur ?? 0.6, hit: c.spec.atkHit ?? 0.28, dmg: c.spec.dmg, reach: c.spec.reach };
+  }
+
   private swing(c: Creature, dt: number, prey: Prey | null) {
     if (c.atkT < 0) return;
-    const sp = c.spec, dur = sp.atkDur ?? 0.6;
+    const b = this.blow(c), dur = b.dur;
     c.atkT += dt;
     c.atk = Math.max(0.01, Math.sin(Math.PI * Math.min(1, c.atkT / dur)));
-    if (!c.hitDone && c.atkT >= (sp.atkHit ?? 0.28)) {
+    if (!c.hitDone && c.atkT >= b.hit) {
       c.hitDone = true;
-      if (prey && flat(c.pos, prey.body) < sp.reach + 0.5 && Math.abs(prey.body.y - (c.pos.y + 0.6)) < 2.8) this.bite(c, prey);
+      if (prey && flat(c.pos, prey.body) < b.reach + 0.5 && Math.abs(prey.body.y - (c.pos.y + 0.6)) < 2.8) this.bite(c, prey, b.dmg);
     }
     if (c.atkT >= dur) { c.atkT = -1; c.atk = 0; }
   }
@@ -581,6 +646,18 @@ export class Creatures implements TargetSource {
         }
         // às vezes para e come (paco) ou cava (escaravelho)
         else if (c.kind !== 'cacador' && Math.random() < 0.6) { this.set(c, 'graze'); return; }
+        // o paco vai até um fruto pendurado; o escaravelho fareja minério enterrado
+        if (c.kind === 'paco' && Math.random() < 0.5) {
+          const f = s.hangingNear(c.pos.x, c.pos.z, 14);
+          if (f) {
+            const fx = f.object.position.x, fz = f.object.position.z, l = Math.hypot(c.pos.x - fx, c.pos.z - fz) || 1;
+            c.way = { x: fx + ((c.pos.x - fx) / l) * 2.4, z: fz + ((c.pos.z - fz) / l) * 2.4, direct: true };
+          }
+        }
+        if (c.kind === 'escaravelho' && !c.vein) {
+          const v = s.veins.buriedNear(c.pos.x, c.pos.z, 28);
+          if (v && !this.list.some((o) => o !== c && o.vein === v)) { c.vein = v; c.way = { x: v.x + 1.4, z: v.z + 0.6, direct: true }; }
+        }
       }
       if (c.way && Math.hypot(c.way.x - c.pos.x, c.way.z - c.pos.z) > 0.5) this.walk(c, c.way.x, c.way.z, walk, dt);
       else c.speed = 0;
@@ -604,9 +681,16 @@ export class Creatures implements TargetSource {
       case 'idle':
       case 'graze': {
         heal(4);
-        if (c.kind === 'paco') { const f = scare(); if (f) { flee(f); return; } }
-        else {
-          const p = this.sense(c, preys, sp.sense);
+        if (c.kind === 'paco') {
+          const f = scare();
+          if (f) { flee(f); return; }
+          // perto de um fruto pendurado: abaixa o pescoço e come
+          if (c.state === 'idle' && (!c.way || Math.hypot(c.way.x - c.pos.x, c.way.z - c.pos.z) < 0.6)) {
+            const h = s.hangingNear(c.pos.x, c.pos.z, 3);
+            if (h && Math.random() < dt * 0.6) { c.yaw = Math.atan2(h.object.position.x - c.pos.x, h.object.position.z - c.pos.z); this.set(c, 'graze'); return; }
+          }
+        } else {
+          const p = this.sense(c, preys, c.kind === 'cacador' ? this.lightSense(c) : sp.sense);
           if (p) {
             c.prey = p.id;
             this.set(c, 'chase');
@@ -615,7 +699,37 @@ export class Creatures implements TargetSource {
             return;
           }
         }
-        if (c.state === 'graze') { c.speed = 0; if (c.st > 4 + (c.id! % 3)) this.set(c, 'idle'); return; }
+        if (c.state === 'graze') {
+          c.speed = 0;
+          // paco: arranca o fruto no quadro 22 da animação de comer (come ou derruba)
+          if (c.kind === 'paco' && c.st >= 0.92 && c.st - dt < 0.92) {
+            const h = s.hangingNear(c.pos.x + Math.sin(c.yaw) * 2.4, c.pos.z + Math.cos(c.yaw) * 2.4, 2.6) ?? s.hangingNear(c.pos.x, c.pos.z, 3);
+            if (h) s.pluckFruit(h, Math.random() < 0.6, new THREE.Vector3(Math.sin(c.yaw) * 1.5, 0, Math.cos(c.yaw) * 1.5));
+          }
+          // escaravelho: cavou 5 s em cima do veio e deixou o minério à mostra
+          if (c.kind === 'escaravelho' && c.vein && c.st > 5) {
+            const v = c.vein;
+            c.vein = null;
+            if (!v.exposed && !v.taken) {
+              s.exposeVein(v, true);
+              s.veinRubble(v.x, v.z);
+              if (flat(this.game.player.position, c.pos) < 30) this.game.hud.toast('Um escaravelho-núcleo desenterrou minério!', 'info');
+            }
+          }
+          if (c.st > 4 + (c.id! % 3) + (c.vein ? 2 : 0)) this.set(c, 'idle');
+          return;
+        }
+        if (c.kind === 'escaravelho' && c.vein) {
+          // a caminho do veio: chegou, cava
+          if (c.vein.exposed || c.vein.taken) c.vein = null;
+          else if (Math.hypot(c.vein.x - c.pos.x, c.vein.z - c.pos.z) < 2.2) { c.yaw = Math.atan2(c.vein.x - c.pos.x, c.vein.z - c.pos.z); this.set(c, 'graze'); return; }
+          else { this.walk(c, c.vein.x, c.vein.z, walk, dt); return; }
+        }
+        if (c.kind === 'cacador' && c.state === 'idle') {
+          // a luz de um sinalizador atrai o caçador
+          const fl = this.game.flares.burning().find((f) => flat(f, c.pos) < 45 && flat(f, c.pos) > 3);
+          if (fl) { this.walk(c, fl.x, fl.z, walk * 2.2, dt); return; }
+        }
         wander(c.kind === 'cacador' ? 14 : c.kind === 'paco' ? 7 : 9);
         return;
       }
@@ -674,7 +788,7 @@ export class Creatures implements TargetSource {
           c.state = 'pounce'; c.st = 0;
           return;
         }
-        if (c.atkT < 0 && c.cd <= 0 && d < sp.reach) { c.atkT = 0; c.hitDone = false; c.cd = sp.cd; }
+        if (c.atkT < 0 && c.cd <= 0 && d < sp.reach) this.strike(c, d);
         if (c.stun > 0) c.speed = 0;
         else if (d > Math.max(sp.reach * 0.6, c.radius + 0.6)) this.walk(c, prey.body.x, prey.body.z, c.atkT >= 0 ? sp.speed * 0.3 : sp.speed, dt);
         else { c.speed = 0; c.yaw = turn(c.yaw, Math.atan2(prey.body.x - c.pos.x, prey.body.z - c.pos.z), dt * 8); }
@@ -702,11 +816,11 @@ export class Creatures implements TargetSource {
     } else this.set(c, 'return');
   }
 
-  private bite(c: Creature, p: Prey) {
+  private bite(c: Creature, p: Prey, dmg = c.spec.dmg) {
     const g = this.game;
     g.effects.burst(p.body, 0xff4040, 14, 3, 0.4, 0.25);
-    if (p.id === 'me') g.hurtPlayer(c.spec.dmg, c.spec.nome);
-    else g.net?.hurtPeer(p.id, c.spec.dmg, c.spec.nome);
+    if (p.id === 'me') g.hurtPlayer(dmg, c.spec.nome);
+    else g.net?.hurtPeer(p.id, dmg, c.spec.nome);
   }
 
   private reveal(c: Creature, who: string | null) {
@@ -866,6 +980,11 @@ export class Creatures implements TargetSource {
     if (dmg <= 0) return;
     // escaravelho fechado na carapaça: 1/4 do dano
     if (c.state === 'guard') dmg *= 0.25;
+    // ponto fraco do escorpião: a bolsa do ferrão (golpe vindo de trás, ou com o ferrão armado)
+    if (c.kind === 'escorpiao' && c.glb) {
+      const back = Math.cos(Math.atan2(from.x - c.pos.x, from.z - c.pos.z) - c.yaw) < -0.35;
+      if (back || (c.atkT >= 0 && c.atkKind === 0)) { dmg *= 2; if (who === 'me') this.game.hud.toast('Na bolsa do ferrão: dano dobrado!', 'good'); }
+    }
     c.hp -= dmg;
     c.flash = 1;
     const at = c.pos.clone().add(new THREE.Vector3(0, c.kind === 'minhocao' ? 0 : 0.8, 0));
@@ -994,13 +1113,27 @@ export class Creatures implements TargetSource {
       b.m.emissiveIntensity = Math.max(b.i, c.flash * 1.6);
     }
     c.occU.value = g.surface.lightAt(c.pos.x, c.pos.y + 0.8, c.pos.z);
+    if (c.glow && c.state !== 'dead') {
+      const G = c.glow;
+      let k = 1;
+      // escorpião: a bolsa do ferrão acende forte 0,5 s antes do golpe (hora de desviar)
+      if (c.kind === 'escorpiao' && c.atkT >= 0 && c.atkKind === 0) {
+        const hit = c.spec.atkHit ?? 0.75;
+        if (c.atkT > hit - 0.5 && c.atkT < hit + 0.1) k = 4 + Math.sin(g.time * 40) * 0.8;
+      }
+      // paco: as pintas do bando piscam juntas no alerta
+      if (c.kind === 'paco' && c.state === 'flee' && c.st < 1.4) k = Math.sin(g.time * 18) > 0 ? 3 : 0.15;
+      G.m.emissiveIntensity = Math.max(G.m.emissiveIntensity, G.i * k);
+      if (k < 1) G.m.emissiveIntensity = G.i * k;
+    }
     // modelos do pacote: a animação de cada estado (o convidado deduz do estado recebido)
     const mode = !c.glb ? undefined
       : c.state === 'dead' ? (c.kind === 'escorpiao' ? 'morrer' : 'parado')
       : c.state === 'graze' ? (c.kind === 'paco' ? 'comer' : 'cavar')
       : c.state === 'guard' ? 'defesa'
       : c.state === 'pounce' ? 'bote'
-      : c.state === 'flee' && c.st < 0.5 ? 'alerta' : undefined;
+      : c.state === 'flee' && c.st < 0.5 ? 'alerta'
+      : c.atkKind === 1 && c.atkT >= 0 ? 'pincar' : undefined;
     c.rig.update(dt, { speed: c.speed, attack: c.atk, reveal: c.k, time: g.time, mode } as FaunaState);
     // o modelo do pacote cai primeiro (animação de morrer) e só depois some
     const shrink = 1 - ss(c.deadK, c.glb ? 0.6 : 0, 1);
@@ -1008,7 +1141,16 @@ export class Creatures implements TargetSource {
       this.wormBody(c);
       if (c.state === 'dead') for (const sg of c.segs) sg.scale.setScalar(Math.max(0.01, shrink));
     } else {
-      c.rig.root.rotation.set(0, c.yaw, c.kind === 'aranha' ? Math.PI * c.k : 0);
+      // modelos do pacote: o corpo acompanha a ladeira (frente/trás e lados)
+      if (c.glb && c.state !== 'pounce') {
+        const s = g.surface, fx = Math.sin(c.yaw), fz = Math.cos(c.yaw), L = c.radius, W = c.radius * 0.6;
+        const pitch = -Math.atan2(s.heightAt(c.pos.x + fx * L, c.pos.z + fz * L) - s.heightAt(c.pos.x - fx * L, c.pos.z - fz * L), 2 * L);
+        const roll = Math.atan2(s.heightAt(c.pos.x + fz * W, c.pos.z - fx * W) - s.heightAt(c.pos.x - fz * W, c.pos.z + fx * W), 2 * W);
+        const k = Math.min(1, dt * 6);
+        c.tilt.x += (THREE.MathUtils.clamp(pitch, -0.5, 0.5) - c.tilt.x) * k;
+        c.tilt.z += (THREE.MathUtils.clamp(roll, -0.4, 0.4) - c.tilt.z) * k;
+      }
+      c.rig.root.rotation.set(c.glb ? c.tilt.x : 0, c.yaw, c.kind === 'aranha' ? Math.PI * c.k : c.glb ? c.tilt.z : 0);
       if (c.state === 'dead') c.rig.root.scale.setScalar(Math.max(0.01, shrink));
     }
     if (c.silk && c.silk.visible) {

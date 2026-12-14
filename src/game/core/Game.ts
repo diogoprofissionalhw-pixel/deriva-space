@@ -155,7 +155,8 @@ export class Game {
   private clock = new THREE.Clock();
   /** Lanterna do capacete: acende sozinha no escuro das cavernas. */
   private lamp = new THREE.PointLight(0xfff4e8, 0, 34, 1);
-  private lampK = 0;
+  /** Lanterna do capacete acesa (0..1): o caçador cristalino enxerga a luz. */
+  lampK = 0;
 
   constructor(container: HTMLElement) {
     this.renderer = new THREE.WebGLRenderer({ antialias: true });
