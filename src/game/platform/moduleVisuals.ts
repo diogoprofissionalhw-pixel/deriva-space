@@ -91,31 +91,9 @@ export function buildModuleVisual(type: ModuleId, glow: THREE.MeshStandardMateri
       g.userData.animate = (t: number) => { (lock.material as THREE.MeshStandardMaterial).emissiveIntensity = 1.2 + Math.sin(t * 2) * 0.8; };
       break;
     }
-    case 'capsula': {
-      add(mesh(new THREE.CapsuleGeometry(0.72, 0.8, 8, 24), white), 0, 1.15, 0);
-      const band = add(mesh(new THREE.TorusGeometry(0.74, 0.06, 8, 32), std(0xff8c1a, 0.3, 0.4)), 0, 1.15, 0);
-      band.rotation.x = Math.PI / 2;
-      const win = add(mesh(new THREE.CircleGeometry(0.32, 24), std(0x0b2a3a, 0.2, 0.1, { emissive: 0x2ec8ff, emissiveIntensity: 0.9 })), 0, 1.35, 0.735);
-      win.lookAt(win.position.clone().add(new THREE.Vector3(0, 0, 1)));
-      add(mesh(new THREE.TorusGeometry(0.34, 0.04, 8, 24), dark), 0, 1.35, 0.72);
-      add(mesh(new THREE.CylinderGeometry(0.02, 0.02, 0.6), dark), 0.3, 2.3, 0);
-      const beacon = add(mesh(new THREE.SphereGeometry(0.06, 10, 6), std(0x330000, 0, 0.5, { emissive: 0xff2030, emissiveIntensity: 2 })), 0.3, 2.62, 0);
-      for (const sx of [-1, 1]) add(mesh(new THREE.BoxGeometry(0.12, 0.5, 0.3), dark), sx * 0.8, 0.35, 0);
-      // medidor da energia limpa guardada (central de energia): 6 barras abaixo da janela
-      add(mesh(new RoundedBoxGeometry(0.62, 0.2, 0.06, 2, 0.02), dark), 0, 0.84, 0.69);
-      const cells: THREE.MeshStandardMaterial[] = [];
-      for (let i = 0; i < 6; i++) {
-        const m = std(0x08202a, 0.1, 0.4, { emissive: 0x2ee6ff, emissiveIntensity: 0 });
-        cells.push(m);
-        add(mesh(new THREE.BoxGeometry(0.07, 0.13, 0.02), m), -0.225 + i * 0.09, 0.84, 0.725);
-      }
-      g.userData.animate = (t: number, _eff: number, charge = 0) => {
-        (beacon.material as THREE.MeshStandardMaterial).emissiveIntensity = Math.sin(t * 4) > 0.6 ? 3 : 0.2;
-        const lit = charge * 6;
-        cells.forEach((m, i) => { const k = Math.min(1, Math.max(0, lit - i)); m.emissiveIntensity = k * 1.8 + (k > 0 && k < 1 ? Math.sin(t * 6) * 0.4 : 0); });
-      };
+    case 'capsula':
+      emergencyPod(g, glow);
       break;
-    }
     case 'fabricador':
       labBench(g, glow);
       break;
@@ -419,6 +397,210 @@ function haloTexture() {
   g.fillRect(0, 0, 64, 64);
   haloTex = new THREE.CanvasTexture(c);
   return haloTex;
+}
+
+/** Painel de análise das telas laterais da cápsula: grade, onda, barras e mostrador. */
+let podScreenTex: THREE.CanvasTexture | null = null;
+function podScreenTexture(accent: THREE.Color) {
+  if (podScreenTex) return podScreenTex;
+  const c = document.createElement('canvas');
+  c.width = 256; c.height = 192;
+  const g = c.getContext('2d')!;
+  const col = `#${accent.getHexString()}`;
+  g.fillStyle = '#04161a'; g.fillRect(0, 0, 256, 192);
+  g.strokeStyle = col; g.globalAlpha = 0.18; g.lineWidth = 1;
+  for (let x = 8; x < 256; x += 16) { g.beginPath(); g.moveTo(x, 6); g.lineTo(x, 186); g.stroke(); }
+  for (let y = 6; y < 192; y += 16) { g.beginPath(); g.moveTo(6, y); g.lineTo(250, y); g.stroke(); }
+  g.globalAlpha = 1; g.lineWidth = 2;
+  g.strokeRect(4, 4, 248, 184);
+  // onda do sinal vital da cápsula
+  g.beginPath();
+  for (let x = 12; x < 160; x++) {
+    const k = (x - 12) / 148;
+    const y = 52 + Math.sin(k * 18) * 10 * Math.sin(k * 3.2) + (Math.abs(k - 0.55) < 0.03 ? -26 : 0);
+    if (x === 12) g.moveTo(x, y); else g.lineTo(x, y);
+  }
+  g.stroke();
+  // barras de leitura
+  for (let i = 0; i < 9; i++) { const h = 14 + ((i * 37) % 41); g.globalAlpha = 0.45 + (i % 3) * 0.2; g.fillRect(14 + i * 16, 170 - h, 10, h); }
+  g.globalAlpha = 1;
+  // mostrador circular com ponteiro
+  g.beginPath(); g.arc(206, 66, 30, Math.PI * 0.75, Math.PI * 2.25); g.stroke();
+  g.lineWidth = 6; g.beginPath(); g.arc(206, 66, 30, Math.PI * 0.75, Math.PI * 1.9); g.stroke();
+  g.lineWidth = 2; g.font = 'bold 15px monospace'; g.fillStyle = col; g.textAlign = 'center';
+  g.fillText('O2', 206, 71);
+  g.textAlign = 'left'; g.font = '12px monospace';
+  for (let i = 0; i < 4; i++) { g.globalAlpha = 0.85 - i * 0.15; g.fillRect(176, 116 + i * 16, 30 + ((i * 23) % 40), 5); }
+  g.globalAlpha = 1;
+  g.fillText('SIS OK', 176, 182);
+  podScreenTex = new THREE.CanvasTexture(c);
+  podScreenTex.colorSpace = THREE.SRGBColorSpace;
+  return podScreenTex;
+}
+
+/**
+ * Cápsula de emergência (central de energia da plataforma), na paleta da bancada:
+ * casco branco, frisos cinza, detalhes grafite e luz verde-água. Desenhada primeiro no
+ * Blender (só para prévia) e montada aqui em geometria procedural, sem arquivos.
+ * Frente = +z: escotilha com vigia, medidor de 6 células e anéis de varredura em volta.
+ */
+function emergencyPod(g: THREE.Group, glow: THREE.MeshStandardMaterial) {
+  const root = new THREE.Group();
+  root.position.y = BASE;
+  g.add(root);
+  const accent = glow.emissive.clone();
+  const mat = (color: number, rough: number, metal = 0) => new THREE.MeshStandardMaterial({ color, roughness: rough, metalness: metal });
+  const M = {
+    shell: mat(0xe4e7ea, 0.5), trim: mat(0xc8cdd4, 0.55), groove: mat(0xa3aab4, 0.7),
+    dark: mat(0x48515c, 0.6), cream: mat(0xe9e3d6, 0.45), metal: mat(0xb8c0c8, 0.3, 0.5),
+    glass: new THREE.MeshStandardMaterial({ color: 0x1c232c, roughness: 0.15, metalness: 0.4, emissive: accent, emissiveIntensity: 0.18 }),
+  };
+  const holo = new THREE.MeshBasicMaterial({ color: accent, transparent: true, opacity: 0.55, blending: THREE.AdditiveBlending, depthWrite: false, side: THREE.DoubleSide });
+  const holoSoft = holo.clone(); holoSoft.opacity = 0.16;
+  const screenMat = new THREE.MeshBasicMaterial({ map: podScreenTexture(accent), color: 0xbfe9e2, toneMapped: false });
+  const scanMat = holo.clone(); scanMat.opacity = 0.35;
+  const put = <T extends THREE.Object3D>(o: T, x: number, y: number, z: number, parent: THREE.Object3D = root): T => { o.position.set(x, y, z); parent.add(o); return o; };
+  const m = (geo: THREE.BufferGeometry, material: THREE.Material, x: number, y: number, z: number, parent: THREE.Object3D = root) => put(new THREE.Mesh(geo, material), x, y, z, parent);
+  const rb = (w: number, h: number, d: number, r: number) => new RoundedBoxGeometry(w, h, d, 2, Math.min(r, Math.min(w, h, d) / 2 - 0.0005));
+  const box = (w: number, h: number, d: number) => new THREE.BoxGeometry(w, h, d);
+  const ring = (R: number, r: number, y: number, material: THREE.Material, seg = 64, parent: THREE.Object3D = root) => {
+    const t = m(new THREE.TorusGeometry(R, r, 8, seg), material, 0, y, 0, parent);
+    t.rotation.x = Math.PI / 2;
+    return t;
+  };
+  /** Gira um objeto para olhar para fora do eixo da cápsula, no ângulo `a` (0 = frente). */
+  const around = (o: THREE.Object3D, a: number, r: number, y: number) => { o.position.set(Math.sin(a) * r, y, Math.cos(a) * r); o.rotation.y = a; return o; };
+
+  // base: anel de acoplamento sobre o pedestal e quatro pernas de pouso
+  m(new THREE.CylinderGeometry(0.62, 0.66, 0.1, 40), M.dark, 0, 0.17, 0);
+  ring(0.6, 0.018, 0.225, M.cream, 48);
+  ring(0.5, 0.008, 0.226, glow, 48);
+  for (let k = 0; k < 4; k++) {
+    const a = Math.PI / 4 + k * Math.PI / 2;
+    const leg = around(new THREE.Group(), a, 0, 0);
+    root.add(leg);
+    const strut = m(rb(0.09, 0.5, 0.11, 0.025), M.trim, 0, 0.42, 0.66, leg);
+    strut.rotation.x = -0.32;
+    m(rb(0.18, 0.06, 0.24, 0.02), M.dark, 0, 0.15, 0.76, leg);
+    m(new THREE.CylinderGeometry(0.03, 0.03, 0.2, 10), M.metal, 0, 0.3, 0.7, leg).rotation.x = -0.32;
+  }
+
+  // casco: perfil de cápsula girado (fundo arredondado, corpo reto, cúpula)
+  const prof = [[0.001, 0.22], [0.38, 0.22], [0.55, 0.28], [0.66, 0.42], [0.7, 0.6], [0.7, 1.55], [0.66, 1.75], [0.56, 1.92], [0.4, 2.03], [0.001, 2.08]]
+    .map(([r, y]) => new THREE.Vector2(r, y));
+  m(new THREE.LatheGeometry(prof, 64), M.shell, 0, 0, 0);
+  // frisos do casco: anéis e costuras verticais (sem passar pela escotilha)
+  for (const y of [0.62, 1.53]) ring(0.703, 0.008, y, M.groove);
+  for (let k = 0; k < 12; k++) {
+    const a = k * Math.PI / 6;
+    if (Math.cos(a) > 0.8) continue;
+    around(m(box(0.008, 0.9, 0.008), M.groove, 0, 0, 0), a, 0.703, 1.08);
+  }
+  // cinta central com duas linhas de luz
+  m(new THREE.CylinderGeometry(0.725, 0.725, 0.18, 64, 1, true), M.trim, 0, 1.08, 0);
+  for (const y of [0.995, 1.165]) ring(0.73, 0.011, y, glow);
+  // respiros na cúpula
+  for (let k = 0; k < 6; k++) {
+    const a = Math.PI / 6 + k * Math.PI / 3;
+    const v = around(new THREE.Group(), a, 0.6, 1.82);
+    root.add(v);
+    v.rotation.x = -0.75;
+    m(rb(0.16, 0.08, 0.03, 0.012), M.dark, 0, 0, 0, v);
+    for (let i = 0; i < 3; i++) m(box(0.12, 0.008, 0.01), M.groove, 0, -0.022 + i * 0.022, 0.016, v);
+  }
+
+  // escotilha na frente: moldura, porta, vigia com retícula e maçaneta
+  m(rb(0.66, 1.3, 0.14, 0.05), M.trim, 0, 1.05, 0.66);
+  m(rb(0.56, 1.2, 0.04, 0.02), M.shell, 0, 1.05, 0.735);
+  m(box(0.5, 0.006, 0.01), M.groove, 0, 1.12, 0.757);
+  const port = put(new THREE.Group(), 0, 1.4, 0.76);
+  m(new THREE.TorusGeometry(0.2, 0.035, 12, 40), M.dark, 0, 0, 0, port);
+  m(new THREE.CircleGeometry(0.19, 40), M.glass, 0, 0, -0.005, port);
+  m(new THREE.TorusGeometry(0.13, 0.004, 6, 40), glow, 0, 0, 0.004, port);
+  m(box(0.24, 0.004, 0.002), holo, 0, 0, 0.006, port);
+  m(box(0.004, 0.24, 0.002), holo, 0, 0, 0.006, port);
+  for (let i = 0; i < 8; i++) {
+    const a = i * Math.PI / 4;
+    m(new THREE.CylinderGeometry(0.012, 0.012, 0.02, 8), M.metal, Math.cos(a) * 0.2, Math.sin(a) * 0.2, 0.03, port).rotation.x = Math.PI / 2;
+  }
+  const sweep = m(new THREE.RingGeometry(0.02, 0.17, 24, 1, 0, Math.PI / 5), holoSoft, 0, 0, 0.007, port);
+  m(rb(0.05, 0.22, 0.03, 0.012), M.dark, 0.22, 1.05, 0.77);
+
+  // medidor da energia limpa guardada (central de energia): 6 células abaixo da vigia
+  m(rb(0.44, 0.24, 0.02, 0.01), M.dark, 0, 0.8, 0.76);
+  m(box(0.3, 0.008, 0.004), glow, 0, 0.955, 0.758);
+  const cells: THREE.MeshStandardMaterial[] = [];
+  for (let i = 0; i < 6; i++) {
+    const cm = new THREE.MeshStandardMaterial({ color: 0x0a1f1d, roughness: 0.4, emissive: accent, emissiveIntensity: 0 });
+    cells.push(cm);
+    m(box(0.05, 0.15, 0.01), cm, -0.15 + i * 0.06, 0.8, 0.773);
+  }
+
+  // telas de análise nas laterais, com uma linha de varredura descendo
+  const scans: THREE.Mesh[] = [];
+  for (const sx of [-1, 1]) {
+    const side = around(new THREE.Group(), sx * Math.PI / 2, 0.7, 1.36);
+    root.add(side);
+    m(rb(0.52, 0.42, 0.06, 0.02), M.dark, 0, 0, 0.02, side);
+    m(new THREE.PlaneGeometry(0.46, 0.345), screenMat, 0, 0, 0.052, side);
+    scans.push(m(new THREE.PlaneGeometry(0.46, 0.012), scanMat, 0, 0, 0.055, side));
+    // sensor redondo embaixo da tela
+    const sensor = around(new THREE.Group(), sx * Math.PI / 2 - sx * 0.6, 0.7, 0.75);
+    root.add(sensor);
+    m(new THREE.CylinderGeometry(0.08, 0.09, 0.1, 20), M.dark, 0, 0, 0.04, sensor).rotation.x = Math.PI / 2;
+    m(new THREE.CircleGeometry(0.05, 20), glow, 0, 0, 0.092, sensor);
+  }
+  // atrás: rack de baterias com aletas
+  const back = around(new THREE.Group(), Math.PI, 0.68, 0.92);
+  root.add(back);
+  m(rb(0.5, 0.62, 0.14, 0.03), M.dark, 0, 0, 0.04, back);
+  for (let i = 0; i < 6; i++) m(box(0.4, 0.016, 0.012), M.groove, 0, -0.22 + i * 0.088, 0.115, back);
+  m(box(0.012, 0.5, 0.006), glow, 0.21, 0, 0.113, back);
+
+  // topo: colar de acoplamento, antena com farol e prato de sensor girando
+  m(new THREE.CylinderGeometry(0.3, 0.32, 0.08, 40), M.dark, 0, 2.08, 0);
+  m(new THREE.CylinderGeometry(0.2, 0.22, 0.07, 40), M.trim, 0, 2.15, 0);
+  ring(0.315, 0.01, 2.1, glow, 48);
+  m(new THREE.CylinderGeometry(0.014, 0.018, 0.42, 8), M.dark, 0.13, 2.38, -0.13);
+  const beaconMat = new THREE.MeshStandardMaterial({ color: 0x331a00, roughness: 0.5, emissive: 0xffb020, emissiveIntensity: 2 });
+  m(new THREE.SphereGeometry(0.04, 12, 8), beaconMat, 0.13, 2.6, -0.13);
+  const dishArm = put(new THREE.Group(), -0.16, 2.18, 0.06);
+  m(new THREE.CylinderGeometry(0.02, 0.025, 0.14, 8), M.dark, 0, 0.07, 0, dishArm);
+  const dish = m(new THREE.SphereGeometry(0.14, 20, 8, 0, Math.PI * 2, 0, Math.PI / 3.2), M.cream, 0, 0.26, 0.02, dishArm);
+  dish.material = M.cream.clone(); (dish.material as THREE.MeshStandardMaterial).side = THREE.DoubleSide;
+  dish.rotation.x = Math.PI - 0.9;
+  m(new THREE.CylinderGeometry(0.006, 0.006, 0.12, 6), M.dark, 0, 0.22, 0.06, dishArm).rotation.x = 0.68;
+
+  // anéis de varredura holográficos com marcas de escala
+  const scanners: THREE.Group[] = [];
+  for (const [y, tilt, R] of [[1.08, 0, 0.92], [1.62, 0.28, 0.86]]) {
+    const s = put(new THREE.Group(), 0, y, 0);
+    s.rotation.x = tilt;
+    const spin = put(new THREE.Group(), 0, 0, 0, s);
+    ring(R, 0.004, 0, holo, 96, spin);
+    for (let i = 0; i < 24; i++) {
+      const a = i * Math.PI / 12, long = i % 6 === 0;
+      const tick = m(box(long ? 0.07 : 0.035, 0.004, 0.006), holo, Math.cos(a) * (R - 0.03), 0, Math.sin(a) * (R - 0.03), spin);
+      tick.rotation.y = -a;
+    }
+    // arco grosso que dá a leitura do giro
+    const arc = m(new THREE.TorusGeometry(R, 0.012, 6, 32, Math.PI / 4), holo, 0, 0, 0, spin);
+    arc.rotation.x = Math.PI / 2;
+    scanners.push(spin);
+  }
+
+  g.userData.animate = (t: number, eff: number, charge = 0) => {
+    beaconMat.emissiveIntensity = Math.sin(t * 4) > 0.6 ? 3 : 0.2;
+    const lit = charge * 6;
+    cells.forEach((c, i) => { const k = Math.min(1, Math.max(0, lit - i)); c.emissiveIntensity = k * 1.8 + (k > 0 && k < 1 ? Math.sin(t * 6) * 0.4 : 0); });
+    scanners[0].rotation.y = t * 0.35 * eff;
+    scanners[1].rotation.y = -t * 0.22 * eff;
+    sweep.rotation.z = -t * 1.6;
+    dishArm.rotation.y = Math.sin(t * 0.4) * 1.2;
+    const sy = ((t * 0.25) % 1) * 0.33 - 0.165;
+    for (const s of scans) s.position.y = -sy;
+    holo.opacity = 0.35 + 0.2 * eff;
+  };
 }
 
 /**
