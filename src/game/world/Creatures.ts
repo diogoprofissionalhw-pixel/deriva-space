@@ -6,6 +6,7 @@ import { shadeObject } from './caveLight';
 import { buildMimic, buildScorpion, buildSpider, buildWorm, collectMats, WORM_SEGS, WORM_SPACING, type Rig } from './creatureModels';
 import { oreObject } from './Surface';
 import { itemName } from '../resources/items';
+import { faunaRig, hasFauna, type FaunaState } from './vesperFaunaRig';
 
 /**
  * Bichos das cavernas. Quem hospeda simula (sentir, perseguir, atacar, desistir);
@@ -17,12 +18,17 @@ import { itemName } from '../resources/items';
  *    perto demais fazem ele mostrar as patas e atacar.
  *  - Aranha-de-gelo (Hydra): pendurada no teto, cai em cima de quem passa embaixo.
  *  - Escorpião-lume (Vesper): patrulha as salas.
+ *  - Vesper 2.0 (só com o pacote do Blender, `vesperPack`), na superfície:
+ *    Paco-de-Vesper (manso, em bandos nos pés frutíferos, foge), Caçador
+ *    Cristalino (em pares na beira da mata, persegue e dá o bote de 6 m) e
+ *    Escaravelho-Núcleo (manso, cava; se apanhar ou alguém chegar muito perto,
+ *    investe; fechado na defesa leva 1/4 do dano).
  * Todos perdem o interesse (agro) quando o jogador se afasta além do alcance
  * (`leash`) ou sai da caverna, e voltam para casa.
  */
-export type CreatureKind = 'minhocao' | 'mimico' | 'aranha' | 'escorpiao';
-type State = 'hidden' | 'tunnel' | 'emerge' | 'disguised' | 'reveal' | 'ceiling' | 'drop' | 'idle' | 'chase' | 'return' | 'burrow' | 'climb' | 'dead';
-const STATES: State[] = ['hidden', 'tunnel', 'emerge', 'disguised', 'reveal', 'ceiling', 'drop', 'idle', 'chase', 'return', 'burrow', 'climb', 'dead'];
+export type CreatureKind = 'minhocao' | 'mimico' | 'aranha' | 'escorpiao' | 'cacador' | 'escaravelho' | 'paco';
+type State = 'hidden' | 'tunnel' | 'emerge' | 'disguised' | 'reveal' | 'ceiling' | 'drop' | 'idle' | 'chase' | 'return' | 'burrow' | 'climb' | 'dead' | 'graze' | 'flee' | 'pounce' | 'guard';
+const STATES: State[] = ['hidden', 'tunnel', 'emerge', 'disguised', 'reveal', 'ceiling', 'drop', 'idle', 'chase', 'return', 'burrow', 'climb', 'dead', 'graze', 'flee', 'pounce', 'guard'];
 /** Estados em que o bicho não aparece (embaixo da terra). */
 const UNDER = new Set<State>(['hidden', 'tunnel']);
 
@@ -49,6 +55,11 @@ interface Spec {
   /** Folga mínima até a parede (0..1 da máscara da caverna). */
   wall: number;
   dica: string;
+  /** Duração do golpe e momento em que ele acerta (s); padrão 0,6 e 0,28. */
+  atkDur?: number;
+  atkHit?: number;
+  /** Velocidade andando à toa (m/s). */
+  walk?: number;
 }
 
 export const CREATURE_SPEC: Record<CreatureKind, Spec> = {
@@ -56,12 +67,21 @@ export const CREATURE_SPEC: Record<CreatureKind, Spec> = {
   mimico: { nome: 'Mímico', hp: 100, speed: 5.4, dmg: 10, cd: 1.3, reach: 2.7, sense: 2.6, leash: 22, radius: 1.0, respawn: 240, loot: {}, blood: 0xff8a1f, wall: 0.55, dica: 'imita minério. Derrotado, solta o minério que imitava.' },
   aranha: { nome: 'Aranha-de-gelo', hp: 70, speed: 6, dmg: 8, cd: 1, reach: 2.8, sense: 12, leash: 24, radius: 1.2, respawn: 200, loot: { gelo: 3, cristal: 1 }, blood: 0x9fe8ff, wall: 0.55, dica: 'fica no teto e cai em quem passa embaixo. Frágil.' },
   escorpiao: { nome: 'Escorpião-lume', hp: 120, speed: 5.2, dmg: 14, cd: 1.6, reach: 3, sense: 15, leash: 25, radius: 1.3, respawn: 220, loot: { nucleo: 1, cristal: 2 }, blood: 0x3fffd8, wall: 0.55, dica: 'patrulha as salas. Ferrão forte, mas lento.' },
+  cacador: { nome: 'Caçador Cristalino', hp: 160, speed: 7.4, dmg: 18, cd: 1.4, reach: 2.6, sense: 24, leash: 32, radius: 1.1, respawn: 300, loot: { cristal: 2 }, blood: 0x7dffea, wall: 0, dica: 'caça em pares na beira da mata e dá um bote de 6 m. Corre mais que você: lute ou se esconda na nave.', atkDur: 0.83, atkHit: 0.42, walk: 1.8 },
+  escaravelho: { nome: 'Escaravelho-Núcleo', hp: 220, speed: 3.4, dmg: 20, cd: 2.4, reach: 2.6, sense: 2.5, leash: 18, radius: 1.2, respawn: 300, loot: { nucleo: 2, cristal: 2 }, blood: 0xff3fd8, wall: 0, dica: 'manso: cava atrás de minério. Se apanhar, investe; fechado na carapaça leva só 1/4 do dano.', atkDur: 1.33, atkHit: 0.62, walk: 0.86 },
+  paco: { nome: 'Paco-de-Vesper', hp: 300, speed: 7, dmg: 0, cd: 1, reach: 0, sense: 9, leash: 0, radius: 1.4, respawn: 300, loot: {}, blood: 0xff7ae6, wall: 0, dica: 'manso: anda em bando nos pés frutíferos e foge de quem chega perto (e dos caçadores).', walk: 1.4 },
 };
+
+/** Bichos da superfície (Vesper 2.0): andam fora das cavernas. */
+const SURFACE = new Set<CreatureKind>(['cacador', 'escaravelho', 'paco']);
 
 export interface Creature extends Target {
   kind: CreatureKind;
   spec: Spec;
-  cave: Cave;
+  /** Caverna onde mora (nulo: bicho da superfície). */
+  cave: Cave | null;
+  /** Modelo do pacote do Blender (animações de verdade; morre mais devagar). */
+  glb: boolean;
   rig: Rig;
   /** Minhocão: segmentos (o primeiro é a cabeça, que é o `object`). */
   segs: THREE.Group[] | null;
@@ -177,13 +197,58 @@ export class Creatures implements TargetSource {
         this.add(id++, 'mimico', cave, spot(Math.floor(R() * rooms.length), 0.75), R, item);
       }
     }
+    if (p.id === 'vesper') this.surfaceFauna(id);
   }
 
-  private add(id: number, kind: CreatureKind, cave: Cave, home: THREE.Vector3, R: () => number, item = '') {
-    const spec = CREATURE_SPEC[kind];
+  /**
+   * Fauna de Vesper 2.0 na superfície (só os bichos cujo modelo carregou): bandos
+   * de 3 a 5 pacos em 4 pés frutíferos, 2 pares de caçadores na beira da mata, longe
+   * do pouso, e 4 escaravelhos soltos. Sorteio pela semente do lugar.
+   */
+  private surfaceFauna(id: number) {
+    const s = this.game.surface;
+    const R = rng(s.site * 13 + 5);
+    const pad = s.pad;
+    const far = (x: number, z: number, d: number) => !pad || Math.hypot(x - pad.x, z - pad.z) > d;
+    const at = (x: number, z: number) => new THREE.Vector3(x, s.heightAt(x, z), z);
+    const near = (cx: number, cz: number, r0: number, r1: number) => {
+      for (let n = 0; n < 20; n++) {
+        const a = R() * Math.PI * 2, d = r0 + R() * (r1 - r0);
+        const x = cx + Math.cos(a) * d, z = cz + Math.sin(a) * d;
+        if (s.walkable(x, z, 2)) return at(x, z);
+      }
+      return null;
+    };
+    const trees = [...s.fruitTrees];
+    for (let i = trees.length - 1; i > 0; i--) { const j = Math.floor(R() * (i + 1)); [trees[i], trees[j]] = [trees[j], trees[i]]; }
+    if (hasFauna('paco')) for (const t of trees.filter((t) => far(t.x, t.z, 30)).slice(0, 4)) {
+      const n = 3 + Math.floor(R() * 3);
+      for (let k = 0; k < n; k++) { const h = near(t.x, t.z, 3, 9); if (h) this.add(id++, 'paco', null, h, R); }
+    }
+    if (hasFauna('cacador')) for (const t of trees.filter((t) => far(t.x, t.z, 70)).slice(4, 6)) {
+      const h = near(t.x, t.z, 12, 18);
+      if (!h) continue;
+      this.add(id++, 'cacador', null, h, R);
+      const h2 = near(h.x, h.z, 3, 5);
+      if (h2) this.add(id++, 'cacador', null, h2, R);
+    }
+    if (hasFauna('escaravelho')) for (let k = 0, tries = 0; k < 4 && tries < 40; tries++) {
+      const cx = pad?.x ?? this.game.player.position.x, cz = pad?.z ?? this.game.player.position.z;
+      const h = near(cx, cz, 40, 160);
+      if (h) { this.add(id++, 'escaravelho', null, h, R); k++; }
+    }
+  }
+
+  private add(id: number, kind: CreatureKind, cave: Cave | null, home: THREE.Vector3, R: () => number, item = '') {
+    let spec = CREATURE_SPEC[kind];
     let rig: Rig;
     let segs: THREE.Group[] | null = null;
-    if (kind === 'minhocao') { const w = buildWorm(); rig = w; segs = w.segs; }
+    // Vesper 2.0: modelos do Blender (o escorpião ganha o ritmo do ferrão do pacote)
+    const glbRig = kind === 'escorpiao' || SURFACE.has(kind) ? faunaRig(kind as 'escorpiao' | 'cacador' | 'escaravelho' | 'paco') : null;
+    if (glbRig && kind === 'escorpiao') spec = { ...spec, cd: 2.4, reach: 3.2, radius: 1.5, atkDur: 1.5, atkHit: 0.75, walk: 1.74 };
+    if (glbRig) rig = glbRig;
+    else if (SURFACE.has(kind)) return;
+    else if (kind === 'minhocao') { const w = buildWorm(); rig = w; segs = w.segs; }
     else if (kind === 'aranha') rig = buildSpider();
     else if (kind === 'escorpiao') rig = buildScorpion();
     else {
@@ -215,7 +280,7 @@ export class Creatures implements TargetSource {
     const c: Creature = {
       object: segs ? segs[0] : rig.root, velocity: new THREE.Vector3(), radius: spec.radius, label: spec.nome,
       hookable: false, hooked: false, loot: kind === 'mimico' ? { [item]: 4 } : { ...spec.loot }, dead: false, id, creature: true,
-      kind, spec, cave, rig, segs, pos: (segs ? segs[0] : rig.root).position, home: home.clone(), start, state: start, st: 0, hp: spec.hp, yaw: R() * Math.PI * 2, speed: 0,
+      kind, spec, cave, glb: !!glbRig, rig, segs, pos: (segs ? segs[0] : rig.root).position, home: home.clone(), start, state: start, st: 0, hp: spec.hp, yaw: R() * Math.PI * 2, speed: 0,
       atk: 0, atkT: -1, hitDone: false, cd: 0, k: 0, flash: 0, stun: 0, deadK: 0, occU,
       base: mats.map((m) => ({ m, e: m.emissive.clone(), i: m.emissiveIntensity })),
       prey: null, way: null, wayT: 0, rest: 0, vy: 0, dustT: 0, trail: [], respawn: 0, item, silk,
@@ -263,7 +328,7 @@ export class Creatures implements TargetSource {
 
   private ceilingAt(c: Creature, x: number, z: number) {
     const s = this.game.surface;
-    const smp = s.caves.sample(c.cave, x, z);
+    const smp = s.caves.sample(c.cave!, x, z);
     return s.heightAt(x, z) + smp.room * ceilK(smp.m);
   }
 
@@ -279,6 +344,8 @@ export class Creatures implements TargetSource {
   /** Ainda dentro do vão desta caverna (vale a rampa da boca)? */
   private inside(c: Creature, p: THREE.Vector3) {
     const s = this.game.surface;
+    // bicho da superfície: vale fora das cavernas, perto de onde ele mora
+    if (!c.cave) return !s.insideCave(p) && flat(p, c.home) < 70;
     const smp = s.caves.sample(c.cave, p.x, p.z);
     if (smp.m < 0.2) return false;
     const F = s.heightAt(p.x, p.z);
@@ -290,6 +357,7 @@ export class Creatures implements TargetSource {
     let best: Prey | null = null, bd = range;
     for (const p of preys) {
       if (this.game.surface.insideCave(p.body) !== c.cave) continue;
+      if (!c.cave && Math.abs(p.body.y - c.pos.y) > 6) continue;
       const d = flatOnly ? flat(p.body, c.pos) : p.body.distanceTo(c.pos);
       if (d < bd) { bd = d; best = p; }
     }
@@ -319,10 +387,11 @@ export class Creatures implements TargetSource {
     if (c.state !== 'disguised') { c.hooked = false; c.netted = false; }
     const prey = c.prey ? preys.find((p) => p.id === c.prey) ?? null : null;
     const heal = (rate: number) => { c.hp = Math.min(sp.hp, c.hp + rate * dt); };
+    if (!c.cave && c.state !== 'dead') { this.thinkSurface(c, dt, preys, prey, heal); this.swing(c, dt, prey); return; }
 
     switch (c.state) {
       case 'dead':
-        c.deadK = Math.min(1, c.deadK + dt / 1.2);
+        c.deadK = Math.min(1, c.deadK + dt / (c.glb ? 3 : 1.2));
         c.respawn -= dt;
         if (c.respawn <= 0 && !preys.some((p) => flat(p.body, c.home) < 35)) this.reset(c);
         return;
@@ -333,7 +402,7 @@ export class Creatures implements TargetSource {
         // passeia devagar por baixo das salas
         c.wayT -= dt;
         if (!c.way || c.wayT <= 0) {
-          const r = c.cave.rooms[Math.floor(Math.random() * c.cave.rooms.length)];
+          const r = c.cave!.rooms[Math.floor(Math.random() * c.cave!.rooms.length)];
           c.way = { x: r.x, z: r.z, direct: true };
           c.wayT = 20 + Math.random() * 20;
         }
@@ -362,7 +431,7 @@ export class Creatures implements TargetSource {
       case 'burrow': {
         const F = s.heightAt(c.pos.x, c.pos.z);
         const fx = Math.sin(c.yaw), fz = Math.cos(c.yaw);
-        if (s.caves.sample(c.cave, c.pos.x + fx, c.pos.z + fz).m > sp.wall) { c.pos.x += fx * 3 * dt; c.pos.z += fz * 3 * dt; }
+        if (s.caves.sample(c.cave!, c.pos.x + fx, c.pos.z + fz).m > sp.wall) { c.pos.x += fx * 3 * dt; c.pos.z += fz * 3 * dt; }
         c.pos.y = Math.max(F - 6, c.pos.y - dt * (2 + c.st * 4));
         c.dustT -= dt;
         if (c.dustT <= 0 && c.st < 1) { c.dustT = 0.2; this.dust(c, c.pos.x, F, c.pos.z, 14); }
@@ -430,7 +499,7 @@ export class Creatures implements TargetSource {
           if (Math.random() < 0.7) for (let n = 0; n < 8; n++) {
             const a = Math.random() * Math.PI * 2, d = 2 + Math.random() * 7;
             const x = c.home.x + Math.cos(a) * d, z = c.home.z + Math.sin(a) * d;
-            if (s.caves.sample(c.cave, x, z).m >= 0.75) { c.way = { x, z, direct: true }; break; }
+            if (s.caves.sample(c.cave!, x, z).m >= 0.75) { c.way = { x, z, direct: true }; break; }
           }
         }
         if (c.way && Math.hypot(c.way.x - c.pos.x, c.way.z - c.pos.z) > 0.4) this.walk(c, c.way.x, c.way.z, 1.5, dt);
@@ -480,15 +549,139 @@ export class Creatures implements TargetSource {
       }
     }
 
-    // ataque: o golpe vale no meio da animação, se a presa ainda estiver perto
-    if (c.atkT >= 0) {
-      c.atkT += dt;
-      c.atk = Math.sin(Math.PI * Math.min(1, c.atkT / 0.6));
-      if (!c.hitDone && c.atkT >= 0.28) {
-        c.hitDone = true;
-        if (prey && flat(c.pos, prey.body) < sp.reach + 0.5 && Math.abs(prey.body.y - (c.pos.y + 0.6)) < 2.8) this.bite(c, prey);
+    this.swing(c, dt, prey);
+  }
+
+  /** Ataque: o golpe vale no meio da animação, se a presa ainda estiver perto. */
+  private swing(c: Creature, dt: number, prey: Prey | null) {
+    if (c.atkT < 0) return;
+    const sp = c.spec, dur = sp.atkDur ?? 0.6;
+    c.atkT += dt;
+    c.atk = Math.max(0.01, Math.sin(Math.PI * Math.min(1, c.atkT / dur)));
+    if (!c.hitDone && c.atkT >= (sp.atkHit ?? 0.28)) {
+      c.hitDone = true;
+      if (prey && flat(c.pos, prey.body) < sp.reach + 0.5 && Math.abs(prey.body.y - (c.pos.y + 0.6)) < 2.8) this.bite(c, prey);
+    }
+    if (c.atkT >= dur) { c.atkT = -1; c.atk = 0; }
+  }
+
+  /** Bichos da superfície de Vesper 2.0 (paco, caçador, escaravelho). */
+  private thinkSurface(c: Creature, dt: number, preys: Prey[], prey: Prey | null, heal: (r: number) => void) {
+    const sp = c.spec, walk = sp.walk ?? 1.5;
+    const s = this.game.surface;
+    const wander = (radius: number) => {
+      c.wayT -= dt;
+      if (!c.way || c.wayT <= 0) {
+        c.wayT = 4 + Math.random() * 5;
+        c.way = null;
+        if (Math.random() < 0.65) for (let n = 0; n < 8; n++) {
+          const a = Math.random() * Math.PI * 2, d = Math.random() * radius;
+          const x = c.home.x + Math.cos(a) * d, z = c.home.z + Math.sin(a) * d;
+          if (s.walkable(x, z, 2)) { c.way = { x, z, direct: true }; break; }
+        }
+        // às vezes para e come (paco) ou cava (escaravelho)
+        else if (c.kind !== 'cacador' && Math.random() < 0.6) { this.set(c, 'graze'); return; }
       }
-      if (c.atkT >= 0.6) { c.atkT = -1; c.atk = 0; }
+      if (c.way && Math.hypot(c.way.x - c.pos.x, c.way.z - c.pos.z) > 0.5) this.walk(c, c.way.x, c.way.z, walk, dt);
+      else c.speed = 0;
+    };
+    // o bando foge junto: de quem chega perto e dos caçadores
+    const scare = (): THREE.Vector3 | null => {
+      const p = this.sense(c, preys, sp.sense);
+      if (p) return p.body;
+      const h = this.list.find((o) => o.kind === 'cacador' && o.state !== 'dead' && flat(o.pos, c.pos) < 16);
+      return h ? h.pos : null;
+    };
+    const flee = (from: THREE.Vector3) => {
+      for (const o of this.list) {
+        if (o.kind !== 'paco' || o.state === 'dead' || o.state === 'flee' || flat(o.pos, c.pos) > 14) continue;
+        const dx = o.pos.x - from.x, dz = o.pos.z - from.z, l = Math.hypot(dx, dz) || 1;
+        this.set(o, 'flee');
+        o.way = { x: o.pos.x + (dx / l) * 30, z: o.pos.z + (dz / l) * 30, direct: true };
+      }
+    };
+    switch (c.state) {
+      case 'idle':
+      case 'graze': {
+        heal(4);
+        if (c.kind === 'paco') { const f = scare(); if (f) { flee(f); return; } }
+        else {
+          const p = this.sense(c, preys, sp.sense);
+          if (p) {
+            c.prey = p.id;
+            this.set(c, 'chase');
+            if (c.kind === 'cacador') this.notify(c, 'Um caçador cristalino está caçando você!');
+            else this.notify(c, 'Você chegou perto demais da toca do escaravelho!', 'warn');
+            return;
+          }
+        }
+        if (c.state === 'graze') { c.speed = 0; if (c.st > 4 + (c.id! % 3)) this.set(c, 'idle'); return; }
+        wander(c.kind === 'cacador' ? 14 : c.kind === 'paco' ? 7 : 9);
+        return;
+      }
+      case 'flee': {
+        // ergue a cabeça (alerta) e dispara para longe
+        if (c.st < 0.5 || !c.way) { c.speed = 0; return; }
+        this.walk(c, c.way.x, c.way.z, sp.speed, dt);
+        if (c.st > 4.5 || Math.hypot(c.way.x - c.pos.x, c.way.z - c.pos.z) < 1) this.set(c, 'return');
+        return;
+      }
+      case 'return': {
+        heal(3);
+        if (c.kind === 'paco') { const f = c.st > 1 ? scare() : null; if (f) { flee(f); return; } }
+        else if (c.st > 1.5) { const p = this.sense(c, preys, Math.min(sp.sense, 12)); if (p) { c.prey = p.id; this.set(c, 'chase'); return; } }
+        this.walk(c, c.home.x, c.home.z, walk * 1.6, dt);
+        if (flat(c.pos, c.home) < 1 || c.st > 40) { this.set(c, 'idle'); c.speed = 0; }
+        return;
+      }
+      case 'guard': {
+        // escaravelho fechado na carapaça
+        c.speed = 0;
+        if (c.st > 2) this.set(c, prey ? 'chase' : 'return');
+        return;
+      }
+      case 'pounce': {
+        // bote do caçador: agacha (0,42 s), voa 0,87 s numa parábola de 0,9 m e cai
+        const w = c.way;
+        if (!w) { this.set(c, 'chase'); return; }
+        const t = c.st - 0.42;
+        if (t < 0) { c.speed = 0; if (prey) c.yaw = turn(c.yaw, Math.atan2(prey.body.x - c.pos.x, prey.body.z - c.pos.z), dt * 8); return; }
+        const k = Math.min(1, t / 0.87);
+        const ox = (c.goal.x), oz = (c.goal.z);
+        const nx = ox + (w.x - ox) * k, nz = oz + (w.z - oz) * k;
+        c.speed = Math.hypot(w.x - ox, w.z - oz) / 0.87;
+        c.pos.set(nx, s.heightAt(nx, nz) + 3.6 * k * (1 - k), nz);
+        if (k >= 1) {
+          if (prey && flat(c.pos, prey.body) < sp.reach + 0.6 && Math.abs(prey.body.y - c.pos.y) < 2.5) this.bite(c, prey);
+          c.cd = 2.2;
+          this.set(c, 'chase');
+        }
+        return;
+      }
+      case 'chase': {
+        if (!prey || !this.inside(c, prey.body) || prey.body.distanceTo(c.pos) > sp.leash || flat(c.pos, c.home) > 50) {
+          if (prey) this.notify(c, `${sp.nome} perdeu você de vista`, 'info');
+          this.lose(c);
+          return;
+        }
+        const d = flat(c.pos, prey.body);
+        if (prey.id === 'me') this.threat = Math.max(this.threat, d < 25 ? 1 : 0.6);
+        if (c.kind === 'cacador' && c.atkT < 0 && c.cd <= 0 && d > 3.2 && d < 7.5) {
+          // bote: guarda de onde saiu em `goal` (o convidado recebe a posição pronta)
+          const l = d || 1, jump = Math.min(6.5, d - 1.2);
+          c.goal.copy(c.pos);
+          c.way = { x: c.pos.x + ((prey.body.x - c.pos.x) / l) * jump, z: c.pos.z + ((prey.body.z - c.pos.z) / l) * jump, direct: true };
+          c.state = 'pounce'; c.st = 0;
+          return;
+        }
+        if (c.atkT < 0 && c.cd <= 0 && d < sp.reach) { c.atkT = 0; c.hitDone = false; c.cd = sp.cd; }
+        if (c.stun > 0) c.speed = 0;
+        else if (d > Math.max(sp.reach * 0.6, c.radius + 0.6)) this.walk(c, prey.body.x, prey.body.z, c.atkT >= 0 ? sp.speed * 0.3 : sp.speed, dt);
+        else { c.speed = 0; c.yaw = turn(c.yaw, Math.atan2(prey.body.x - c.pos.x, prey.body.z - c.pos.z), dt * 8); }
+        return;
+      }
+      default:
+        this.set(c, 'idle');
     }
   }
 
@@ -530,7 +723,7 @@ export class Creatures implements TargetSource {
   /** Onde o minhocão sai do chão: uns 5 m na frente da presa, do lado de dentro da sala. */
   private emergeSpot(c: Creature, p: THREE.Vector3) {
     const caves = this.game.surface.caves;
-    const rooms = c.cave.rooms;
+    const rooms = c.cave!.rooms;
     let room = rooms[0], bd = Infinity;
     for (const r of rooms) { const d = Math.hypot(p.x - r.x, p.z - r.z) / r.r; if (d < bd) { bd = d; room = r; } }
     let dx = room.x - p.x, dz = room.z - p.z;
@@ -539,7 +732,7 @@ export class Creatures implements TargetSource {
     if (len < 0.01) return { x: p.x, z: p.z };
     const k = Math.min(5, len) / len;
     const x = p.x + dx * k, z = p.z + dz * k;
-    return caves.sample(c.cave, x, z).m >= 0.6 ? { x, z } : { x: room.x, z: room.z };
+    return caves.sample(c.cave!, x, z).m >= 0.6 ? { x, z } : { x: room.x, z: room.z };
   }
 
   private emerge(c: Creature) {
@@ -601,20 +794,20 @@ export class Creatures implements TargetSource {
     const n = Math.ceil(Math.hypot(bx - ax, bz - az) / 1.5);
     for (let i = 1; i < n; i++) {
       const t = i / n;
-      if (caves.sample(c.cave, ax + (bx - ax) * t, az + (bz - az) * t).m < 0.45) return false;
+      if (caves.sample(c.cave!, ax + (bx - ax) * t, az + (bz - az) * t).m < 0.45) return false;
     }
     return true;
   }
 
   private roomOf(c: Creature, x: number, z: number) {
     let best = 0, bd = Infinity;
-    c.cave.rooms.forEach((r, i) => { const d = Math.hypot(x - r.x, z - r.z) / r.r; if (d < bd) { bd = d; best = i; } });
+    c.cave!.rooms.forEach((r, i) => { const d = Math.hypot(x - r.x, z - r.z) / r.r; if (d < bd) { bd = d; best = i; } });
     return best;
   }
 
   private route(c: Creature, tx: number, tz: number): { x: number; z: number; direct: boolean } {
     const p = c.pos;
-    if (this.lineClear(c, p.x, p.z, tx, tz)) return { x: tx, z: tz, direct: true };
+    if (!c.cave || this.lineClear(c, p.x, p.z, tx, tz)) return { x: tx, z: tz, direct: true };
     const rooms = c.cave.rooms;
     const mine = this.roomOf(c, p.x, p.z), theirs = this.roomOf(c, tx, tz);
     if (mine !== theirs) {
@@ -636,7 +829,17 @@ export class Creatures implements TargetSource {
     const step = Math.min(d, speed * dt);
     let nx = p.x + dx * step, nz = p.z + dz * step;
     const lim = c.spec.wall;
-    if (caves.sample(c.cave, nx, nz).m < lim) {
+    if (!c.cave) {
+      // superfície: desvia das bocas de caverna e da plataforma (tenta 45° e 90° para os lados)
+      if (!s.walkable(nx, nz, 1.5)) {
+        let ok = false;
+        for (const a of [0.8, -0.8, 1.6, -1.6]) {
+          const ux = dx * Math.cos(a) - dz * Math.sin(a), uz = dx * Math.sin(a) + dz * Math.cos(a);
+          if (s.walkable(p.x + ux * step, p.z + uz * step, 1.5)) { nx = p.x + ux * step; nz = p.z + uz * step; ok = true; break; }
+        }
+        if (!ok) { c.speed = 0; return; }
+      }
+    } else if (caves.sample(c.cave, nx, nz).m < lim) {
       const e = 0.5;
       const gx = caves.sample(c.cave, p.x + e, p.z).m - caves.sample(c.cave, p.x - e, p.z).m;
       const gz = caves.sample(c.cave, p.x, p.z + e).m - caves.sample(c.cave, p.x, p.z - e).m;
@@ -661,17 +864,31 @@ export class Creatures implements TargetSource {
     if (c.state === 'disguised') { this.reveal(c, who); if (dmg <= 0) return; }
     if (c.state === 'ceiling') { c.prey = who; c.vy = 0; this.set(c, 'drop'); }
     if (dmg <= 0) return;
+    // escaravelho fechado na carapaça: 1/4 do dano
+    if (c.state === 'guard') dmg *= 0.25;
     c.hp -= dmg;
     c.flash = 1;
     const at = c.pos.clone().add(new THREE.Vector3(0, c.kind === 'minhocao' ? 0 : 0.8, 0));
     this.game.effects.burst(at, c.spec.blood, 16, 4, 0.5, 0.28);
     // quem bate vira a presa
-    if (c.state === 'idle' || c.state === 'return' || c.state === 'climb' || (c.state === 'chase' && !c.prey)) { c.prey = who; this.set(c, 'chase'); }
-    if (c.kind !== 'minhocao') {
+    const calm = c.state === 'idle' || c.state === 'return' || c.state === 'climb' || c.state === 'graze' || (c.state === 'chase' && !c.prey);
+    if (c.kind === 'paco') {
+      // o paco não briga: o bando foge de quem bateu
+      if (c.state !== 'flee') for (const o of this.list) {
+        if (o.kind !== 'paco' || o.state === 'dead' || flat(o.pos, c.pos) > 14) continue;
+        const dx = o.pos.x - from.x, dz = o.pos.z - from.z, l = Math.hypot(dx, dz) || 1;
+        this.set(o, 'flee');
+        o.way = { x: o.pos.x + (dx / l) * 30, z: o.pos.z + (dz / l) * 30, direct: true };
+      }
+    } else if (c.kind === 'escaravelho' && c.state !== 'guard' && Math.random() < 0.35) { c.prey = who; this.set(c, 'guard'); }
+    else if (calm) { c.prey = who; this.set(c, 'chase'); }
+    if (c.kind !== 'minhocao' && c.state !== 'pounce') {
       // recuo
+      const s = this.game.surface;
       const dx = c.pos.x - from.x, dz = c.pos.z - from.z, l = Math.hypot(dx, dz) || 1;
       const nx = c.pos.x + (dx / l) * 0.9, nz = c.pos.z + (dz / l) * 0.9;
-      if (c.state === 'chase' && this.game.surface.caves.sample(c.cave, nx, nz).m >= c.spec.wall) { c.pos.x = nx; c.pos.z = nz; c.pos.y = this.game.surface.heightAt(nx, nz); }
+      const room = c.cave ? s.caves.sample(c.cave, nx, nz).m >= c.spec.wall : s.walkable(nx, nz, 1);
+      if (c.state === 'chase' && room) { c.pos.x = nx; c.pos.z = nz; c.pos.y = s.heightAt(nx, nz); }
       c.stun = 0.3;
     } else c.stun = 0.15;
     this.flags(c);
@@ -756,7 +973,7 @@ export class Creatures implements TargetSource {
       else c.pos.set(c.goal.x, c.pos.y + (c.goal.y - c.pos.y) * Math.min(1, dt * 10), c.goal.z);
       c.yaw = turn(c.yaw, c.goalYaw, dt * 10);
       c.speed += (Math.hypot(c.pos.x - px, c.pos.z - pz) / Math.max(dt, 1e-4) - c.speed) * Math.min(1, dt * 8);
-      if (c.state === 'dead') c.deadK = Math.min(1, c.deadK + dt / 1.2);
+      if (c.state === 'dead') c.deadK = Math.min(1, c.deadK + dt / (c.glb ? 3 : 1.2));
       if (c.state === 'tunnel') this.rumble(c, dt);
       if ((c.state === 'chase' || c.state === 'emerge') && c.pos.distanceTo(me) < 20) this.threat = 0.9;
       this.render(c, dt);
@@ -777,8 +994,16 @@ export class Creatures implements TargetSource {
       b.m.emissiveIntensity = Math.max(b.i, c.flash * 1.6);
     }
     c.occU.value = g.surface.lightAt(c.pos.x, c.pos.y + 0.8, c.pos.z);
-    c.rig.update(dt, { speed: c.speed, attack: c.atk, reveal: c.k, time: g.time });
-    const shrink = 1 - ss(c.deadK, 0, 1);
+    // modelos do pacote: a animação de cada estado (o convidado deduz do estado recebido)
+    const mode = !c.glb ? undefined
+      : c.state === 'dead' ? (c.kind === 'escorpiao' ? 'morrer' : 'parado')
+      : c.state === 'graze' ? (c.kind === 'paco' ? 'comer' : 'cavar')
+      : c.state === 'guard' ? 'defesa'
+      : c.state === 'pounce' ? 'bote'
+      : c.state === 'flee' && c.st < 0.5 ? 'alerta' : undefined;
+    c.rig.update(dt, { speed: c.speed, attack: c.atk, reveal: c.k, time: g.time, mode } as FaunaState);
+    // o modelo do pacote cai primeiro (animação de morrer) e só depois some
+    const shrink = 1 - ss(c.deadK, c.glb ? 0.6 : 0, 1);
     if (c.segs) {
       this.wormBody(c);
       if (c.state === 'dead') for (const sg of c.segs) sg.scale.setScalar(Math.max(0.01, shrink));

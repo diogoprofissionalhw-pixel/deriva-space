@@ -235,6 +235,8 @@ export class Surface implements TargetSource {
   private tmpVel = new THREE.Vector3();
   /** Instâncias dos pés de cogumelo da decoração (somem onde nasce uma árvore com frutos). */
   private treeDecor: THREE.InstancedMesh[] = [];
+  /** Pés frutíferos de Vesper (onde ficam os bandos de pacos e, na beira, os caçadores). */
+  fruitTrees: { x: number; z: number }[] = [];
   /** Pé de cogumelo de Vesper (tronco, chapéu e lamelas, nas duas cores): o mesmo nas árvores com frutos. */
   private shroomTree: { trunk: [THREE.BufferGeometry, THREE.Material]; teal: [THREE.BufferGeometry, THREE.Material][]; pink: [THREE.BufferGeometry, THREE.Material][] } | null = null;
 
@@ -371,6 +373,14 @@ export class Surface implements TargetSource {
     const r = this.rock(s, x, z, f);
     if (!r.covered || y > (r.C + r.T) / 2) return ship;
     return Math.min(ship, this.caves.occ(s.cave, x, z));
+  }
+
+  /** Chão aberto para os bichos da superfície andarem: fora das cavernas, dos buracos e da plataforma. */
+  walkable(x: number, z: number, margin = 2): boolean {
+    const s = this.caveAt(x, z);
+    if (s && (s.m > 0.003 || s.hm > 0.05)) return false;
+    if (this.pad && Math.hypot(x - this.pad.x, z - this.pad.z) < this.pad.r + margin) return false;
+    return !this.holes.inside(x, z, 1.2);
   }
 
   /** Dentro do vão de uma caverna (embaixo da rocha)? */
@@ -870,6 +880,7 @@ export class Surface implements TargetSource {
     this.nodes = [];
     this.decor = [];
     this.treeDecor = [];
+    this.fruitTrees = [];
     this.nearInfo = null;
   }
 
@@ -1437,6 +1448,7 @@ export class Surface implements TargetSource {
         this.addHanging(id++, item, at, vine, fs, this.rand());
       }
     }
+    this.fruitTrees = trees.map((t) => ({ x: t.x, z: t.z }));
     if (pack || !kit) {
       const put = new Map<string, THREE.Matrix4[]>([['cog_frutifero', trees.map((t) => t.m)]]);
       this.vesperGroves(trees, put);
