@@ -142,7 +142,7 @@ export class SurfaceMood {
   /** Cinturão de asteroides de Hydra cruzando o céu. */
   private belt: ReturnType<typeof buildHydraBeltArc> | null = null;
   private saved: { light: [THREE.Color, number]; hemi: [THREE.Color, THREE.Color, number]; fill: [THREE.Color, number, THREE.Vector3] } | null = null;
-  private sunDir = new THREE.Vector3();
+  readonly sunDir = new THREE.Vector3();
   private time = 0;
 
   constructor(private game: Game) {

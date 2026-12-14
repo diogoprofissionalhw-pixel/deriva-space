@@ -4,6 +4,8 @@ import { RenderPass } from 'three/examples/jsm/postprocessing/RenderPass.js';
 import { UnrealBloomPass } from 'three/examples/jsm/postprocessing/UnrealBloomPass.js';
 import { OutputPass } from 'three/examples/jsm/postprocessing/OutputPass.js';
 import { guardBloom, guardOutput } from './safePost';
+import { AtmospherePass, type AtmosphereLook } from './atmospherePass';
+import { AirMotes } from '../world/airMotes';
 import { Input } from './Input';
 import { bus } from './EventBus';
 import { Space, followCamera } from '../world/Space';
@@ -65,6 +67,13 @@ export function oneItem(loot: Record<string, number>): Record<string, number> {
  * Orquestrador: renderer (com bloom), cena, loop e sistemas. Os sistemas
  * se comunicam pelo barramento de eventos (core/EventBus).
  */
+/** Atmosfera de cada planeta (ver `AtmospherePass`). */
+const ATMOSPHERE: Record<string, AtmosphereLook> = {
+  cinza: { sun: 0xffd2a0, scatter: 1.0, rays: 0.85, density: 0.0035, shadow: 0x2a4a6a, saturation: 1.12 },
+  hydra: { sun: 0xfff1d6, scatter: 0.8, rays: 1.3, density: 0.003, shadow: 0x1f5a7a, saturation: 1.08 },
+  vesper: { sun: 0xff5a8a, scatter: 1.3, rays: 0.9, density: 0.004, shadow: 0x3a1a5a, saturation: 1.15 },
+};
+
 export class Game {
   readonly renderer: THREE.WebGLRenderer;
   readonly scene = new THREE.Scene();
@@ -147,6 +156,9 @@ export class Game {
   /** Saindo para a tela inicial: não salvar de novo ao recarregar a página. */
   private leaving = false;
   private composer: EffectComposer;
+  /** Atmosfera dos planetas (só qualidade alta) e partículas no ar. */
+  private atmo: AtmospherePass;
+  private motes = new AirMotes(900);
   private bloom: UnrealBloomPass;
   private landmarks: { group: THREE.Group; update: (t: number) => void };
   private vignette = document.createElement('div');
@@ -188,6 +200,11 @@ export class Game {
     // pós-processamento: brilho das luzes neon
     this.composer = new EffectComposer(this.renderer);
     this.composer.addPass(new RenderPass(this.scene, this.camera));
+    // profundidade da cena para a atmosfera dos planetas (raios de sol, névoa iluminada)
+    for (const rt of [this.composer.renderTarget1, this.composer.renderTarget2]) rt.depthTexture = new THREE.DepthTexture(rt.width, rt.height);
+    this.atmo = new AtmospherePass();
+    this.composer.addPass(this.atmo);
+    this.scene.add(this.motes.points);
     this.bloom = new UnrealBloomPass(new THREE.Vector2(512, 512), 0.55, 0.45, 0.82);
     guardBloom(this.bloom);
     this.composer.addPass(this.bloom);
@@ -755,6 +772,31 @@ export class Game {
     this.effects.update(dt);
   }
 
+  /**
+   * Atmosfera dos planetas: raios de sol e névoa iluminada (só qualidade alta) e as
+   * partículas no ar (média e alta). Apaga no alto da descida, dentro das cavernas e
+   * das naves caídas e na tempestade.
+   */
+  private updateAtmosphere() {
+    const s = this.surface, id = s.active ? s.def?.id ?? null : null;
+    const look = id ? ATMOSPHERE[id] : undefined;
+    const c = this.camera.position;
+    const lit = id ? THREE.MathUtils.clamp(s.lightAt(c.x, c.y, c.z) * s.relics.shelter(c.x, c.y, c.z), 0, 1) : 0;
+    const storm = 1 - this.weather.k * 0.7;
+    const k = lit * s.air * storm;
+    this.atmo.enabled = !!look && config.quality === 'alta' && k > 0.02;
+    if (this.atmo.enabled) this.atmo.setup(this.camera, s.mood.sunDir, look!, k);
+    // as partículas continuam na caverna (mais fracas)
+    const mk = id && config.quality !== 'baixa' ? s.air * (0.45 + 0.55 * lit) * storm : 0;
+    this.motes.points.visible = mk > 0.02;
+    if (this.motes.points.visible) {
+      this.motes.points.geometry.setDrawRange(0, config.quality === 'alta' ? 900 : 450);
+      this.motes.update(c, this.time, mk, this.renderer.domElement.height / (2 * Math.tan(THREE.MathUtils.degToRad(this.camera.fov / 2))));
+    }
+    if (id !== this.motesPlanet) { this.motesPlanet = id; this.motes.setPlanet(id); }
+  }
+  private motesPlanet: string | null = null;
+
   /** Aplica as configurações de imagem (chamado ao abrir e a cada mudança). */
   applyConfig() {
     const dpr = window.devicePixelRatio || 1;
@@ -904,6 +946,7 @@ export class Game {
       const cls = s.health < 35 || (!s.pressurized && s.suitO2 < 10) ? 'hurt' : s.temperature < 8 ? 'cold' : '';
       this.vignette.className = `vignette ${cls}`;
       this.vignette.style.opacity = cls ? '1' : '0';
+      this.updateAtmosphere();
       this.composer.render();
       if (!this.cinematic) this.tools.viewModel.render(this.renderer);
       this.input.endFrame();

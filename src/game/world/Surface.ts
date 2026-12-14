@@ -248,7 +248,7 @@ export class Surface implements TargetSource {
   /** Física do chão do planeta (pulo, neve funda, escorregão, queda, pegadas). */
   readonly feel: SurfaceFeel;
   /** Ar do lugar (0 = alto da atmosfera, 1 = chão), para a neblina. */
-  private air = 1;
+  air = 1;
   /** Cavernas do lugar (vêm da semente e da origem, iguais para a dupla). */
   readonly caves = new CaveSystem((x, z) => this.noise(x - this.origin.x + this.anchor.x, z - this.origin.z + this.anchor.z));
   /** Caixas das cavernas alinhadas à grade da malha principal (furos nela). */
