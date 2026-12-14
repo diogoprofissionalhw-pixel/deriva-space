@@ -9,6 +9,8 @@ export interface ItemDef {
   descricao: string;
 }
 
+import { VESPER_FRUITS } from './vesperFruits';
+
 const I = (id: string, nome: string, cor: string, categoria: ItemCategory, descricao: string): ItemDef => ({ id, nome, cor, categoria, descricao });
 
 export const ITEMS: Record<string, ItemDef> = Object.fromEntries([
@@ -24,7 +26,6 @@ export const ITEMS: Record<string, ItemDef> = Object.fromEntries([
   I('hidrogenio', 'Hidrogênio', '#ffb3f0', 'meteoro', 'Combustível do gerador.'),
   I('cristal', 'Cristal de energia', '#7dffea', 'meteoro', 'Armazena energia. Instável.'),
   I('nucleo', 'Minério do Núcleo', '#ff5edb', 'meteoro', 'Minério raro. Atrai os Vazios.'),
-  I('fruta', 'Fruto luminoso', '#4dffd2', 'especial', 'Fruto de Vesper. Comestível [F].'),
   I('fragmento_anel', 'Fragmento do Anel', '#f2f2ff', 'especial', 'Um pedaço de algo que não deveria existir.'),
   // sobrevivência fora da nave (Bancada de Expedição): na mão, clique para usar
   I('tanque_o2', 'Tanque de O₂ básico', '#7fd4ff', 'especial', '+60 s de ar no traje. Clique com ele na mão; é usado sozinho quando o ar acaba.'),
@@ -55,6 +56,8 @@ export const ITEMS: Record<string, ItemDef> = Object.fromEntries([
   I('cabo_longo', 'Cabo de ancoragem longo', '#ffb347', 'ferramenta', 'Cabo de 55 m.'),
   I('traje', 'Traje reforçado', '#9ef0ff', 'ferramenta', 'Tanque de O₂ maior e isolamento térmico.'),
   I('propulsores', 'Propulsores melhorados', '#ffd23f', 'ferramenta', 'Jatos mais fortes e econômicos.'),
+  // frutos de Vesper (Vesper 2.0: 14 frutos; ver `vesperFruits.ts`)
+  ...Object.entries(VESPER_FRUITS).map(([id, f]) => I(id, f.nome, f.cor, 'especial', f.descricao)),
 ].map((d) => [d.id, d]));
 
 export const itemName = (id: string) => ITEMS[id]?.nome ?? id;

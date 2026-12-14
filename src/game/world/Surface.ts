@@ -18,6 +18,8 @@ import { GroundDigs, DIG_STEP } from './groundDigs';
 import { OreVeins, VEIN_ID0, type Vein } from './oreVeins';
 import { detailOrigin, withDetail } from './groundDetail';
 import { config } from '../core/Settings';
+import { vesperPack, packFruit, type KitPart } from '../resources/vesperPack';
+import { pickFruit } from '../resources/vesperFruits';
 import { mergeGeometries, mergeVertices } from 'three/examples/jsm/utils/BufferGeometryUtils.js';
 import { hullPanel, hullSection, nozzle, ribs, pipe, scrapBit, crate, wreckMat, WRECK_COLORS, snowMat, hullSectionSnow, panelDrift, nozzleDrift, crateSnow, keelSnow, RIB_LEGS } from './wrecks';
 
@@ -76,6 +78,8 @@ function seeded(seed: number) {
 
 /** Escala do fruto e da bolsa d'água pendurados (sobre o modelo do item). */
 const HANG_K = 1.35;
+/** Pontos de fruto do pé frutífero do kit Vesper 2.0 (`vesper_kit.json`), no espaço da peça. */
+const FRUIT_POINTS: [number, number, number][] = [[1.387, 4.44, -0.39], [0.66, 4.396, -1.56], [-1.05, 4.353, -1.431], [-1.053, 4.417, 0.233], [-0.206, 4.374, 1.526], [1.55, 4.353, 1.231]];
 /** Talo dos frutos: cilindro fino de 1 m (base em y = 0), esticado no comprimento de cada um. */
 const VINE_GEO = new THREE.CylinderGeometry(0.016, 0.03, 1, 5, 1).translate(0, 0.5, 0);
 const VINE_MAT = new THREE.MeshStandardMaterial({ color: 0x3a2346, roughness: 0.85, emissive: 0x12061a, emissiveIntensity: 0.6 });
@@ -106,8 +110,13 @@ interface ScatterOpts {
   shadow?: boolean;
   /** Variação de brilho por peça (0 = todas iguais). */
   vary?: number;
-  /** Colisão: rocha (elipsoide) ou cilindro de pé (raio e altura por unidade de escala). */
-  solid?: 'rock' | { r: number; h: number };
+  /**
+   * Colisão: rocha (elipsoide), cilindro de pé (raio e altura por unidade de escala) ou
+   * elipsoide com raios e altura do centro dados (`e: [rx, ry, rz, y]`, por unidade de escala).
+   */
+  solid?: 'rock' | { r: number; h: number } | { e: [number, number, number, number] };
+  /** Raio em volta do centro onde a peça nasce (padrão: o mapa todo); `count` vale para esse disco. */
+  reach?: number;
   /**
    * Assenta a peça no chão: mede a altura nas pontas (meia-largura x e meio-fundo z
    * da peça, por unidade de escala) e deita a peça na inclinação do terreno, para
@@ -993,7 +1002,8 @@ export class Surface implements TargetSource {
   private scatter(parts: ScatterPart[], o: ScatterOpts) {
     const count = Math.round(o.count * decorK());
     const tilt = o.tilt ?? 0.15, sink = o.sink ?? 0, salt = o.salt ?? 1;
-    const cell = Math.sqrt((Math.PI * LIMIT * LIMIT) / count);
+    const R = o.reach ?? LIMIT;
+    const cell = Math.sqrt((Math.PI * R * R) / Math.max(1, count));
     // grade presa ao mapa do planeta (mesmo lugar, mesmas pedras)
     const ox = this.origin.x - this.anchor.x, oz = this.origin.z - this.anchor.z;
     const mats: THREE.Matrix4[] = [];
@@ -1003,12 +1013,12 @@ export class Surface implements TargetSource {
     const tX = new THREE.Vector3(), tZ = new THREE.Vector3(), nrm = new THREE.Vector3();
     const spots = this.wreckSpots;
     const near = (x: number, z: number, extra: number, k = 1) => spots.some((sp) => Math.abs(sp.x - x) < sp.r * k + extra && Math.abs(sp.z - z) < sp.r * k + extra && Math.hypot(sp.x - x, sp.z - z) < sp.r * k + extra);
-    const i0 = Math.floor((this.center.x - LIMIT - ox) / cell), i1 = Math.ceil((this.center.x + LIMIT - ox) / cell);
-    const j0 = Math.floor((this.center.z - LIMIT - oz) / cell), j1 = Math.ceil((this.center.z + LIMIT - oz) / cell);
+    const i0 = Math.floor((this.center.x - R - ox) / cell), i1 = Math.ceil((this.center.x + R - ox) / cell);
+    const j0 = Math.floor((this.center.z - R - oz) / cell), j1 = Math.ceil((this.center.z + R - oz) / cell);
     for (let i = i0; i <= i1; i++) for (let j = j0; j <= j1; j++) {
       const r = (k: number) => hash3(i, j, salt * 977 + k + this.seed);
       const x = ox + (i + r(1)) * cell, z = oz + (j + r(2)) * cell;
-      if (Math.hypot(x - this.center.x, z - this.center.z) > LIMIT) continue;
+      if (Math.hypot(x - this.center.x, z - this.center.z) > R) continue;
       if (this.pad && Math.hypot(x - this.pad.x, z - this.pad.z) < o.minR) continue;
       const cs = this.caveAt(x, z);
       if (cs && cs.m > 0.005) continue;
@@ -1061,6 +1071,7 @@ export class Surface implements TargetSource {
       if (o.space || o.mark) spots.push({ x, z, r: (o.space ?? o.mark!) * sc });
       if (o.solid && sc >= 0.55) {
         if (o.solid === 'rock') this.addSolid({ x, y, z, ax: 0.85 * (sc + sz) / 2, ay: 0.68 * sy, az: 0.85 * (sc + sz) / 2, cyl: false });
+        else if ('e' in o.solid) { const [ex, ey, ez, ec] = o.solid.e; this.addSolid({ x, y: y + ec * sy, z, ax: ex * sc, ay: ey * sy, az: ez * sz, cyl: false }); }
         else this.addSolid({ x, y, z, ax: o.solid.r * sc, ay: o.solid.h * sy, az: 0, cyl: true });
       }
       if (o.cols) {
@@ -1127,6 +1138,8 @@ export class Surface implements TargetSource {
       this.scatter([[scrapBit(2), burnt]], { count: 130, scale: [0.3, 0.8], minR: minR - 3, tilt: 1.4, sink: 0.05, salt: 29, shadow: false, vary: 0.4, avoid: true });
       this.scatter([[new THREE.OctahedronGeometry(0.5, 0), ice]], { count: 500, scale: [0.2, 0.6], minR: minR - 3, tilt: 1.2, sink: 0.1, salt: 11, stretch: true, shadow: false });
       this.scatter([[boulder(8, 0, 3), stone(0x9fb6c9, 0.6, 0.35)]], { count: 1500, scale: [0.08, 0.3], minR: minR - 3, tilt: 1.5, sink: 0.3, salt: 15, stretch: true, shadow: false, vary: 0.5 });
+    } else if (vesperPack.kit.size) {
+      this.vesperKitDecor(minR);
     } else {
       // pés de cogumelo: tronco + chapéu luminoso (duas cores) com lamelas por baixo
       // (quem olha para cima, atrás dos frutos, vê o chapéu fechado e aceso de leve)
@@ -1168,6 +1181,122 @@ export class Surface implements TargetSource {
       const leafA = bloomLeaf.clone().rotateX(-0.5).translate(0, 0.16, 0.09), leafB = bloomLeaf.clone().rotateX(0.6).translate(0, 0.27, -0.08);
       const bloomGreen = mergeGeometries([bloomStem, leafA, leafB].map((g) => g.deleteAttribute('uv').toNonIndexed()))!;
       this.scatter([[bloomGreen, mat({ color: 0x2f5a52, roughness: 0.8, emissive: 0x0b3a34, emissiveIntensity: 0.5, side: THREE.DoubleSide })], [bloom, new THREE.MeshStandardMaterial({ color: 0x220a30, emissive: 0xff6ae6, emissiveIntensity: 2 })]], { count: 260, scale: [0.6, 1.3], minR: minR - 2, tilt: 0.3, salt: 13, shadow: false, vary: 0 });
+    }
+  }
+
+  /**
+   * Vesper 2.0 com o kit do Blender (`vesperPack.kit`): chão de musgo, raízes,
+   * torrões, cascalho, brotos e capim aceso, rochas com colisão do tamanho certo,
+   * cogumelos médios soltos e chapéus-mola. Os bosques de cogumelos grandes nascem
+   * em volta das árvores com frutos (ver `vesperGroves`).
+   */
+  private vesperKitDecor(minR: number) {
+    const K = (n: string): ScatterPart[] => vesperPack.kit.get(n) ?? [];
+    const d0 = this.decor.length;
+    this.scatter(K('cog_medio_sino'), { count: 30, reach: 150, scale: [0.8, 1.3], minR: minR + 4, tilt: 0.1, salt: 40, vary: 0.2, solid: { r: 0.22, h: 2.9 } });
+    this.scatter(K('cog_medio_prato'), { count: 30, reach: 150, scale: [0.8, 1.3], minR: minR + 4, tilt: 0.1, salt: 41, vary: 0.2, solid: { r: 0.17, h: 2.1 } });
+    this.treeDecor = this.decor.slice(d0);
+    // chapéu-mola: dá para subir com um pulo (ver o quique em `bounceAt`)
+    this.scatter(K('cog_mola'), { count: 16, reach: 170, scale: [0.9, 1.2], minR: minR + 4, tilt: 0.06, salt: 48, vary: 0.15, solid: { e: [1.6, 0.85, 1.6, 0.05] }, mark: 1.6 });
+    this.scatter(K('rocha_A'), { count: 90, scale: [0.6, 1.5], minR, tilt: 0.3, salt: 42, solid: { e: [1.4, 0.84, 1.4, 0.54] }, mark: 1.2 });
+    this.scatter(K('rocha_B'), { count: 30, scale: [0.7, 1.3], minR: minR + 6, tilt: 0.15, salt: 43, solid: { e: [2.6, 1.17, 2.6, 0.79] }, mark: 2.4 });
+    this.scatter(K('rocha_C'), { count: 260, reach: 220, scale: [0.4, 1.2], minR: minR - 2, tilt: 0.4, salt: 44, shadow: false });
+    // chão da mata: só perto (o resto some na névoa)
+    this.scatter(K('musgo_A'), { count: 80, reach: 120, scale: [0.7, 1.4], minR: minR - 2, tilt: 0.1, salt: 45, shadow: false });
+    this.scatter(K('musgo_B'), { count: 30, reach: 120, scale: [0.7, 1.3], minR: minR - 2, tilt: 0.08, salt: 46, shadow: false });
+    this.scatter(K('musgo_C'), { count: 100, reach: 90, scale: [0.7, 1.5], minR: minR - 3, tilt: 0.2, salt: 47, shadow: false });
+    this.scatter(K('torroes'), { count: 240, reach: 150, scale: [0.7, 1.4], minR: minR - 3, tilt: 0.2, salt: 49, shadow: false });
+    this.scatter(K('cascalho'), { count: 50, reach: 120, scale: [0.7, 1.4], minR: minR - 3, tilt: 0.05, salt: 50, shadow: false });
+    this.scatter(K('brotos'), { count: 60, reach: 90, scale: [0.7, 1.3], minR: minR - 2, tilt: 0.25, salt: 51, shadow: false, vary: 0 });
+    this.scatter(K('capim_lume'), { count: 120, reach: 80, scale: [0.7, 1.4], minR: minR - 3, tilt: 0.3, salt: 52, shadow: false, vary: 0 });
+    this.scatter(K('cogumelinhos'), { count: 30, reach: 120, scale: [0.7, 1.3], minR: minR - 2, tilt: 0.15, salt: 53, shadow: false, vary: 0 });
+    this.scatter(K('anel_cogumelinhos'), { count: 4, reach: 200, scale: [0.9, 1.2], minR: minR + 10, tilt: 0.04, salt: 54, shadow: false, vary: 0 });
+  }
+
+  /**
+   * Bosques de Vesper 2.0: 8 a 15 cogumelos grandes e médios em volta de cada
+   * árvore com frutos, com uma cor dominante (3 de cada 4), inclinados 3 a 7°; e
+   * 3 cogumelos gigantes (marcos no horizonte) longe do pouso. Sorteio pela
+   * semente do lugar e pelo número do bosque (igual para a dupla).
+   */
+  private vesperGroves(trees: { x: number; z: number; pink: boolean }[], put: Map<string, THREE.Matrix4[]>) {
+    const TURQ = { big: ['cog_sino', 'cog_funil'], mid: ['cog_medio_prato'] };
+    const PINK = { big: ['cog_prato', 'cog_candelabro'], mid: ['cog_medio_sino'] };
+    const TRUNK: Record<string, [number, number]> = {
+      cog_sino: [0.56, 7.85], cog_funil: [0.47, 6.81], cog_prato: [0.61, 10.25], cog_candelabro: [0.45, 4.2],
+      cog_medio_sino: [0.22, 2.89], cog_medio_prato: [0.17, 2.1], cog_gigante: [1.78, 21.88],
+    };
+    const padR = (this.pad?.r ?? 0) + 12;
+    const q = new THREE.Quaternion(), e = new THREE.Euler();
+    const placed: { x: number; z: number; r: number }[] = trees.map((t) => ({ x: t.x, z: t.z, r: 3 }));
+    const free = (x: number, z: number, r: number) => {
+      if (this.pad && Math.hypot(x - this.pad.x, z - this.pad.z) < padR + r) return false;
+      const cs = this.caveAt(x, z);
+      if (cs && (cs.m > 0.003 || cs.hm > 0.05)) return false;
+      if (this.relics.blocked(x, z, r)) return false;
+      if (this.holes.inside(x, z, 2)) return false;
+      return !placed.some((o) => Math.hypot(o.x - x, o.z - z) < o.r + r);
+    };
+    const plant = (name: string, x: number, z: number, s: number, lean: number, rnd: () => number) => {
+      const y = this.topAt(x, z) - 0.05;
+      const tilt = THREE.MathUtils.degToRad(lean), dir = rnd() * Math.PI * 2;
+      const m = new THREE.Matrix4().compose(new THREE.Vector3(x, y, z), q.setFromEuler(e.set(Math.cos(dir) * tilt, rnd() * Math.PI * 2, Math.sin(dir) * tilt)), new THREE.Vector3(s, s, s));
+      let list = put.get(name);
+      if (!list) put.set(name, (list = []));
+      list.push(m);
+      const [r, h] = TRUNK[name];
+      this.addSolid({ x, y, z, ax: r * s, ay: h * s, az: 0, cyl: true });
+      this.clearTreesNear(x, z, Math.max(2, r * s * 4));
+    };
+    trees.forEach((t, i) => {
+      let st = (hash3(i, 17, this.seed) * 2147483646 + 1) | 0;
+      const rnd = () => { st = (st * 16807) % 2147483647; return st / 2147483647; };
+      const dom = t.pink ? PINK : TURQ, other = t.pink ? TURQ : PINK;
+      const want = 8 + Math.floor(rnd() * 8);
+      for (let n = 0, tries = 0; n < want && tries < want * 10; tries++) {
+        const kit = rnd() < 0.75 ? dom : other, big = rnd() < 0.55;
+        const name = (big ? kit.big : kit.mid)[Math.floor(rnd() * (big ? kit.big.length : kit.mid.length))];
+        const a = rnd() * Math.PI * 2, d = 4 + rnd() * 12;
+        const x = t.x + Math.cos(a) * d, z = t.z + Math.sin(a) * d;
+        const s = big ? 0.7 + rnd() * 0.6 : 0.8 + rnd() * 0.5;
+        if (!free(x, z, big ? 2.6 : 1.6)) continue;
+        placed.push({ x, z, r: big ? 2.6 : 1.6 });
+        plant(name, x, z, s, 3 + rnd() * 4, rnd);
+        // raízes finas saindo dos pés grandes
+        if (big && rnd() < 0.6) {
+          let list = put.get('raiz_A');
+          if (!list) put.set('raiz_A', (list = []));
+          list.push(new THREE.Matrix4().compose(new THREE.Vector3(x, this.topAt(x, z) - 0.04, z), q.setFromEuler(e.set(0, rnd() * Math.PI * 2, 0)), new THREE.Vector3(s, s, s)));
+        }
+        n++;
+      }
+    });
+    // gigantes: marcos no horizonte, longe do pouso
+    let st = (hash3(91, 7, this.seed) * 2147483646 + 1) | 0;
+    const rnd = () => { st = (st * 16807) % 2147483647; return st / 2147483647; };
+    const cx = this.pad?.x ?? this.center.x, cz = this.pad?.z ?? this.center.z;
+    for (let n = 0, tries = 0; n < 3 && tries < 60; tries++) {
+      const a = (n / 3) * Math.PI * 2 + rnd() * 1.6, d = 70 + rnd() * 90;
+      const x = cx + Math.cos(a) * d, z = cz + Math.sin(a) * d;
+      if (!free(x, z, 8)) continue;
+      placed.push({ x, z, r: 8 });
+      plant('cog_gigante', x, z, 0.9 + rnd() * 0.25, 2 + rnd() * 3, rnd);
+      n++;
+    }
+  }
+
+  /** Instâncias das peças do kit (uma `InstancedMesh` por material de cada peça). */
+  private kitInstances(put: Map<string, THREE.Matrix4[]>) {
+    for (const [name, list] of put) {
+      const parts: KitPart[] = vesperPack.kit.get(name) ?? [];
+      for (const [geo, mat] of parts) {
+        const inst = new THREE.InstancedMesh(geo, mat, list.length);
+        list.forEach((m, i) => inst.setMatrixAt(i, m));
+        inst.castShadow = name !== 'raiz_A';
+        inst.receiveShadow = true;
+        this.group.add(inst);
+        this.decor.push(inst);
+      }
     }
   }
 
@@ -1265,7 +1394,9 @@ export class Surface implements TargetSource {
    */
   private spawnFruitTrees(id: number): number {
     const kit = this.shroomTree;
-    if (!kit) return id;
+    // Vesper 2.0: o pé frutífero do kit (5,4 m), com os 6 pontos de fruto do Blender
+    const pack = vesperPack.kit.has('cog_frutifero');
+    if (!kit && !pack) return id;
     const trees: { x: number; z: number; m: THREE.Matrix4; pink: boolean }[] = [];
     const q = new THREE.Quaternion(), e = new THREE.Euler();
     for (let tries = 0; trees.length < 26 && tries < 500; tries++) {
@@ -1280,24 +1411,37 @@ export class Surface implements TargetSource {
       if (this.holes.inside(x, z, 2)) continue;
       if (trees.some((t) => Math.hypot(t.x - x, t.z - z) < 12)) continue;
       const y = this.topAt(x, z) - 0.15;
-      this.clearTreesNear(x, z, 6);
+      this.clearTreesNear(x, z, pack ? 4 : 6);
       const m = new THREE.Matrix4().compose(new THREE.Vector3(x, y, z), q.setFromEuler(e.set(tx, yaw, tz)), new THREE.Vector3(s, s, s));
       trees.push({ x, z, m, pink });
-      this.addSolid({ x, y, z, ax: 0.45 * s, ay: 8 * s, az: 0, cyl: true });
+      if (pack) this.addSolid({ x, y, z, ax: 0.4 * s, ay: 4.61 * s, az: 0, cyl: true });
+      else this.addSolid({ x, y, z, ax: 0.45 * s, ay: 8 * s, az: 0, cyl: true });
       // frutos em volta, embaixo da aba do chapéu (as lamelas sobem até o tronco)
       const k = 2 + Math.floor(this.rand() * 3), a0 = this.rand() * Math.PI * 2;
       for (let j = 0; j < k; j++) {
         const a = a0 + (j / k) * Math.PI * 2 + (this.rand() - 0.5) * 0.9;
         const rr = 0.85 + this.rand() * 0.95;
-        const at = new THREE.Vector3(Math.cos(a) * rr, 8.8 + ((2.18 - rr) / 2.18) * 0.55 - 0.02, Math.sin(a) * rr).applyMatrix4(m);
-        const item = this.rand() < 0.2 ? 'agua' : 'fruta';
+        const at = pack
+          ? new THREE.Vector3(...FRUIT_POINTS[(Math.floor((a0 / (Math.PI * 2)) * 6) + Math.round((j * 6) / k)) % 6]).applyMatrix4(m)
+          : new THREE.Vector3(Math.cos(a) * rr, 8.8 + ((2.18 - rr) / 2.18) * 0.55 - 0.02, Math.sin(a) * rr).applyMatrix4(m);
+        // Vesper 2.0: os 14 frutos do pacote (um em cada cinco ainda é bolsa d'água;
+        // o primeiro talo do primeiro pé é a lágrima-rubi, uma por pouso)
+        const ri = this.rand();
+        const item = pack && trees.length === 1 && j === 0 ? 'lagrima' : ri < 0.2 ? 'agua' : !pack ? 'fruta' : pickFruit((ri - 0.2) / 0.8);
         const fs = HANG_K * (0.85 + this.rand() * 0.35);
-        let vine = 0.8 + this.rand() * 2;
+        // talo do kit: 0,25 a 0,7 m (o fruto fica ao alcance do gancho, a 2,4–3,4 m do chão)
+        let vine = pack ? 0.25 + (this.rand() * 2) / 2 * 0.45 : 0.8 + this.rand() * 2;
         // nada de fruto encostado no chão (árvore em encosta)
         const floor = this.heightAt(at.x, at.z) + 2.2;
         vine = Math.max(0.35, Math.min(vine, at.y - floor - 0.3 * fs - FRUIT_STEM_TOP * fs));
         this.addHanging(id++, item, at, vine, fs, this.rand());
       }
+    }
+    if (pack || !kit) {
+      const put = new Map<string, THREE.Matrix4[]>([['cog_frutifero', trees.map((t) => t.m)]]);
+      this.vesperGroves(trees, put);
+      this.kitInstances(put);
+      return id;
     }
     const parts: [THREE.BufferGeometry, THREE.Material, boolean][] = [[...kit.trunk, true], ...kit.teal.map(([g, m]) => [g, m, false] as [THREE.BufferGeometry, THREE.Material, boolean]), ...kit.pink.map(([g, m]) => [g, m, true] as [THREE.BufferGeometry, THREE.Material, boolean])];
     for (const [geo, mat, pinkPart] of parts) {
@@ -1341,7 +1485,7 @@ export class Surface implements TargetSource {
   /** Fruto (ou bolsa d'água) pendurado num talo que sai de `at`, no chapéu. */
   private addHanging(id: number, item: string, at: THREE.Vector3, vine: number, fs: number, r: number) {
     const obj = new THREE.Group();
-    const body = item === 'agua' ? waterPodModel() : buildItemModel(item);
+    const body = item === 'agua' ? (packFruit('agua') ?? waterPodModel()) : buildItemModel(item);
     body.scale.setScalar(fs);
     body.rotation.y = r * Math.PI * 2;
     obj.add(body);

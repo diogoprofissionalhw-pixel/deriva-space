@@ -1,4 +1,5 @@
 import * as THREE from 'three';
+import { vesperPack } from '../resources/vesperPack';
 import { buildHydraBelt, buildHydraBeltBand, BELT_OUT } from './hydraBelt';
 import { PLANETS, type PlanetDef } from './planets';
 import { hullPanel, wreckMat, WRECK_COLORS } from './wrecks';
@@ -428,7 +429,8 @@ export function buildSkyPlanets(scene: THREE.Scene) {
     show(home: PlanetDef | null) {
       // de Hydra não aparecem: o céu de aurora fica limpo (Vesper parecia uma galáxia roxa e
       // Cinza uma bolha, segundo a avaliação do plano Hydra 2.0)
-      group.visible = !!home && home.id !== 'hydra';
+      // nem de Vesper com o céu do pacote do Blender (os planetas já estão pintados nele)
+      group.visible = !!home && home.id !== 'hydra' && !(home.id === 'vesper' && vesperPack.sky);
       if (!home) return;
       const others = items.filter((i) => i.p !== home).sort((a, b) => a.p.pos.distanceTo(home.pos) - b.p.pos.distanceTo(home.pos));
       for (const i of items) i.g.visible = i.p !== home;

@@ -1,4 +1,5 @@
 import * as THREE from 'three';
+import { vesperPack } from '../resources/vesperPack';
 import type { Game } from '../core/Game';
 import { planetById, type PlanetDef } from './planets';
 import { surfaceAltitude } from './Globe';
@@ -386,7 +387,8 @@ export class Descent {
     const g = this.game;
     const p = this.planet ?? g.surface.def;
     // Hydra fica sem nuvens: o céu de aurora é limpo (pedido do plano Hydra 2.0)
-    if (!p || p.atmosfera === null || p.id === 'hydra') return;
+    // nem Vesper com o céu do pacote do Blender (as nuvens cinza destoavam do céu pintado)
+    if (!p || p.atmosfera === null || p.id === 'hydra' || (p.id === 'vesper' && vesperPack.sky)) return;
     const gp = g.platform.group.position;
     const base = g.surface.baseHeight(gp.x, gp.z);
     const color = new THREE.Color(p.neblina).lerp(new THREE.Color(0xffffff), 0.6);

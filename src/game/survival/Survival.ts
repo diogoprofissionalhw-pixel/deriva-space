@@ -6,6 +6,7 @@ import type { Inventory } from '../resources/Inventory';
 import { MODULES } from '../platform/modules';
 import { clamp } from '../core/util';
 import { itemName } from '../resources/items';
+import { takeFruit } from '../resources/vesperFruits';
 import type { OxygenFilm } from '../world/OxygenFilm';
 
 /**
@@ -207,9 +208,18 @@ export class Survival {
     if (this.satiety > 90) { bus.emit('toast', { text: 'Sem fome agora', tone: 'info' }); return false; }
     if (this.remoteEat) { this.remoteEat(); return true; }
     if (this.food >= 10) { this.food -= 10; this.satiety = Math.min(100, this.satiety + 30); }
-    else if (this.inventory.remove('fruta')) this.satiety = Math.min(100, this.satiety + 40);
-    else if (this.inventory.remove('racao')) this.satiety = Math.min(100, this.satiety + 35);
-    else { bus.emit('toast', { text: 'Nada para comer — procure caixas de suprimentos ou cultive algas', tone: 'warn' }); return false; }
+    else {
+      // frutos de Vesper (os comuns primeiro; os que curam por último) e depois a ração
+      const f = takeFruit(this.inventory);
+      if (f) {
+        this.satiety = Math.min(100, this.satiety + f.fome);
+        this.health = Math.max(1, Math.min(100, this.health + f.vida));
+        bus.emit('toast', { text: `Você comeu: ${itemName(f.id)}${f.vida > 0 ? ` (+${f.vida} de vida)` : f.vida < 0 ? ' (espetou!)' : ''}`, tone: 'good' });
+        return true;
+      }
+      if (this.inventory.remove('racao')) this.satiety = Math.min(100, this.satiety + 35);
+      else { bus.emit('toast', { text: 'Nada para comer — procure caixas de suprimentos ou cultive algas', tone: 'warn' }); return false; }
+    }
     bus.emit('toast', { text: 'Você comeu', tone: 'good' });
     return true;
   }

@@ -3,6 +3,8 @@ import { toolDisplayModel, type ToolKind } from './toolModels';
 import { RoundedBoxGeometry } from 'three/examples/jsm/geometries/RoundedBoxGeometry.js';
 import { muffleBootsItem, wormDrumItem } from './gearModels';
 import { mergeGeometries } from 'three/examples/jsm/utils/BufferGeometryUtils.js';
+import { packFruit } from './vesperPack';
+import { VESPER_FRUITS } from './vesperFruits';
 
 /**
  * Modelos 3D simples de cada item. O mesmo modelo é usado no ícone do
@@ -83,6 +85,16 @@ export function buildItemModel(id: string): THREE.Group {
   const orange = std('orange', 0xff8a2a, 0.1, 0.55);
   const rope = std('rope', 0xd7b98a, 0, 0.9);
 
+  // frutos de Vesper 2.0: o modelo do pacote do Blender quando ele carregou
+  if (id in VESPER_FRUITS) {
+    const pf = packFruit(id);
+    if (pf) { g.add(pf); return g; }
+    if (id !== 'fruta') {
+      // sem o pacote: um fruto simples na cor do item
+      g.add(M(new THREE.SphereGeometry(0.18, 14, 10), std(`fruit_${id}`, 0x2a1838, 0, 0.6, { emissive: new THREE.Color(VESPER_FRUITS[id].cor).getHex(), emissiveIntensity: 0.8 }), 0, 0.2, 0));
+      return g;
+    }
+  }
   switch (id) {
     case 'sucata': {
       const a = M(new RoundedBoxGeometry(0.9, 0.06, 0.55, 2, 0.02), steelDark);

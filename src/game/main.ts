@@ -1,6 +1,7 @@
 import './ui/style.css';
 import { Game } from './core/Game';
 import { loadModels } from './resources/models';
+import { startVesperPack } from './resources/vesperPack';
 import { playOpening } from './ui/Opening';
 import { config } from './core/Settings';
 import { showTitle } from './ui/TitleScreen';
@@ -26,5 +27,7 @@ export function startDeriva(app: HTMLElement) {
   try { backToMenu = sessionStorage.getItem('deriva.skipOpening') === '1'; sessionStorage.removeItem('deriva.skipOpening'); } catch { /* sem sessionStorage */ }
   const q = new URLSearchParams(location.search);
   const skipOpening = backToMenu || !config.opening || q.has('semabertura') || q.has('teste');
-  void Promise.all([models, skipOpening ? undefined : playOpening()]).finally(() => boot(app));
+  // pacote Vesper 2.0: carrega em segundo plano (só segura a entrada no teste direto de Vesper)
+  const vesper = startVesperPack();
+  void Promise.all([models, q.get('teste') === 'vesper' ? vesper : undefined, skipOpening ? undefined : playOpening()]).finally(() => boot(app));
 }

@@ -5,6 +5,7 @@ import type { Game } from '../core/Game';
 import type { PlanetDef, PlanetId } from './planets';
 import { REGIONS } from './regions';
 import { Space, glowTexture } from './Space';
+import { vesperPack } from '../resources/vesperPack';
 
 /**
  * Clima visual de cada planeta: luz (sol baixo, céu escuro), cúpula do céu com
@@ -53,6 +54,21 @@ export const LOOKS: Record<PlanetId, Look> = {
   },
 };
 
+/**
+ * Vesper 2.0 (com o céu do pacote do Blender, `vesperPack`): o céu 360° traz o
+ * eclipse, o Anel Fantasma, a galáxia e os outros planetas; o mapa HDR dá a luz e
+ * os reflexos. Sol mais fraco, céu-ambiente mais forte, névoa mais grossa e uma
+ * névoa rasteira roxa até uns 2 m (o "chão enevoado" dos renders).
+ */
+export const VESPER2: Look = {
+  ...LOOKS.vesper,
+  density: 0.003, mist: 0.3, mistFall: 2, mistBase: -0.5,
+  sunI: 2.2, hemiI: 2.6, envI: 1,
+};
+
+/** Mapa de ambiente de Vesper (PMREM do HDR do pacote), feito uma vez só. */
+let vesperEnv: THREE.Texture | null = null;
+
 const dirOf = (az: number, el: number) => {
   const a = THREE.MathUtils.degToRad(az), e = THREE.MathUtils.degToRad(el);
   return new THREE.Vector3(Math.sin(a) * Math.cos(e), Math.sin(e), Math.cos(a) * Math.cos(e));
@@ -76,12 +92,20 @@ export class SurfaceMood {
     uniforms: {
       uZenith: { value: new THREE.Color() }, uHorizon: { value: new THREE.Color() }, uSun: { value: new THREE.Color() },
       uSunDir: { value: new THREE.Vector3() }, uZA: { value: 0 }, uHA: { value: 1 },
+      uMap: { value: null as THREE.Texture | null }, uUseMap: { value: 0 }, uTint: { value: new THREE.Color() }, uTintK: { value: 0 },
     },
     vertexShader: 'varying vec3 vDir; void main(){ vDir = position; gl_Position = projectionMatrix * modelViewMatrix * vec4(position, 1.0); }',
     fragmentShader: `
-      uniform vec3 uZenith, uHorizon, uSun, uSunDir; uniform float uZA, uHA; varying vec3 vDir;
+      uniform vec3 uZenith, uHorizon, uSun, uSunDir, uTint; uniform float uZA, uHA, uUseMap, uTintK; varying vec3 vDir;
+      uniform sampler2D uMap;
       void main(){
         vec3 d = normalize(vDir);
+        if (uUseMap > 0.5) {
+          // céu pintado (equiretangular na convenção do three: centro = +X, direita = +Z)
+          vec2 uv = vec2(atan(d.z, d.x) * 0.15915494 + 0.5, asin(clamp(d.y, -1.0, 1.0)) * 0.31830989 + 0.5);
+          gl_FragColor = vec4(mix(texture2D(uMap, uv).rgb, uTint, uTintK), uHA);
+          return;
+        }
         float t = pow(1.0 - clamp(d.y, 0.0, 1.0), 5.0);
         vec3 col = mix(uZenith, uHorizon, t);
         float a = mix(uZA, uHA, t);
@@ -130,7 +154,8 @@ export class SurfaceMood {
   /** Planeta montado (início da descida ou pouso direto). */
   enter(p: PlanetDef) {
     const g = this.game, sp = g.space;
-    const L = (this.look = LOOKS[p.id]);
+    const painted = p.id === 'vesper' && !!vesperPack.sky;
+    const L = (this.look = painted ? VESPER2 : LOOKS[p.id]);
     this.saved ??= {
       light: [sp.light.color.clone(), sp.light.intensity],
       hemi: [sp.hemi.color.clone(), sp.hemi.groundColor.clone(), sp.hemi.intensity],
@@ -178,7 +203,23 @@ export class SurfaceMood {
       this.belt = buildHydraBeltArc(THREE.MathUtils.degToRad(L.sun[0]) + Math.PI * 0.85);
       this.group.add(this.belt.mesh);
     }
-    if (p.id === 'vesper') this.group.add((this.eclipse = this.buildEclipse(this.sunDir)));
+    u.uUseMap.value = painted ? 1 : 0;
+    u.uMap.value = painted ? vesperPack.sky : null;
+    this.ring.visible = !painted;
+    if (painted) {
+      // o céu do pacote já tem o eclipse, o anel e os planetas; a luz vem do HDR
+      if (vesperPack.env) {
+        vesperEnv ??= (() => {
+          const pm = new THREE.PMREMGenerator(g.renderer);
+          const t = pm.fromEquirectangular(vesperPack.env).texture;
+          pm.dispose();
+          return t;
+        })();
+        g.scene.environment = vesperEnv;
+        g.scene.environmentIntensity = L.envI ?? 1;
+      }
+      sp.nebula.visible = false;
+    } else if (p.id === 'vesper') this.group.add((this.eclipse = this.buildEclipse(this.sunDir)));
     sp.sky.add(this.group);
     sp.sky.visible = true;
   }
@@ -213,6 +254,8 @@ export class SurfaceMood {
     u.uZA.value = L.zAlpha * thin;
     u.uHA.value = L.hAlpha * (L.zAlpha > 0 ? 0.5 + 0.5 * air : 1);
     this.aurora?.sky(u.uZA.value, u.uHA.value, u.uHorizon.value, storm, k);
+    u.uTintK.value = storm ? k * 0.85 : 0;
+    if (storm) u.uTint.value.copy(storm);
     if (storm && k > 0) {
       u.uZenith.value.lerp(storm, k * 0.8);
       u.uHorizon.value.lerp(storm, k);
@@ -234,6 +277,9 @@ export class SurfaceMood {
     for (const o of [this.aurora?.group, this.eclipse, this.belt?.mesh]) if (o) this.group.remove(o);
     const g = this.game;
     if (this.aurora && g.scene.environment === this.aurora.env) g.scene.environment = null;
+    if (vesperEnv && g.scene.environment === vesperEnv) g.scene.environment = null;
+    this.domeMat.uniforms.uUseMap.value = 0;
+    this.ring.visible = true;
     g.space.nebula.visible = true;
     this.aurora?.dispose();
     this.aurora = null;
