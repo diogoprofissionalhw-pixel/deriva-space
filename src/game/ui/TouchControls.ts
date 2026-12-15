@@ -283,7 +283,7 @@ export class TouchControls {
     const toHook = g.build.active;
     (this.b.build.querySelector('img') as HTMLImageElement).src = itemIcon(toHook ? 'gancho' : 'martelo');
     (this.b.build.querySelector('span') as HTMLElement).textContent = toHook ? 'Gancho' : 'Construir';
-    const actName: Record<string, string> = { gancho: 'Lançar', martelo: 'Construir', adaga: 'Golpear', laser: 'Cortar', scanner: 'Escanear', rede: 'Rede' };
+    const actName: Record<string, string> = { gancho: 'Lançar', martelo: 'Construir', adaga: 'Golpear', espada: 'Golpear', lanca: 'Golpear', machado: 'Golpear', laser: 'Cortar', scanner: 'Escanear', rede: 'Rede' };
     (this.b.act.querySelector('span') as HTMLElement).textContent = actName[g.tools.current ?? ''] ?? 'Ação';
   }
 }

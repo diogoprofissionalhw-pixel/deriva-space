@@ -3,6 +3,9 @@ import { RoundedBoxGeometry } from 'three/examples/jsm/geometries/RoundedBoxGeom
 import { buildItemModel } from '../resources/itemModels';
 import { TOOL_KINDS, toolInHand, type ToolKind } from '../resources/toolModels';
 import { muffleBoot } from '../resources/gearModels';
+import { helmetArmor, chestArmor, shoulderArmor, legArmor, bootArmor } from '../resources/armorModels';
+import { GEAR, type ArmorSet } from '../resources/gear';
+import { detailedItem } from '../resources/detailModels';
 
 export type Gender = 'm' | 'f';
 
@@ -79,6 +82,11 @@ export class Avatar {
   /** Equipamento por cima do traje (aparece conforme `setGear`). */
   private boots: THREE.Object3D[] = [];
   private suitBoots: THREE.Object3D[] = [];
+  /** Mochila de suporte de vida (o cilindro das costas vai nela). */
+  private pack = new THREE.Group();
+  /** Peças de armadura e cilindro vestidos agora (tirados a cada `setGear`). */
+  private worn: THREE.Object3D[] = [];
+  private gearKey = '';
 
   constructor(public look: Appearance, showName = false) {
     this.build(showName);
@@ -189,7 +197,7 @@ export class Avatar {
     add(g, new THREE.TorusGeometry(0.155, 0.012, 8, 32), accent, 0, 1.585, 0, Math.PI / 2);
 
     // ─── mochila de suporte de vida ───
-    const pack = new THREE.Group();
+    const pack = this.pack;
     pack.position.set(0, 1.32, -0.21);
     g.add(pack);
     const shell = std(0xd8dde3, 0.3, 0.5);
@@ -318,9 +326,32 @@ export class Avatar {
 
   /** Veste o equipamento (ids dos itens vestidos). */
   setGear(ids: string[]) {
+    const key = [...ids].sort().join(',');
+    if (key === this.gearKey) return;
+    this.gearKey = key;
+    for (const o of this.worn) o.removeFromParent();
+    this.worn = [];
+    const put = (parent: THREE.Object3D, o: THREE.Object3D) => { parent.add(o); this.worn.push(o); };
     const boots = ids.includes('bota_abafadora');
+    let armorBoots = false;
+    for (const id of ids) {
+      const g = GEAR[id];
+      if (!g) continue;
+      const set = g.set as ArmorSet | undefined;
+      if (set && g.slot === 'capacete') put(this.head, helmetArmor(set));
+      else if (set && g.slot === 'peitoral') {
+        put(this.group, chestArmor(set));
+        this.arms.forEach((arm, i) => put(arm, shoulderArmor(set, i === 0 ? -1 : 1)));
+      } else if (set && g.slot === 'pernas') this.legs.forEach((leg, i) => put(leg, legArmor(set, i === 0 ? -1 : 1)));
+      else if (set && g.slot === 'botas') { armorBoots = true; this.legs.forEach((leg) => put(leg, bootArmor(set))); }
+      else if (g.slot === 'costas') {
+        // o cilindro grande preso no meio da mochila
+        const t = detailedItem(id);
+        if (t) { t.scale.setScalar(0.62); t.position.set(0, -0.02, -0.16); put(this.pack, t); }
+      }
+    }
     this.boots.forEach((b) => (b.visible = boots));
-    this.suitBoots.forEach((b) => (b.visible = !boots));
+    this.suitBoots.forEach((b) => (b.visible = !boots && !armorBoots));
   }
 
   /** Mostra `n` tanques no cinto. */

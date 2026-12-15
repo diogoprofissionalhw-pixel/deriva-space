@@ -357,8 +357,46 @@ function tank(id: string): THREE.Group {
   return k.build();
 }
 
+/** Fragmento da carapaça do Ermitão: placa curva laranja com espinhos de osso e a borda quebrada. */
+function concha(): THREE.Group {
+  const k = new Kit();
+  const r = rng(77);
+  const geo = new THREE.SphereGeometry(0.42, 28, 16, 0, Math.PI * 0.75, Math.PI * 0.22, Math.PI * 0.42);
+  const pos = geo.attributes.position as THREE.BufferAttribute;
+  const col: number[] = [];
+  const v = new THREE.Vector3();
+  for (let i = 0; i < pos.count; i++) {
+    v.fromBufferAttribute(pos, i);
+    // sulcos de crescimento e borda irregular
+    const ring = Math.sin(v.y * 38) * 0.008;
+    const s2 = 1 + ring + Math.sin(v.x * 21 + v.z * 13) * 0.012;
+    v.multiplyScalar(s2);
+    pos.setXYZ(i, v.x, v.y, v.z);
+    const t = (v.y + 0.42) / 0.84;
+    const c = new THREE.Color(0xc8542a).lerp(new THREE.Color(0xf0b070), Math.max(0, Math.sin(v.y * 38)) * 0.35 + (1 - t) * 0.15);
+    col.push(c.r, c.g, c.b);
+  }
+  geo.setAttribute('color', new THREE.Float32BufferAttribute(col, 3));
+  geo.computeVertexNormals();
+  const shellM = dstd('hermitShell', { color: 0xffffff, vertexColors: true, roughness: 0.42, metalness: 0.05, side: THREE.DoubleSide });
+  geo.translate(0, 0, -0.3); geo.rotateY(-Math.PI * 0.375);
+  k.add(geo, shellM, [0, 0, 0]);
+  const bone = dstd('hermitBone', { color: 0xf0dcb8, roughness: 0.55 });
+  for (let i = 0; i < 6; i++) {
+    const a = (r() - 0.5) * 1.6, b = 0.25 + r() * 0.5;
+    const n = new THREE.Vector3(Math.sin(a) * Math.sin(b * Math.PI), Math.cos(b * Math.PI), Math.cos(a) * Math.sin(b * Math.PI));
+    const p = n.clone().multiplyScalar(0.42).add(new THREE.Vector3(0, 0, -0.3));
+    const q = new THREE.Quaternion().setFromUnitVectors(new THREE.Vector3(0, 1, 0), n);
+    const e = new THREE.Euler().setFromQuaternion(q);
+    k.add(new THREE.ConeGeometry(0.025, 0.1 + r() * 0.06, 6), bone, [p.x, p.y, p.z], [e.x, e.y, e.z]);
+  }
+  k.add(new THREE.SphereGeometry(0.03, 10, 8), glowD('hermitEmber', 0xffa040, 1.6), [0.05, 0.02, 0.11]);
+  return k.build();
+}
+
 const BUILDERS: Record<string, () => THREE.Group> = {
   sucata, painel, destroco,
+  concha_ermitao: concha,
   tanque_o2: () => tank('tanque_o2'),
   tanque_o2_reforcado: () => tank('tanque_o2_reforcado'),
   tanque_o2_criogenico: () => tank('tanque_o2_criogenico'),

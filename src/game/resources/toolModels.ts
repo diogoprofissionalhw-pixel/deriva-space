@@ -9,8 +9,10 @@ import { RoundedBoxGeometry } from 'three/examples/jsm/geometries/RoundedBoxGeom
  * Convenção: o cabo (empunhadura) fica na origem, de pé no eixo +y — é ali que o punho
  * fecha —, e a frente da ferramenta aponta para -z.
  */
-export type ToolKind = 'gancho' | 'martelo' | 'adaga' | 'laser' | 'scanner' | 'rede' | 'picareta' | 'sugador';
-export const TOOL_KINDS: ToolKind[] = ['gancho', 'martelo', 'adaga', 'laser', 'scanner', 'rede', 'picareta', 'sugador'];
+export type ToolKind = 'gancho' | 'martelo' | 'adaga' | 'laser' | 'scanner' | 'rede' | 'picareta' | 'sugador' | 'espada' | 'lanca' | 'machado';
+export const TOOL_KINDS: ToolKind[] = ['gancho', 'martelo', 'adaga', 'laser', 'scanner', 'rede', 'picareta', 'sugador', 'espada', 'lanca', 'machado'];
+/** Armas brancas (golpe com o clique, como a adaga). */
+export const BLADES = ['adaga', 'espada', 'lanca', 'machado'] as const;
 
 /** `fill`: quanto o tanque da ferramenta está cheio (0..1; o sugador mostra a terra no vidro); `fillColor`: cor dessa terra. */
 export interface ToolState { time: number; dt: number; firing: boolean; hookOut: boolean; fill?: number; fillColor?: number }
@@ -241,6 +243,100 @@ function buildDagger(): ToolModel {
   };
 }
 
+/** Lâmina de plasma: espada longa de liga com um canal de plasma vazado no meio. */
+function buildPlasmaSword(): ToolModel {
+  const g = new THREE.Group();
+  grip(g, 0);
+  // guarda em asa com dois emissores e anel
+  add(g, box(0.05, 0.026, 0.17, 0.008), FRAME(), [0, 0.1, 0]);
+  for (const z of [-1, 1]) {
+    add(g, box(0.03, 0.018, 0.06, 0.006), SHELL(), [0, 0.112, z * 0.1], [z * 0.35, 0, 0]);
+    add(g, cyl(0.011, 0.011, 0.03, 10), glow(0x5eead4, 2.2), [0, 0.115, z * 0.13], [0, 0, Math.PI / 2]);
+  }
+  add(g, new THREE.TorusGeometry(0.026, 0.006, 8, 18), ORANGE(), [0, 0.12, 0], [Math.PI / 2, 0, 0]);
+  // lâmina: duas metades (com o vão do plasma entre elas) e a ponta
+  const bladeM = shared('plasmaBlade', () => std(0xdde6ef, 0.85, 0.18));
+  const half = (side: number) => {
+    const sh = new THREE.Shape();
+    sh.moveTo(0, 0); sh.lineTo(0.022, 0); sh.lineTo(0.02, 0.5); sh.lineTo(0, 0.56); sh.closePath();
+    const geo = new THREE.ExtrudeGeometry(sh, { depth: 0.008, bevelEnabled: true, bevelThickness: 0.003, bevelSize: 0.003, bevelSegments: 1 });
+    geo.translate(0.006, 0, -0.004);
+    if (side < 0) geo.scale(-1, 1, 1);
+    geo.rotateY(Math.PI / 2);
+    return geo;
+  };
+  add(g, half(1), bladeM, [0, 0.13, 0]);
+  add(g, half(-1), bladeM, [0, 0.13, 0]);
+  const tipGeo = new THREE.ConeGeometry(0.03, 0.12, 4); tipGeo.scale(0.35, 1, 1);
+  add(g, tipGeo, bladeM, [0, 0.72, 0], [0, Math.PI / 2, 0]);
+  const plasma = glow(0x5eead4, 2.2, true);
+  add(g, box(0.008, 0.5, 0.012, 0.003), plasma, [0, 0.4, 0]);
+  // aletas do lado (dissipação) e linha laranja
+  for (let i = 0; i < 3; i++) add(g, box(0.014, 0.012, 0.03, 0.003), FRAME(), [0, 0.16 + i * 0.03, -0.034]);
+  add(g, box(0.003, 0.3, 0.004, 0.001), ORANGE(), [0.008, 0.3, 0.028]);
+  const tip = new THREE.Object3D(); tip.position.set(0, 0.78, 0); g.add(tip);
+  return { group: g, tip, update(s) { plasma.emissiveIntensity = s.firing ? 4 : 1.9 + Math.sin(s.time * 5) * 0.4; } };
+}
+
+/** Lança de valva: haste de liga com ponta de placas de valva (roxa iridescente). */
+function buildValveSpear(): ToolModel {
+  const g = new THREE.Group();
+  grip(g, 0);
+  const shaft = shared('spearShaft', () => std(0x6a7480, 0.7, 0.35));
+  add(g, cyl(0.016, 0.016, 1.05, 12), shaft, [0, 0.32, 0]);
+  add(g, cyl(0.02, 0.016, 0.1, 12), FRAME(), [0, -0.24, 0]);
+  add(g, cyl(0.012, 0.02, 0.06, 12), ORANGE(), [0, -0.31, 0]);
+  // amarrações
+  for (const y of [0.15, 0.62, 0.68]) add(g, new THREE.TorusGeometry(0.018, 0.005, 6, 14), ORANGE(), [0, y, 0], [Math.PI / 2, 0, 0]);
+  const valve = shared('valveSpear', () => new THREE.MeshPhysicalMaterial({ color: 0x8a6ad8, metalness: 0.35, roughness: 0.2, iridescence: 1, clearcoat: 0.8 }));
+  // ponta em folha com duas placas laterais (farpas)
+  const leaf = new THREE.Shape();
+  leaf.moveTo(-0.035, 0); leaf.quadraticCurveTo(-0.05, 0.12, 0, 0.26); leaf.quadraticCurveTo(0.05, 0.12, 0.035, 0); leaf.closePath();
+  const lg = new THREE.ExtrudeGeometry(leaf, { depth: 0.008, bevelEnabled: true, bevelThickness: 0.004, bevelSize: 0.004, bevelSegments: 2 });
+  lg.translate(0, 0, -0.004); lg.rotateY(Math.PI / 2);
+  add(g, lg, valve, [0, 0.84, 0]);
+  for (const z of [-1, 1]) {
+    const b = new THREE.ConeGeometry(0.014, 0.09, 4);
+    add(g, b, valve, [0, 0.86, z * 0.04], [z * -0.7, 0, 0]);
+  }
+  const core = glow(0xd08bff, 2, true);
+  add(g, new THREE.SphereGeometry(0.018, 12, 8), core, [0, 0.84, 0]);
+  add(g, box(0.004, 0.16, 0.01, 0.002), core, [0, 0.95, 0]);
+  const tip = new THREE.Object3D(); tip.position.set(0, 1.1, 0); g.add(tip);
+  return { group: g, tip, update(s) { core.emissiveIntensity = s.firing ? 3.5 : 1.6 + Math.sin(s.time * 3) * 0.4; } };
+}
+
+/** Machado do Ermitão: cabo curto e lâmina em meia-lua de concha com espinhos de osso. */
+function buildHermitAxe(): ToolModel {
+  const g = new THREE.Group();
+  grip(g, 0);
+  const shaft = shared('axeShaft', () => std(0x4a3a30, 0.4, 0.5));
+  add(g, cyl(0.02, 0.022, 0.5, 12), shaft, [0, 0.3, 0]);
+  for (const y of [0.12, 0.2]) add(g, new THREE.TorusGeometry(0.023, 0.005, 6, 14), FRAME(), [0, y, 0], [Math.PI / 2, 0, 0]);
+  const shellM = shared('axeShell', () => new THREE.MeshPhysicalMaterial({ color: 0xc8542a, metalness: 0.1, roughness: 0.4, clearcoat: 0.8 }));
+  const bone = shared('axeBone', () => std(0xf0dcb8, 0, 0.55));
+  // lâmina em meia-lua (para -z, a frente) e o contrapeso atrás
+  const blade = new THREE.Shape();
+  blade.moveTo(0, -0.05); blade.quadraticCurveTo(0.12, -0.14, 0.2, -0.1); blade.quadraticCurveTo(0.26, 0.02, 0.2, 0.14);
+  blade.quadraticCurveTo(0.12, 0.18, 0, 0.07); blade.closePath();
+  const bg = new THREE.ExtrudeGeometry(blade, { depth: 0.016, bevelEnabled: true, bevelThickness: 0.006, bevelSize: 0.006, bevelSegments: 2 });
+  bg.translate(0, 0, -0.008); bg.rotateY(Math.PI / 2);
+  add(g, bg, shellM, [0, 0.5, 0]);
+  add(g, box(0.05, 0.09, 0.07, 0.015), FRAME(), [0, 0.51, 0]);
+  add(g, cyl(0.022, 0.03, 0.08, 8), shellM, [0, 0.51, 0.06], [Math.PI / 2, 0, 0]);
+  // fio de osso e espinhos
+  for (let i = 0; i < 4; i++) {
+    const a = -0.9 + i * 0.6;
+    add(g, new THREE.ConeGeometry(0.01, 0.05, 5), bone, [0, 0.52 + Math.sin(a) * 0.12, -0.2 - Math.cos(a) * 0.05], [-Math.PI / 2 + a * 0.5, 0, 0]);
+  }
+  add(g, new THREE.ConeGeometry(0.012, 0.08, 5), bone, [0, 0.6, 0], [0, 0, 0]);
+  const ember = glow(0xffa040, 1.8, true);
+  add(g, new THREE.SphereGeometry(0.014, 10, 8), ember, [0.028, 0.51, 0]);
+  add(g, new THREE.SphereGeometry(0.014, 10, 8), ember, [-0.028, 0.51, 0]);
+  const tip = new THREE.Object3D(); tip.position.set(0, 0.5, -0.22); g.add(tip);
+  return { group: g, tip, update(s) { ember.emissiveIntensity = s.firing ? 3.2 : 1.4 + Math.sin(s.time * 2.2) * 0.5; } };
+}
+
 function buildLaser(): ToolModel {
   const g = new THREE.Group();
   grip(g, 0.2);
@@ -445,6 +541,9 @@ export function buildTool(id: ToolKind): ToolModel {
     case 'gancho': return buildHookLauncher();
     case 'martelo': return buildHammer();
     case 'adaga': return buildDagger();
+    case 'espada': return buildPlasmaSword();
+    case 'lanca': return buildValveSpear();
+    case 'machado': return buildHermitAxe();
     case 'laser': return buildLaser();
     case 'scanner': return buildScanner();
     case 'rede': return buildNetLauncher();
@@ -464,7 +563,7 @@ export function toolDisplayModel(id: ToolKind): THREE.Group {
   const D = ICON_VIEW;
   const Y = new THREE.Vector3(0, 1, 0).addScaledVector(D, -D.y).normalize();
   const X = new THREE.Vector3().crossVectors(Y, D);
-  const roll = id === 'martelo' || id === 'picareta' ? -0.55 : id === 'adaga' ? -0.75 : id === 'scanner' ? 0 : 0.12;
+  const roll = id === 'martelo' || id === 'picareta' || id === 'machado' ? -0.55 : id === 'adaga' || id === 'espada' || id === 'lanca' ? -0.75 : id === 'scanner' ? 0 : 0.12;
   const up = Y.clone().multiplyScalar(Math.cos(roll)).addScaledVector(X, Math.sin(roll));
   const m = new THREE.Matrix4();
   if (id === 'martelo' || id === 'scanner') {
@@ -490,6 +589,6 @@ export function toolDisplayModel(id: ToolKind): THREE.Group {
 export function toolInHand(id: ToolKind): THREE.Group {
   const t = buildTool(id);
   t.update({ time: 0.4, dt: 0, firing: false, hookOut: false });
-  t.group.rotation.set(Math.PI / 2, id === 'martelo' || id === 'adaga' || id === 'picareta' ? 0 : Math.PI, 0);
+  t.group.rotation.set(Math.PI / 2, id === 'martelo' || id === 'picareta' || (BLADES as readonly string[]).includes(id) ? 0 : Math.PI, 0);
   return t.group;
 }

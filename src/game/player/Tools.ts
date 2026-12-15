@@ -11,7 +11,16 @@ import { RopeMesh } from './ropeMesh';
 import { ViewModel } from './ViewModel';
 import { makeHookHead } from '../resources/toolModels';
 
-export type ToolId = 'gancho' | 'martelo' | 'adaga' | 'laser' | 'scanner' | 'rede' | 'picareta' | 'sugador';
+export type ToolId = 'gancho' | 'martelo' | 'adaga' | 'laser' | 'scanner' | 'rede' | 'picareta' | 'sugador' | 'espada' | 'lanca' | 'machado';
+export type WeaponId = 'adaga' | 'espada' | 'lanca' | 'machado';
+/** Armas brancas: dano por golpe, alcance e tempo entre golpes. */
+export const WEAPONS: Record<WeaponId, { dano: number; alcance: number; cd: number }> = {
+  adaga: { dano: 26, alcance: 3.2, cd: 0.38 },
+  espada: { dano: 40, alcance: 3.6, cd: 0.5 },
+  lanca: { dano: 34, alcance: 4.6, cd: 0.55 },
+  machado: { dano: 62, alcance: 3.3, cd: 0.85 },
+};
+export const isWeapon = (id: string | null | undefined): id is WeaponId => !!id && id in WEAPONS;
 
 export const TOOL_INFO: Record<ToolId, { nome: string; alcance: number }> = {
   gancho: { nome: 'Lançador de gancho', alcance: 42 },
@@ -22,8 +31,11 @@ export const TOOL_INFO: Record<ToolId, { nome: string; alcance: number }> = {
   rede: { nome: 'Rede de captura', alcance: 45 },
   picareta: { nome: 'Picareta de expedição', alcance: 4.2 },
   sugador: { nome: 'Sugador de solo', alcance: 7 },
+  espada: { nome: 'Lâmina de plasma', alcance: 2.9 },
+  lanca: { nome: 'Lança de valva', alcance: 3.9 },
+  machado: { nome: 'Machado do Ermitão', alcance: 2.7 },
 };
-export const TOOL_ORDER: ToolId[] = ['gancho', 'martelo', 'adaga', 'laser', 'scanner', 'rede', 'picareta', 'sugador'];
+export const TOOL_ORDER: ToolId[] = ['gancho', 'martelo', 'adaga', 'laser', 'scanner', 'rede', 'picareta', 'sugador', 'espada', 'lanca', 'machado'];
 /** Ferramentas que todo mundo tem desde o começo (não somem do inventário). */
 const ALWAYS: ToolId[] = ['martelo'];
 export { HOTBAR_SIZE };
@@ -36,7 +48,7 @@ export interface ToolHandlers {
   laser?: (target: Target | null, holding: boolean, dt: number) => void;
   scanner?: (target: Target | null, holding: boolean, dt: number) => void;
   rede?: (target: Target | null) => void;
-  adaga?: (target: Target | null) => void;
+  adaga?: (target: Target | null, weapon: WeaponId) => void;
   /** Picareta e sugador (todo quadro com eles na mão). `fire`: golpe da picareta neste quadro / clique segurado do sugador. */
   dig?: (tool: 'picareta' | 'sugador', fire: boolean, dt: number) => void;
 }
@@ -191,7 +203,7 @@ export class Tools {
     const cur = this.current;
     const info = cur ? TOOL_INFO[cur] : null;
     this.aimed = !info || inp.uiCapture || cur === 'martelo' || cur === 'picareta' || cur === 'sugador' ? null
-      : this.findTarget(info.alcance + (cur === 'adaga' ? 1.2 : 0), (t) => (cur === 'gancho' ? t.hookable && !t.hooked : cur === 'rede' ? !t.hooked : cur === 'adaga' ? !!t.creature : true));
+      : this.findTarget(info.alcance + (isWeapon(cur) ? 1.2 : 0), (t) => (cur === 'gancho' ? t.hookable && !t.hooked : cur === 'rede' ? !t.hooked : isWeapon(cur) ? !!t.creature : true));
     if (this.aimed !== this.lastAimed) {
       if (this.lastAimed) this.setOutline(this.lastAimed, false);
       if (this.aimed) this.setOutline(this.aimed, true);
@@ -218,12 +230,12 @@ export class Tools {
         case 'rede':
           if (inp.mouseClicked(0)) { this.viewModel.trigger('throw'); this.handlers.rede?.(this.aimed); }
           break;
-        case 'adaga':
+        case 'adaga': case 'espada': case 'lanca': case 'machado':
           // segurar o clique continua golpeando
           if ((inp.mouseClicked(0) || inp.mouseHeld(0)) && this.swordCd <= 0) {
-            this.swordCd = 0.38;
-            this.viewModel.trigger('slash');
-            this.handlers.adaga?.(this.aimed);
+            this.swordCd = WEAPONS[cur].cd;
+            this.viewModel.trigger(cur === 'machado' ? 'chop' : 'slash');
+            this.handlers.adaga?.(this.aimed, cur);
           }
           break;
         case 'picareta': {

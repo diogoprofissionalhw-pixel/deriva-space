@@ -46,6 +46,26 @@ export const RECIPES: Recipe[] = [
   { id: 'sinalizador', nome: 'Sinalizador (×3)', estacao: 'expedicao', custo: { sucata: 2, cabo: 1, cristal: 1 }, produz: { sinalizador: 3 }, tempo: 5, descricao: 'Luz de arremesso que queima por 60 s. Ilumina cavernas e espanta o escuro.' },
   { id: 'bolsa_termica', nome: 'Bolsa térmica', estacao: 'expedicao', custo: { placa: 1, fiacao: 1, hidrogenio: 1 }, produz: { bolsa_termica: 1 }, tempo: 5, descricao: 'Reação química que aquece o traje por 2 minutos (contra a hipotermia).' },
   { id: 'bota_abafadora', nome: 'Bota Abafadora', estacao: 'expedicao', custo: { timpano: 1, placa: 2, fiacao: 1 }, produz: { bota_abafadora: 1 }, tempo: 10, unica: true, descricao: 'Couro e tímpano de uma Minhoca da Morte sobre a bota do traje: passos quase sem barulho em Cinza. Só com o tímpano de uma minhoca abatida. Vista no personagem [Tab].' },
+  // armas
+  { id: 'espada', nome: 'Lâmina de plasma', estacao: 'expedicao', custo: { liga: 3, cristal: 2, supercondutor: 1, fiacao: 1 }, produz: { espada: 1 }, tempo: 12, unica: true, descricao: 'Espada longa com canal de plasma: dano 40 e alcance maior que a adaga.' },
+  { id: 'lanca', nome: 'Lança de valva', estacao: 'expedicao', custo: { valva: 3, liga: 2, cristal: 1 }, produz: { lanca: 1 }, tempo: 12, unica: true, descricao: 'Ponta de valva do Escaravelho-Núcleo de Vesper: dano 34 e o maior alcance.' },
+  { id: 'machado', nome: 'Machado do Ermitão', estacao: 'expedicao', custo: { concha_ermitao: 2, liga: 2, supercondutor: 1 }, produz: { machado: 1 }, tempo: 15, unica: true, descricao: 'Lâmina da concha do chefe de Hydra: lento, dano 62 por golpe.' },
+  // cilindros de O₂ das costas
+  { id: 'tanque_o2_reforcado', nome: 'Cilindro de O₂ reforçado', estacao: 'expedicao', custo: { liga: 2, placa: 2, agua: 4, fiacao: 1 }, produz: { tanque_o2_reforcado: 1 }, tempo: 10, unica: true, descricao: 'Vai nas costas: o traje guarda 150 s de ar fora da película (em vez de 60).' },
+  { id: 'tanque_o2_criogenico', nome: 'Cilindro de O₂ criogênico', estacao: 'expedicao', custo: { gelo: 6, supercondutor: 1, liga: 2, bateria: 1 }, produz: { tanque_o2_criogenico: 1 }, tempo: 14, unica: true, descricao: 'Oxigênio líquido do gelo de Hydra: o traje guarda 300 s de ar.' },
+  // armaduras (Liga: material do espaço; Valva: Vesper; Ermitão: chefe de Hydra)
+  { id: 'capacete_liga', nome: 'Capacete de Liga', estacao: 'expedicao', custo: { liga: 2, placa: 1 }, produz: { capacete_liga: 1 }, tempo: 8, unica: true, descricao: 'Armadura de ferro-níquel para a cabeça.' },
+  { id: 'peitoral_liga', nome: 'Peitoral de Liga', estacao: 'expedicao', custo: { liga: 4, placa: 2, fiacao: 1 }, produz: { peitoral_liga: 1 }, tempo: 10, unica: true, descricao: 'Placa do peito e ombreiras de ferro-níquel.' },
+  { id: 'pernas_liga', nome: 'Coxais de Liga', estacao: 'expedicao', custo: { liga: 3, placa: 1 }, produz: { pernas_liga: 1 }, tempo: 9, unica: true, descricao: 'Coxais e joelheiras de ferro-níquel.' },
+  { id: 'botas_liga', nome: 'Grevas de Liga', estacao: 'expedicao', custo: { liga: 2, placa: 1 }, produz: { botas_liga: 1 }, tempo: 8, unica: true, descricao: 'Grevas e biqueiras de ferro-níquel.' },
+  { id: 'capacete_valva', nome: 'Capacete de Valva', estacao: 'expedicao', custo: { valva: 2, liga: 1 }, produz: { capacete_valva: 1 }, tempo: 9, unica: true, descricao: 'Escamas da carapaça do Escaravelho-Núcleo de Vesper.' },
+  { id: 'peitoral_valva', nome: 'Peitoral de Valva', estacao: 'expedicao', custo: { valva: 4, liga: 2, fiacao: 1 }, produz: { peitoral_valva: 1 }, tempo: 12, unica: true, descricao: 'Escamas de valva no peito e nos ombros.' },
+  { id: 'pernas_valva', nome: 'Coxais de Valva', estacao: 'expedicao', custo: { valva: 3, liga: 1 }, produz: { pernas_valva: 1 }, tempo: 10, unica: true, descricao: 'Coxais de valva.' },
+  { id: 'botas_valva', nome: 'Grevas de Valva', estacao: 'expedicao', custo: { valva: 2, liga: 1 }, produz: { botas_valva: 1 }, tempo: 9, unica: true, descricao: 'Grevas de valva.' },
+  { id: 'capacete_ermitao', nome: 'Capacete do Ermitão', estacao: 'expedicao', custo: { concha_ermitao: 1, supercondutor: 1, liga: 1 }, produz: { capacete_ermitao: 1 }, tempo: 10, unica: true, descricao: 'Concha do chefe de Hydra com espinhos.' },
+  { id: 'peitoral_ermitao', nome: 'Peitoral do Ermitão', estacao: 'expedicao', custo: { concha_ermitao: 3, supercondutor: 1, liga: 2 }, produz: { peitoral_ermitao: 1 }, tempo: 14, unica: true, descricao: 'A armadura mais forte; isola do frio.' },
+  { id: 'pernas_ermitao', nome: 'Coxais do Ermitão', estacao: 'expedicao', custo: { concha_ermitao: 2, liga: 2 }, produz: { pernas_ermitao: 1 }, tempo: 12, unica: true, descricao: 'Coxais da concha do Ermitão.' },
+  { id: 'botas_ermitao', nome: 'Grevas do Ermitão', estacao: 'expedicao', custo: { concha_ermitao: 1, liga: 2 }, produz: { botas_ermitao: 1 }, tempo: 10, unica: true, descricao: 'Grevas da concha do Ermitão.' },
   { id: 'racao', nome: 'Ração de campanha (×2)', estacao: 'expedicao', custo: { fruta: 1, agua: 1 }, produz: { racao: 2 }, tempo: 4, descricao: 'Fruto de Vesper desidratado e embalado. Coma com [F].' },
 
   // ── Fabricador Avançado ───────────────────────────────────────────

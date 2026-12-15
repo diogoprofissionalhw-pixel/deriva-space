@@ -81,6 +81,7 @@ export function rollLoot(rand: () => number): [string, number][] {
 const TREASURE: [string, number, number][] = [
   ['supercondutor', 2, 3], ['bateria', 4, 5], ['liga', 4, 8], ['cristal', 4, 6], ['nucleo', 3, 4], ['placa', 3, 10],
   ['fiacao', 3, 10], ['tanque_o2', 3, 4], ['kit_medico', 3, 3], ['hidrogenio', 3, 8], ['niquel', 2, 10], ['nucleo_ion', 1, 1],
+  ['concha_ermitao', 5, 3],
 ];
 
 /** Baú-cofre: 4 ou 5 tipos de item, de metade ao máximo de cada; o grande leva 6 tipos cheios e o que só ele tem. */
@@ -96,7 +97,7 @@ export function rollTreasure(rand: () => number, big: boolean): [string, number]
     pool.splice(i, 1);
   }
   if (big) {
-    for (const [id, n] of [['nucleo_ion', 2], ['fragmento_anel', 1]] as [string, number][]) {
+    for (const [id, n] of [['nucleo_ion', 2], ['fragmento_anel', 1], ['concha_ermitao', 6]] as [string, number][]) {
       if (!ITEMS[id]) continue;
       const have = out.find((o) => o[0] === id);
       if (have) have[1] = Math.max(have[1], n); else out.push([id, n]);

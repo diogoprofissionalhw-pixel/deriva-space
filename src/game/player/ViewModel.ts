@@ -3,7 +3,7 @@ import { RoundedBoxGeometry } from 'three/examples/jsm/geometries/RoundedBoxGeom
 import { buildItemModel } from '../resources/itemModels';
 import { buildTool, TOOL_KINDS, type ToolModel } from '../resources/toolModels';
 
-export type HeldId = 'gancho' | 'martelo' | 'adaga' | 'laser' | 'scanner' | 'rede' | 'picareta' | 'sugador' | string;
+export type HeldId = 'gancho' | 'martelo' | 'adaga' | 'laser' | 'scanner' | 'rede' | 'picareta' | 'sugador' | 'espada' | 'lanca' | 'machado' | string;
 export type ActionKind = 'throw' | 'swing' | 'slash' | 'fire' | 'chop';
 
 const std = (color: number, metal = 0.4, rough = 0.5, extra: Partial<THREE.MeshStandardMaterialParameters> = {}) =>
@@ -103,6 +103,7 @@ export class ViewModel {
     const poses: Record<string, [number, number, number, number]> = {
       gancho: [0.1, 0.42, -0.08, 0.95], martelo: [0, 0, 0, 1], adaga: [0.08, 0.1, 0, 0.88], laser: [0.1, 0.42, -0.08, 0.95],
       scanner: [0, 0.25, 0, 1], rede: [0.1, 0.42, -0.08, 0.95], picareta: [0, 1.1, 0, 0.8], sugador: [0.1, 0.42, -0.08, 0.95],
+      espada: [-0.45, 0.1, 0.3, 0.62], lanca: [-1.05, 0.1, 0.12, 0.55], machado: [-0.25, 0.3, 0.25, 0.72],
     };
     for (const id of TOOL_KINDS) {
       const tool = buildTool(id);

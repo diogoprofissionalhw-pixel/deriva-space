@@ -399,9 +399,9 @@ export class NetSession {
         g.meteors.mine(m, Math.min(0.3, a.dt), powered ? 1 : 0.25, this.peerWorld(from, 'pos'), () => {}, (id, n) => g.inventory.add(id, n));
         break;
       }
-      case 'hit': g.creatures.hitById(a.id, Math.min(60, a.dmg), this.peerWorld(from, 'pos'), from); break;
-      case 'whit': g.worms.hitById(a.id, Math.min(60, a.dmg), this.peerWorld(from, 'pos'), from); break;
-      case 'bhit': g.boss.hitById(a.id, Math.min(60, a.dmg), this.peerWorld(from, 'pos'), from); break;
+      case 'hit': g.creatures.hitById(a.id, Math.min(62, a.dmg), this.peerWorld(from, 'pos'), from); break;
+      case 'whit': g.worms.hitById(a.id, Math.min(62, a.dmg), this.peerWorld(from, 'pos'), from); break;
+      case 'bhit': g.boss.hitById(a.id, Math.min(62, a.dmg), this.peerWorld(from, 'pos'), from); break;
       case 'noise': g.worms.remoteNoise(+a.x, +a.z, +a.l, +a.t); break;
       case 'scan': { const t = this.findTarget('d', a.id); if (t) g.scanner.complete(t); break; }
       case 'craft': g.crafting.enqueue(a.r, Math.max(1, Math.min(10, Math.trunc(a.n))), who); break;

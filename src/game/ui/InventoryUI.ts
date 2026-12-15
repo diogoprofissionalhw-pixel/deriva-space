@@ -1,4 +1,5 @@
 import * as THREE from 'three';
+import { GEAR, armorDefense } from '../resources/gear';
 import { Menu, closeLabel } from './Menu';
 import type { Game } from '../core/Game';
 import { ITEMS, itemName } from '../resources/items';
@@ -16,9 +17,9 @@ import { TOUCH } from '../core/device';
 type From = number | 'belt' | `g:${string}`;
 
 /** Espaços de equipamento (armaduras que vão por cima do traje). */
-const GEAR_SLOTS: [string, string][] = [['capacete', 'Capacete'], ['peitoral', 'Peitoral'], ['pernas', 'Pernas'], ['botas', 'Botas']];
+const GEAR_SLOTS: [string, string][] = [['capacete', 'Capacete'], ['peitoral', 'Peitoral'], ['pernas', 'Pernas'], ['botas', 'Botas'], ['costas', 'Costas']];
 /** Em que espaço cada equipamento veste. */
-const GEAR_OF: Record<string, string> = { bota_abafadora: 'botas' };
+const GEAR_OF: Record<string, string> = Object.fromEntries(Object.entries(GEAR).map(([id, d]) => [id, d.slot]));
 const isGear = (f: From | null): f is `g:${string}` => typeof f === 'string' && f.startsWith('g:');
 
 /**
@@ -163,7 +164,8 @@ export class InventoryUI extends Menu {
     const name = GEAR_SLOTS.find(([k]) => k === slot)?.[1] ?? slot;
     el.innerHTML = id
       ? `<b>${itemName(id)}</b> (vestida) — ${ITEMS[id]?.descricao ?? ''} Arraste para a mochila para tirar.`
-      : `<b>${name}</b> — espaço de armadura, vai por cima do traje. ${slot === 'botas' ? 'A Bota Abafadora (feita com o tímpano de uma minhoca da morte) vai aqui.' : 'Nenhuma armadura deste tipo ainda.'}`;
+      : slot === 'costas' ? `<b>Costas</b> — cilindro de O₂ grande preso na mochila: mais ar no traje fora da película. Faça na Bancada de Expedição.`
+      : `<b>${name}</b> — espaço de armadura, vai por cima do traje. Defesa vestida agora: ${Math.round(armorDefense(this.game.inventory.gear) * 100)}%. ${slot === 'botas' ? 'A Bota Abafadora (do tímpano de uma minhoca da morte) também vai aqui.' : 'Armaduras de Liga, Valva (Vesper) e do Ermitão (chefe de Hydra) saem da Bancada de Expedição.'}`;
   }
 
   private info(id: string, belt = false) {

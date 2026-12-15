@@ -39,7 +39,7 @@ export function takeFruit(inv: Inventory): { id: string; fome: number; vida: num
     if (!inv.remove(id)) continue;
     const f = VESPER_FRUITS[id];
     // com a adaga a polpa sai sem espetar
-    const vida = id === 'ourico' && inv.count('adaga') > 0 ? 0 : f.vida;
+    const vida = id === 'ourico' && ['adaga', 'espada', 'lanca', 'machado'].some((w) => inv.count(w) > 0) ? 0 : f.vida;
     return { id, fome: f.fome, vida };
   }
   return null;

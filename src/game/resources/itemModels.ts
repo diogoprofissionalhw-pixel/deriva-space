@@ -6,6 +6,7 @@ import { mergeGeometries } from 'three/examples/jsm/utils/BufferGeometryUtils.js
 import { packFruit } from './vesperPack';
 import { VESPER_FRUITS } from './vesperFruits';
 import { detailedItem } from './detailModels';
+import { armorItem } from './armorModels';
 
 /**
  * Modelos 3D simples de cada item. O mesmo modelo é usado no ícone do
@@ -79,7 +80,7 @@ export { makeHookHead } from './toolModels';
 
 export function buildItemModel(id: string): THREE.Group {
   // modelos detalhados (sucata, painel, destroço, tanques de O₂: ver `detailModels.ts`)
-  const det = detailedItem(id);
+  const det = detailedItem(id) ?? armorItem(id);
   if (det) return det;
   const g = new THREE.Group();
   const steel = std('steel', 0xb7c1cc, 0.55, 0.38);
@@ -280,7 +281,7 @@ export function buildItemModel(id: string): THREE.Group {
       for (const r of [0, 1.1]) g.add(M(new THREE.TorusGeometry(0.3, 0.025, 8, 36), steel).rotateX(Math.PI / 2 + r).rotateY(r * 0.5) as THREE.Mesh);
       break;
     }
-    case 'gancho': case 'martelo': case 'adaga': case 'laser': case 'scanner': case 'rede': case 'picareta': case 'sugador':
+    case 'gancho': case 'martelo': case 'adaga': case 'laser': case 'scanner': case 'rede': case 'picareta': case 'sugador': case 'espada': case 'lanca': case 'machado':
       return toolDisplayModel(id as ToolKind);
     case 'tanque_o2': {
       // cilindro branco de pé com faixa azul acesa e válvula no topo

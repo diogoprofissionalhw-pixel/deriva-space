@@ -43,6 +43,9 @@ export class Survival {
   suitO2Max = 60;
   /** Tanques de O₂ no cinto do traje (equipados no inventário [Tab]; [T] usa um). */
   o2Tanks = 0;
+  /** Ar a mais no traje pelo cilindro das costas (s) e frio barrado pela armadura do Ermitão (ver `gear.ts`). */
+  o2Bonus = 0;
+  coldProof = false;
   satiety = 80;
   temperature = 21;
   pressurized = true;
@@ -145,7 +148,8 @@ export class Survival {
     const p = this.player;
     const suit = this.hasSuit;
     // 60 s de ar fora da película (150 s com o traje reforçado)
-    this.suitO2Max = suit ? 150 : 60;
+    this.suitO2Max = (suit ? 150 : 60) + this.o2Bonus;
+    if (this.suitO2 > this.suitO2Max) this.suitO2 = this.suitO2Max;
     // dentro da película de oxigênio Kael respira o ar da plataforma
     const chest = p.position.clone().add(new THREE.Vector3(0, -0.6, 0));
     this.pressurized = this.film.contains(chest) && this.oxygen > 0.5;
@@ -169,7 +173,7 @@ export class Survival {
     const heated = this.pressurized && (this.energy > 0 || this.powerRatio > 0.3);
     const planet = this.planet();
     this.warmth = Math.max(0, this.warmth - dt);
-    let target = heated ? 21 : this.pressurized ? 0 : planet ? Math.max(planet.temperatura, suit ? -5 : -40) : suit ? 2 : -30;
+    let target = heated ? 21 : this.pressurized ? 0 : planet ? Math.max(planet.temperatura, this.coldProof ? 12 : suit ? -5 : -40) : suit || this.coldProof ? 2 : -30;
     if (this.warmth > 0) target = Math.max(target, 22);
     const rate = suit ? 0.15 : 0.4;
     this.temperature += clamp(target - this.temperature, -rate * dt, rate * 2 * dt);

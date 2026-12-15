@@ -186,7 +186,7 @@ button:disabled { opacity: 0.35; cursor: not-allowed; }
 .sslot span { position: absolute; right: 4px; bottom: 2px; font-size: 11px; font-weight: 700; text-shadow: 0 1px 2px #000; pointer-events: none; }
 .sslot em { position: absolute; left: 4px; top: 2px; font-size: 9px; font-style: normal; color: var(--dim); pointer-events: none; }
 .sslot.on { border-color: var(--neon); box-shadow: inset 0 0 0 1px var(--neon); }
-.gear { display: grid; grid-template-columns: repeat(4, 1fr); gap: 6px; width: 230px; }
+.gear { display: grid; grid-template-columns: repeat(5, 1fr); gap: 5px; width: 230px; }
 .gslot { position: relative; aspect-ratio: 1; border-radius: 8px; border: 1px solid rgba(255,190,120,0.5); background: rgba(255,170,90,0.1); display: flex; flex-direction: column; align-items: center; justify-content: center; cursor: grab; touch-action: none; }
 .gslot.empty { cursor: default; border-style: dashed; border-color: rgba(255,255,255,0.18); background: rgba(255,255,255,0.02); }
 .gslot img { width: 66%; height: 66%; pointer-events: none; }

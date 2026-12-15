@@ -1,4 +1,5 @@
 import { ShipRamp } from '../platform/shipRamp';
+import { armorDefense, o2Bonus, coldProof } from '../resources/gear';
 import * as THREE from 'three';
 import { EffectComposer } from 'three/examples/jsm/postprocessing/EffectComposer.js';
 import { RenderPass } from 'three/examples/jsm/postprocessing/RenderPass.js';
@@ -14,7 +15,7 @@ import { Player } from '../player/Player';
 import { Platform, type Cell } from '../platform/Platform';
 import { Debris } from '../world/Debris';
 import { Inventory, STARTER_KIT, type Bag } from '../resources/Inventory';
-import { Tools } from '../player/Tools';
+import { Tools, WEAPONS, type WeaponId } from '../player/Tools';
 import { HUD } from '../ui/HUD';
 import { Crafting } from '../crafting/Crafting';
 import { CraftUI } from '../ui/CraftUI';
@@ -277,7 +278,7 @@ export class Game {
     this.tools.addSource(this.boss);
     // sinalizador batendo no chão e queimando: isca para as minhocas
     this.flares.onImpact = (p) => this.worms.noiseAt(p.x, p.z, 1.4, 0.8);
-    this.tools.handlers.adaga = (t) => this.swingSword(t);
+    this.tools.handlers.adaga = (t, w) => this.swingSword(t, w);
     this.digging = new Digging(this);
     this.tools.handlers.dig = (t, fire, dt) => this.digging.use(t, fire, dt);
     this.tools.onUseItem = (id) => this.useItem(id);
@@ -492,7 +493,8 @@ export class Game {
 
   hurtPlayer(dmg: number, cause = 'Explosão', shake = true) {
     if (this.survival.health <= 0) return;
-    this.survival.health -= dmg;
+    // a armadura vestida bloqueia parte do dano (ver `gear.ts`)
+    this.survival.health -= dmg * (1 - armorDefense(this.ownInv.gear));
     if (shake) this.effects.shake = Math.max(this.effects.shake, 0.8);
     if (this.survival.health <= 0) bus.emit('playerDied', { cause });
   }
@@ -557,25 +559,26 @@ export class Game {
   }
 
   /** Golpe de adaga: curto e rápido; acerta o bicho na mira, se estiver ao alcance. */
-  private swingSword(target: Target | null) {
+  private swingSword(target: Target | null, weapon: WeaponId = 'adaga') {
+    const { dano, alcance } = WEAPONS[weapon];
     if (this.surface.active) this.worms.bump(0.55);
     if (this.boss.has(target)) {
-      if (target.object.position.distanceTo(this.player.position) - target.radius > 3.2) return;
-      if (this.net?.isGuest) { this.net.act({ k: 'bhit', id: target.id!, dmg: 26 }); this.effects.burst(target.object.position, 0x7fc4ff, 10, 4, 0.45, 0.28); }
-      else this.boss.damage(target, 26, this.player.position);
+      if (target.object.position.distanceTo(this.player.position) - target.radius > alcance) return;
+      if (this.net?.isGuest) { this.net.act({ k: 'bhit', id: target.id!, dmg: dano }); this.effects.burst(target.object.position, 0x7fc4ff, 10, 4, 0.45, 0.28); }
+      else this.boss.damage(target, dano, this.player.position);
       this.effects.shake = Math.max(this.effects.shake, 0.3);
       return;
     }
     if (this.worms.has(target)) {
-      if (target.object.position.distanceTo(this.player.position) - target.radius > 3.2) return;
-      if (this.net?.isGuest) { this.net.act({ k: 'whit', id: target.id!, dmg: 26 }); this.effects.burst(target.object.position, 0xd9a04a, 14, 4, 0.5, 0.32); }
-      else this.worms.damage(target, 26, this.player.position);
+      if (target.object.position.distanceTo(this.player.position) - target.radius > alcance) return;
+      if (this.net?.isGuest) { this.net.act({ k: 'whit', id: target.id!, dmg: dano }); this.effects.burst(target.object.position, 0xd9a04a, 14, 4, 0.5, 0.32); }
+      else this.worms.damage(target, dano, this.player.position);
       this.effects.shake = Math.max(this.effects.shake, 0.3);
       return;
     }
     const t = this.creatures.has(target) ? target : null;
-    if (!t || t.object.position.distanceTo(this.player.position) - t.radius > 3.2) return;
-    const dmg = 26;
+    if (!t || t.object.position.distanceTo(this.player.position) - t.radius > alcance) return;
+    const dmg = dano;
     if (this.net?.isGuest) {
       this.net.act({ k: 'hit', id: t.id!, dmg });
       this.effects.burst(t.object.position.clone().add(new THREE.Vector3(0, 0.8, 0)), t.spec.blood, 16, 4, 0.5, 0.28);
@@ -646,6 +649,13 @@ export class Game {
 
   /** O que estou vestindo num espaço de equipamento (`botas`, `capacete`...). */
   gear(slot: string): string | null { return this.ownInv.gear[slot] ?? null; }
+
+  /** O que está vestido muda o traje: ar a mais (cilindro das costas) e frio (Ermitão). */
+  private syncGear() {
+    const worn = this.ownInv.gear;
+    this.survival.o2Bonus = o2Bonus(worn);
+    this.survival.coldProof = coldProof(worn);
+  }
 
   /** Meu inventário (mesmo durante a ação de outro jogador). */
   get ownInventory(): Inventory { return this.ownInv; }
@@ -853,6 +863,7 @@ export class Game {
     this.updateInteraction();
     this.build.update();
     this.crafting.update(dt);
+    this.syncGear();
     this.survival.update(dt);
     this.crafting.speed = this.platform.count('oficina') > 0 ? 1.4 : 1;
     const region = this.nav.region;
@@ -907,6 +918,7 @@ export class Game {
     this.tools.update(dt);
     this.updateInteraction();
     this.build.update();
+    this.syncGear();
     this.survival.update(dt);
     this.film.update(this.time, this.survival.oxygen);
     this.ramp.update(dt, !!this.surface.planet);
