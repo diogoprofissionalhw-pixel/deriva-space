@@ -4,6 +4,7 @@ import type { ModuleId } from './modules';
 import { MODULES } from './modules';
 import { model } from '../resources/models';
 import { tecFlame } from '../resources/tecPack';
+import { buildFlame } from './flameFx';
 import { buildAlgaeTank } from './algaeTank';
 
 const CELL = 2.4;
@@ -270,26 +271,19 @@ export function buildModuleVisual(type: ModuleId, glow: THREE.MeshStandardMateri
       bell.rotation.x = Math.PI / 2;
       bell.visible = !engine;
       if (!engine) add(mesh(new THREE.TorusGeometry(0.47, 0.04, 8, 28), glow), 0, 1.0, 0.45);
-      const flameMat = new THREE.MeshBasicMaterial({ color: 0xffa040, transparent: true, opacity: 0, blending: THREE.AdditiveBlending, depthWrite: false });
-      const flame = add(mesh(new THREE.ConeGeometry(0.55, 2.2, 20, 1, true), flameMat), 0, 1.0, 2.1);
-      flame.rotation.x = -Math.PI / 2;
-      const core = add(mesh(new THREE.CircleGeometry(0.6, 24), new THREE.MeshBasicMaterial({ color: 0xfff1c0, transparent: true, opacity: 0.15 })), 0, 1.0, 1.04);
-      // chama do pacote "Tecnologia de Vesper" (entra quando o modelo termina de carregar)
+      // fogo procedural (shader); o modelo do pacote "Tecnologia de Vesper" o substitui quando carrega
+      const fx = buildFlame();
+      add(fx.root, 0, 1.0, 1.02);
+      const core = add(mesh(new THREE.CircleGeometry(0.6, 24), new THREE.MeshBasicMaterial({ color: 0xfff1c0, transparent: true, opacity: 0.15, blending: THREE.AdditiveBlending, depthWrite: false })), 0, 1.0, 1.04);
       let tec: ReturnType<typeof tecFlame> = null, tried = 0, lastT = 0;
       g.userData.animate = (t: number) => {
         const thrust = g.userData.thrust ?? 0;
         const dt = Math.min(0.1, Math.max(0, t - lastT)); lastT = t;
         if (!tec && t - tried > 2) { tried = t; tec = tecFlame(); if (tec) add(tec.root, 0, 1.0, 1.02); }
-        if (tec) {
-          tec.set(thrust, dt);
-          flame.visible = false;
-          (core.material as THREE.MeshBasicMaterial).opacity = 0.15 + thrust * 0.5;
-          return;
-        }
-        flameMat.opacity = thrust * (0.55 + 0.15 * Math.sin(t * 40));
-        flame.scale.set(1, 0.4 + thrust * (0.8 + 0.1 * Math.sin(t * 33)), 1);
-        flame.position.z = 1.0 + 1.1 * flame.scale.y;
-        (core.material as THREE.MeshBasicMaterial).opacity = 0.15 + thrust * 0.8;
+        fx.root.visible = false;
+        if (tec) tec.set(thrust, dt);
+        else fx.set(thrust, t);
+        (core.material as THREE.MeshBasicMaterial).opacity = 0.1 + thrust * 0.45;
       };
       break;
     }
