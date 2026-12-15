@@ -47,7 +47,7 @@ function join(parts: THREE.BufferGeometry[]) {
  */
 export function hullPanel(seed = 1) {
   const R = 2.2, H = 2.4;
-  const geo = new THREE.CylinderGeometry(R, R, H, 7, 3, true, -0.65, 1.3);
+  const geo = new THREE.CylinderGeometry(R, R, H, 14, 6, true, -0.65, 1.3);
   geo.translate(0, H / 2, -R);
   const r = seeded(seed * 31 + 7);
   const pos = geo.attributes.position as THREE.BufferAttribute;
@@ -55,15 +55,17 @@ export function hullPanel(seed = 1) {
     // a borda de cima rasgada e a de baixo enterrada
     if (pos.getY(i) > H - 0.05) pos.setY(i, H - r() * 1.1);
     else if (pos.getY(i) < 0.05) pos.setY(i, -0.4);
+    // amassado de impacto no meio
+    else { const x = pos.getX(i), y = pos.getY(i) - H * 0.45; pos.setZ(i, pos.getZ(i) + Math.exp(-(x * x + y * y) / 0.5) * 0.22); }
   }
-  return dent(geo, 0.14, seed);
+  return dent(geo, 0.06, seed);
 }
 
 /** Pedaço de fuselagem (tubo partido, aberto de um lado) deitado no chão, ~5 m. */
 export function hullSection(seed = 1) {
   const r = seeded(seed * 13 + 5);
   // aberto de lado (em cima fica inteiro, para a neve assentar)
-  const geo = new THREE.CylinderGeometry(1.6, 1.7, 5, 10, 3, true, 0.7, Math.PI * 2 - 1.4);
+  const geo = new THREE.CylinderGeometry(1.6, 1.7, 5, 18, 6, true, 0.7, Math.PI * 2 - 1.4);
   geo.rotateZ(-Math.PI / 2);
   const pos = geo.attributes.position as THREE.BufferAttribute;
   // pontas rasgadas
@@ -75,7 +77,7 @@ export function hullSection(seed = 1) {
 /** Bocal de motor torto, meio enterrado de lado. */
 export function nozzle(seed = 2) {
   const pts = [[0.42, 1.5], [0.46, 1.25], [0.62, 0.9], [0.9, 0.45], [1.15, 0]].map(([x, y]) => new THREE.Vector2(x, y));
-  const geo = new THREE.LatheGeometry(pts, 12);
+  const geo = new THREE.LatheGeometry(pts, 20);
   geo.translate(0, -0.6, 0);
   geo.rotateX(1.25);
   return dent(geo, 0.08, seed);
@@ -107,7 +109,7 @@ export function ribs(seed = 3) {
   for (let i = 0; i < n; i++) {
     if (i === 2 && r() < 0.6) continue; // uma costela caída
     const arc = i === n - 1 ? Math.PI * (0.45 + r() * 0.25) : Math.PI;
-    const t = new THREE.TorusGeometry(ribRad(i), 0.13, 4, 12, arc);
+    const t = new THREE.TorusGeometry(ribRad(i), 0.13, 6, 20, arc);
     t.translate(0, -0.25, (i - (n - 1) / 2) * 1.5);
     parts.push(t);
   }
@@ -121,10 +123,10 @@ export function ribs(seed = 3) {
 
 /** Cano com cotovelo, caído no chão. */
 export function pipe(seed = 4) {
-  const a = new THREE.CylinderGeometry(0.17, 0.17, 3.4, 7, 1, true);
+  const a = new THREE.CylinderGeometry(0.17, 0.17, 3.4, 10, 1, true);
   a.rotateZ(Math.PI / 2);
   a.translate(0, 0.12, 0);
-  const b = new THREE.CylinderGeometry(0.17, 0.17, 1.6, 7, 1, true);
+  const b = new THREE.CylinderGeometry(0.17, 0.17, 1.6, 10, 1, true);
   b.rotateZ(-0.5);
   b.translate(2.0, 0.7, 0);
   const ring = new THREE.TorusGeometry(0.24, 0.07, 4, 8);
@@ -152,10 +154,77 @@ export function crate(seed = 6) {
 /** Cores das peças: metal do casco, tinta laranja de aviso e queimado. */
 export const WRECK_COLORS = { hull: 0x8a95a2, paint: 0xb8632c, burnt: 0x4b5059, frame: 0x5a636e };
 
-/** Material de metal (as peças abertas precisam dos dois lados). */
+/**
+ * Material de metal (as peças abertas precisam dos dois lados), com o desgaste
+ * desenhado no shader, no espaço local da peça (funciona em instâncias): emendas
+ * de painel com rebites, ferrugem escorrida, fuligem, arranhões e, na tinta
+ * laranja, lascas mostrando o metal. Sem textura nova.
+ */
 export function wreckMat(color: number, o: THREE.MeshStandardMaterialParameters = {}) {
-  return new THREE.MeshStandardMaterial({ color, roughness: 0.62, metalness: 0.3, flatShading: true, side: THREE.DoubleSide, ...o });
+  const m = new THREE.MeshStandardMaterial({ color, roughness: 0.62, metalness: 0.3, flatShading: true, side: THREE.DoubleSide, ...o });
+  const painted = color === WRECK_COLORS.paint ? 1 : 0;
+  const burnt = color === WRECK_COLORS.burnt ? 1 : 0;
+  m.customProgramCacheKey = () => 'wreck-wear';
+  m.onBeforeCompile = (sh) => {
+    sh.uniforms.uPaint = { value: painted };
+    sh.uniforms.uBurnt = { value: burnt };
+    sh.vertexShader = 'varying vec3 vLoc;\n' + sh.vertexShader.replace('#include <begin_vertex>', '#include <begin_vertex>\n  vLoc = position;');
+    sh.fragmentShader = WEAR_HEAD + sh.fragmentShader
+      .replace('#include <color_fragment>', '#include <color_fragment>\n' + WEAR_COLOR)
+      .replace('#include <roughnessmap_fragment>', '#include <roughnessmap_fragment>\n  roughnessFactor = clamp(roughnessFactor + wRough, 0.15, 1.0);')
+      .replace('#include <normal_fragment_maps>', '#include <normal_fragment_maps>\n' + WEAR_BUMP);
+  };
+  return m;
 }
+
+const WEAR_HEAD = /* glsl */ `
+varying vec3 vLoc;
+uniform float uPaint, uBurnt;
+float w_h(vec3 p) { return fract(sin(dot(p, vec3(127.1, 311.7, 74.7))) * 43758.5453); }
+float w_n(vec3 p) {
+  vec3 i = floor(p), f = fract(p); f = f * f * (3.0 - 2.0 * f);
+  return mix(mix(mix(w_h(i), w_h(i + vec3(1, 0, 0)), f.x), mix(w_h(i + vec3(0, 1, 0)), w_h(i + vec3(1, 1, 0)), f.x), f.y),
+             mix(mix(w_h(i + vec3(0, 0, 1)), w_h(i + vec3(1, 0, 1)), f.x), mix(w_h(i + vec3(0, 1, 1)), w_h(i + vec3(1, 1, 1)), f.x), f.y), f.z);
+}
+float w_fbm(vec3 p) { return w_n(p) * 0.55 + w_n(p * 2.1) * 0.3 + w_n(p * 4.3) * 0.15; }
+`;
+
+// cor: emendas, rebites, ferrugem, fuligem, lascas (as variáveis servem também para o relevo)
+const WEAR_COLOR = /* glsl */ `
+  vec3 wp = vLoc;
+  // emendas: grade de painéis 1,1 m × 0,8 m (nos três eixos, para servir em qualquer peça)
+  vec3 g = abs(fract(wp / vec3(1.1, 0.8, 1.1)) - 0.5);
+  float seam = 1.0 - smoothstep(0.0, 0.018, 0.5 - max(max(g.x, g.y), g.z));
+  // rebites ao longo das emendas
+  vec3 rv = fract(wp / 0.12) - 0.5;
+  float near = 1.0 - smoothstep(0.03, 0.06, 0.5 - max(max(g.x, g.y), g.z));
+  float rivet = near * (1.0 - smoothstep(0.12, 0.22, length(rv.xz + rv.yy * 0.0))) * step(0.5, fract(dot(floor(wp / 0.12), vec3(0.5, 0.5, 0.5))));
+  float grime = w_fbm(wp * 1.3);
+  float streak = w_fbm(vec3(wp.x * 7.0, wp.y * 0.35, wp.z * 7.0));      // ferrugem escorrendo
+  float soot = smoothstep(0.55, 0.8, w_fbm(wp * 0.7 + 3.1)) + uBurnt * 0.5;
+  float chip = uPaint * smoothstep(0.66, 0.7, w_fbm(wp * 6.5 + 7.0) * 0.8 + w_n(wp * 22.0) * 0.25);
+  float scratch = smoothstep(0.93, 0.99, w_n(vec3(wp.x * 30.0, wp.y * 1.2, wp.z * 30.0)));
+  vec3 base = diffuseColor.rgb;
+  base = mix(base, vec3(0.36, 0.37, 0.39), chip);                     // metal por baixo da tinta
+  base *= 0.82 + grime * 0.32;
+  base = mix(base, vec3(0.38, 0.2, 0.1), smoothstep(0.55, 0.85, streak) * (0.55 - uBurnt * 0.3));
+  base = mix(base, vec3(0.05, 0.05, 0.055), clamp(soot, 0.0, 0.85));
+  base *= 1.0 - seam * 0.45;
+  base = mix(base, base * 1.35 + 0.04, max(rivet, scratch * 0.6));
+  diffuseColor.rgb = base;
+  float wRough = chip * -0.2 + soot * 0.25 + scratch * -0.25 + rivet * -0.2;
+  float wH = -seam * 0.6 + rivet * 0.5 - chip * 0.15 + grime * 0.08;
+`;
+
+const WEAR_BUMP = /* glsl */ `
+  {
+    vec3 sx = dFdx(-vViewPosition), sy = dFdy(-vViewPosition);
+    vec3 r1 = cross(sy, normal), r2 = cross(normal, sx);
+    float det = dot(sx, r1);
+    vec3 grad = sign(det) * (dFdx(wH) * r1 + dFdy(wH) * r2);
+    normal = normalize(abs(det) * normal - grad * 0.02);
+  }
+`;
 
 // ─── Neve (Hydra é gelada: tudo que caiu ficou coberto) ────────────────
 

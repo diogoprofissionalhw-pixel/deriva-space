@@ -2,6 +2,7 @@ import * as THREE from 'three';
 import { clone as cloneSkinned } from 'three/examples/jsm/utils/SkeletonUtils.js';
 import { vesperPack, type FaunaId } from '../resources/vesperPack';
 import { collectMats, type Rig, type RigState } from './creatureModels';
+import { detailFauna } from './vesperSkin';
 
 /**
  * Bichos de Vesper 2.0 feitos no Blender (`vesper_<bicho>.glb`): malha com
@@ -30,6 +31,7 @@ export function hasFauna(id: FaunaId) { return vesperPack.fauna.has(id); }
 export function faunaRig(id: FaunaId): Rig | null {
   const gltf = vesperPack.fauna.get(id);
   if (!gltf) return null;
+  detailFauna(id, gltf.scene);
   const root = new THREE.Group();
   const body = cloneSkinned(gltf.scene) as THREE.Object3D;
   body.traverse((o) => {
