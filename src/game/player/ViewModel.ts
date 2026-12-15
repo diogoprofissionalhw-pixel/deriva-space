@@ -72,6 +72,17 @@ export class ViewModel {
     band.rotation.x = Math.PI / 2;
     band.position.set(0.04, 0, 0.185);
     forearm.add(band);
+    // detalhes da manga: anel de engate do punho, sanfona do cotovelo, costura e computador de pulso
+    const metalM = std(0xc3ccd6, 0.85, 0.28), darkM = std(0x2b333d, 0.4, 0.5), soft = std(0xc9d0d8, 0.05, 0.8);
+    const ringAt = (z: number, r: number, t: number, m: THREE.Material) => { const o = new THREE.Mesh(new THREE.TorusGeometry(r, t, 8, 24), m); o.position.set(0.04, 0, z); forearm.add(o); };
+    ringAt(0.16, 0.084, 0.016, metalM);
+    for (let i = 0; i < 3; i++) ringAt(0.6 + i * 0.035, 0.094, 0.018, soft);
+    const seam = new THREE.Mesh(new THREE.BoxGeometry(0.012, 0.012, 0.3), std(0xff8c1a, 0.2, 0.5));
+    seam.position.set(0.04 + 0.086, 0, 0.4); forearm.add(seam);
+    const pad = new THREE.Mesh(new RoundedBoxGeometry(0.1, 0.035, 0.13, 2, 0.01), darkM);
+    pad.position.set(0.04, 0.083, 0.33); pad.rotation.x = -0.03; forearm.add(pad);
+    const scr = new THREE.Mesh(new THREE.PlaneGeometry(0.075, 0.1), std(0x101010, 0, 0.4, { emissive: 0x5eead4, emissiveIntensity: 1.4 }));
+    scr.position.set(0.04, 0.101, 0.33); scr.rotation.x = -Math.PI / 2; forearm.add(scr);
     // luva do traje fechada em volta do cabo (punho no eixo y, na origem do braço)
     const glove = std(0xd3dae3, 0.05, 0.7);
     this.hand.add(buildFist(glove, std(0x8f99a6, 0.1, 0.8)));
