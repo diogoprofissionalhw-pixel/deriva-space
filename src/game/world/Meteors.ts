@@ -7,7 +7,7 @@ import { glowTexture } from './Space';
 import { bus } from '../core/EventBus';
 import { MODULES } from '../platform/modules';
 import type { Bag } from '../resources/Inventory';
-import { model } from '../resources/models';
+import { meteorModel } from './meteorModel';
 
 export type MeteorType = 'ferroso' | 'gelado' | 'cristalino' | 'nucleo';
 
@@ -150,32 +150,12 @@ export class Meteors implements TargetSource {
   }
 
   private makeMesh(t: MeteorType, size: number): THREE.Object3D {
-    const info = METEOR_INFO[t];
-    const berg = t === 'gelado' ? model('iceberg', { edit: (m) => { m.emissive.setHex(0x1a5a7a); m.emissiveIntensity = 0.35; } }) : null;
-    if (berg) {
-      berg.scale.setScalar(size * 2.1);
-      berg.rotation.set(rand(0, 6), rand(0, 6), rand(0, 6));
-      const wrap = new THREE.Group();
-      wrap.add(berg);
-      return wrap;
-    }
-    let geo: THREE.BufferGeometry;
-    if (t === 'cristalino') geo = new THREE.OctahedronGeometry(size, 0);
-    else {
-      geo = new THREE.IcosahedronGeometry(size, 1);
-      const pos = geo.attributes.position as THREE.BufferAttribute;
-      const v = new THREE.Vector3();
-      for (let i = 0; i < pos.count; i++) { v.fromBufferAttribute(pos, i).multiplyScalar(rand(0.8, 1.15)); pos.setXYZ(i, v.x, v.y, v.z); }
-      geo = geo.toNonIndexed();
-      geo.computeVertexNormals();
-    }
-    const mat = new THREE.MeshStandardMaterial({
-      color: info.cor, emissive: info.brilho, emissiveIntensity: t === 'nucleo' ? 2 : t === 'cristalino' ? 1.5 : 0.6,
-      flatShading: true, roughness: t === 'gelado' ? 0.2 : 0.9, metalness: t === 'ferroso' ? 0.5 : 0.1,
-      transparent: t === 'cristalino', opacity: t === 'cristalino' ? 0.85 : 1,
-    });
+    // rocha procedural detalhada (ver `meteorModel.ts`)
+    const rock = meteorModel(t);
+    rock.scale.setScalar(size);
+    rock.rotation.set(rand(0, 6.28), rand(0, 6.28), rand(0, 6.28));
     const g = new THREE.Group();
-    g.add(new THREE.Mesh(geo, mat));
+    g.add(rock);
     if (this.glows[t]) {
       const s = new THREE.Sprite(new THREE.SpriteMaterial({ map: this.glows[t], transparent: true, blending: THREE.AdditiveBlending, depthWrite: false }));
       s.scale.setScalar(size * 5);

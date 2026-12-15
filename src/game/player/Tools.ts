@@ -7,6 +7,7 @@ import type { Player } from './Player';
 import type { Target, TargetSource } from '../world/targets';
 import { HOTBAR_SIZE, type Inventory } from '../resources/Inventory';
 import { bus } from '../core/EventBus';
+import { RopeMesh } from './ropeMesh';
 import { ViewModel } from './ViewModel';
 import { makeHookHead } from '../resources/toolModels';
 
@@ -71,8 +72,9 @@ export class Tools {
     { state: 'idle', pos: new THREE.Vector3(), vel: new THREE.Vector3(), target: null, traveled: 0 };
   private sources: TargetSource[] = [];
   private hookHead: THREE.Group;
-  private rope: Line2;
-  private ropeGeo = new LineGeometry();
+  /** Corda 3D trançada (ver `ropeMesh.ts`). */
+  private rope = new RopeMesh(25);
+  private ropePts = Array.from({ length: 25 }, () => new THREE.Vector3());
   private beam: Line2;
   private beamGeo = new LineGeometry();
   private beamMat: LineMaterial;
@@ -92,11 +94,8 @@ export class Tools {
     this.hookHead.scale.setScalar(3.2);
     this.hookHead.visible = false;
     scene.add(this.hookHead);
-    const ropeMat = new LineMaterial({ color: 0xb4c4d4, linewidth: 3, worldUnits: false });
-    this.rope = new Line2(this.ropeGeo, ropeMat);
-    this.rope.frustumCulled = false;
     this.rope.visible = false;
-    scene.add(this.rope);
+    scene.add(this.rope.mesh);
     this.beamMat = new LineMaterial({ color: 0xff5078, linewidth: 4, transparent: true, opacity: 0.95 });
     this.beam = new Line2(this.beamGeo, this.beamMat);
     this.beam.frustumCulled = false;
@@ -107,7 +106,6 @@ export class Tools {
   }
 
   setResolution(w: number, h: number) {
-    (this.rope.material as LineMaterial).resolution.set(w, h);
     this.beamMat.resolution.set(w, h);
     this.viewModel.resize(w / h);
   }
@@ -344,17 +342,15 @@ export class Tools {
       this.hookHead.rotateX(-Math.PI / 2);
       // corda com leve barriga (catenária aproximada)
       const sag = h.state === 'latched' ? 0.25 : 1.2;
-      const pts: number[] = [];
-      for (let i = 0; i <= 16; i++) {
-        const t = i / 16;
-        const p = hand.clone().lerp(h.pos, t);
+      const pts = this.ropePts, last = pts.length - 1;
+      for (let i = 0; i <= last; i++) {
+        const t = i / last;
+        const p = pts[i].copy(hand).lerp(h.pos, t);
         p.y -= Math.sin(t * Math.PI) * sag * Math.min(1, hand.distanceTo(h.pos) / 15);
         // a corda deita no chão e nas peças em vez de atravessar
-        if (i > 0 && i < 16) this.pushOut(p, 0.05);
-        pts.push(p.x, p.y, p.z);
+        if (i > 0 && i < last) this.pushOut(p, 0.05);
       }
-      this.ropeGeo.setPositions(pts);
-      this.rope.computeLineDistances();
+      this.rope.set(pts);
     }
   }
 

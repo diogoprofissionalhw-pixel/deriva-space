@@ -5,6 +5,7 @@ import { muffleBootsItem, wormDrumItem } from './gearModels';
 import { mergeGeometries } from 'three/examples/jsm/utils/BufferGeometryUtils.js';
 import { packFruit } from './vesperPack';
 import { VESPER_FRUITS } from './vesperFruits';
+import { detailedItem } from './detailModels';
 
 /**
  * Modelos 3D simples de cada item. O mesmo modelo é usado no ícone do
@@ -77,6 +78,9 @@ function rivets(g: THREE.Group, w: number, d: number, y: number, m: THREE.Materi
 export { makeHookHead } from './toolModels';
 
 export function buildItemModel(id: string): THREE.Group {
+  // modelos detalhados (sucata, painel, destroço, tanques de O₂: ver `detailModels.ts`)
+  const det = detailedItem(id);
+  if (det) return det;
   const g = new THREE.Group();
   const steel = std('steel', 0xb7c1cc, 0.55, 0.38);
   const steelDark = std('steelDark', 0x7c8894, 0.5, 0.45);
