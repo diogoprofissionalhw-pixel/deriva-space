@@ -16,7 +16,7 @@ import { glowTexture } from './Space';
  * o colosso de Cinza (ver `Stalkers`) é só de cada jogador.
  */
 /** Baú de nave (Hydra). */
-export interface WreckChest { id: string; lid: THREE.Object3D; lamp: THREE.MeshBasicMaterial; loot: [string, number][]; open: boolean; t: number; kind: ChestKind }
+export interface WreckChest { id: string; lid: THREE.Object3D; lamp: THREE.MeshBasicMaterial; loot: [string, number][]; open: boolean; t: number; kind: ChestKind; scrub?: (k: number) => void }
 interface Eye { root: THREE.Object3D; pupil: THREE.Object3D; world: THREE.Vector3; idle: THREE.Quaternion; phase: number }
 
 /** Halo das luzes de emergência (uma textura para todas). */
@@ -234,19 +234,20 @@ export class Relics {
 
   /** Baú de nave: o conteúdo vem da semente do lugar (igual para todos). Os do cofre do HX-2 vêm cheios. */
   private addChest(g: THREE.Group, pos: THREE.Vector3, yaw: number, snowy: boolean, kind: ChestKind) {
-    const m = chestModel(snowy, kind);
+    const id = `${this.planetId}:${this.surface.site}:${this.chests.length}`;
+    let h = 2166136261;
+    for (let i = 0; i < id.length; i++) h = Math.imul(h ^ id.charCodeAt(i), 16777619);
+    // um em cada três é a caixa laranja de suprimentos; o resto, o baú verde de expedição
+    const m = chestModel(snowy, kind, (h >>> 0) % 3 === 0 ? 'caixa' : 'bau');
     m.root.position.copy(pos);
     m.root.rotation.y = yaw;
     if (kind === 'cofre-grande') m.root.scale.setScalar(1.45);
     g.add(m.root);
     // dentro da nave o baú fica no escuro (só a luz da trava brilha)
     shadeObject(m.root).value = this.shelter(g.position.x + pos.x, g.position.y + pos.y + 0.5, g.position.z + pos.z);
-    const id = `${this.planetId}:${this.surface.site}:${this.chests.length}`;
-    let h = 2166136261;
-    for (let i = 0; i < id.length; i++) h = Math.imul(h ^ id.charCodeAt(i), 16777619);
     const open = this.game.eco.flags.has(`bau:${id}`);
     const loot = kind === 'nave' ? rollLoot(mulberry(h)) : rollTreasure(mulberry(h), kind === 'cofre-grande');
-    const c: WreckChest = { id, lid: m.lid, lamp: m.lamp, loot, open, t: open ? 1 : 0, kind };
+    const c: WreckChest = { id, lid: m.lid, lamp: m.lamp, loot, open, t: open ? 1 : 0, kind, scrub: m.scrub };
     m.pick.userData.chest = c;
     this.chestPicks.push(m.pick);
     this.chests.push(c);
@@ -417,7 +418,8 @@ export class Relics {
     // baús: a tampa abre devagar; a trava fica âmbar até alguém abrir
     for (const c of this.chests) {
       if (c.open && c.t < 1) c.t = Math.min(1, c.t + dt * 2.2);
-      c.lid.rotation.x = -1.95 * (1 - Math.pow(1 - c.t, 3));
+      if (c.scrub) c.scrub(1 - Math.pow(1 - c.t, 3));
+      else c.lid.rotation.x = -1.95 * (1 - Math.pow(1 - c.t, 3));
       if (c.open) c.lamp.color.setHex(0x1d5a2a);
       else if (this.locked(c)) c.lamp.color.setRGB(1, 0.08, 0.05).multiplyScalar(Math.sin(t * 5) > 0 ? 1 : 0.25);
       else c.lamp.color.setRGB(1, 0.6, 0.08).multiplyScalar(0.65 + 0.35 * Math.sin(t * 3));

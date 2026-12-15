@@ -1,5 +1,6 @@
 import * as THREE from 'three';
 import { Merge, RichMerge, mulberry, rock, type Piece } from './relicKit';
+import { tecChest } from '../resources/tecPack';
 import { crate, hullPanel, KEEL_SNOW, pipe, ribs, snowCap, snowMat, snowMound, wreckMat, WRECK_COLORS } from './wrecks';
 import { DECAL, decalUV, HULL_TILE, screenTexture, wreckMats } from './wreckLook';
 import { ITEMS, itemName } from '../resources/items';
@@ -112,7 +113,9 @@ export const chestTitle = (k: ChestKind) => (k === 'nave' ? 'Baú da nave' : k =
 export const lootText = (got: [string, number][], title = 'Baú da nave') => `${title}: ${got.map(([id, n]) => `+${n} ${itemName(id)}`).join(', ')}`;
 
 /** Baú de carga (a tampa abre para trás; a luz da trava fica âmbar até abrir). O baú-cofre é preto com faixas douradas. */
-export function chestModel(snowy: boolean, kind: ChestKind = 'nave') {
+export function chestModel(snowy: boolean, kind: ChestKind = 'nave', look: 'bau' | 'caixa' = 'bau'): { root: THREE.Group; lid: THREE.Object3D; lamp: THREE.MeshBasicMaterial; pick: THREE.Object3D; scrub?: (k: number) => void } {
+  // baús comuns: o baú verde ou a caixa laranja do pacote "Tecnologia de Vesper", se hospedados
+  if (kind === 'nave') { const t = tecChest(look, snowy, snowMat); if (t) return t; }
   const root = new THREE.Group();
   const vault = kind !== 'nave';
   const bodyMat = new THREE.MeshStandardMaterial({ color: vault ? 0x1d2228 : 0x3b444f, roughness: vault ? 0.4 : 0.55, metalness: vault ? 0.6 : 0.35, flatShading: true });

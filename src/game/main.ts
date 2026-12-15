@@ -2,6 +2,7 @@ import './ui/style.css';
 import { Game } from './core/Game';
 import { loadModels } from './resources/models';
 import { startVesperPack } from './resources/vesperPack';
+import { startTecPack } from './resources/tecPack';
 import { playOpening } from './ui/Opening';
 import { config } from './core/Settings';
 import { showTitle } from './ui/TitleScreen';
@@ -29,5 +30,7 @@ export function startDeriva(app: HTMLElement) {
   const skipOpening = backToMenu || !config.opening || q.has('semabertura') || q.has('teste');
   // pacote Vesper 2.0: carrega em segundo plano (só segura a entrada no teste direto de Vesper)
   const vesper = startVesperPack();
-  void Promise.all([models, q.get('teste') === 'vesper' ? vesper : undefined, skipOpening ? undefined : playOpening()]).finally(() => boot(app));
+  const tec = startTecPack();
+  // no teste direto de um planeta, espera os pacotes (os baús das naves de Hydra saem dele)
+  void Promise.all([models, q.get('teste') === 'vesper' ? vesper : undefined, q.has('teste') ? tec : undefined, skipOpening ? undefined : playOpening()]).finally(() => boot(app));
 }
