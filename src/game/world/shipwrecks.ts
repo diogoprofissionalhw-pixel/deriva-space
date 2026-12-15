@@ -1,6 +1,7 @@
 import * as THREE from 'three';
 import { Merge, RichMerge, mulberry, rock, type Piece } from './relicKit';
 import { tecChest } from '../resources/tecPack';
+import { buildCargoChest, CARGO_LOOKS } from '../resources/cargoChest';
 import { crate, hullPanel, KEEL_SNOW, pipe, ribs, snowCap, snowMat, snowMound, wreckMat, WRECK_COLORS } from './wrecks';
 import { DECAL, decalUV, HULL_TILE, screenTexture, wreckMats } from './wreckLook';
 import { ITEMS, itemName } from '../resources/items';
@@ -116,8 +117,10 @@ export const lootText = (got: [string, number][], title = 'Baú da nave') => `${
 export function chestModel(snowy: boolean, kind: ChestKind = 'nave', look: 'bau' | 'caixa' = 'bau'): { root: THREE.Group; lid: THREE.Object3D; lamp: THREE.MeshBasicMaterial; pick: THREE.Object3D; scrub?: (k: number) => void } {
   // baús comuns: o baú verde ou a caixa laranja do pacote "Tecnologia de Vesper", se hospedados
   if (kind === 'nave') { const t = tecChest(look, snowy, snowMat); if (t) return t; }
-  const root = new THREE.Group();
   const vault = kind !== 'nave';
+  // baú comum sem o pacote do usuário: o baú de carga detalhado em código
+  if (!vault) { const c = buildCargoChest(CARGO_LOOKS.nave, snowy, snowMat); return c; }
+  const root = new THREE.Group();
   const bodyMat = new THREE.MeshStandardMaterial({ color: vault ? 0x1d2228 : 0x3b444f, roughness: vault ? 0.4 : 0.55, metalness: vault ? 0.6 : 0.35, flatShading: true });
   const band = vault ? new THREE.MeshStandardMaterial({ color: 0xc99a2e, roughness: 0.32, metalness: 0.85, flatShading: true }) : wreckMat(WRECK_COLORS.paint);
   const box = (w: number, h: number, d: number, mat: THREE.Material, x: number, y: number, z: number, parent: THREE.Object3D = root) => {

@@ -132,7 +132,7 @@ export class Navigation {
       if (this.landed) { g.takeoff(); return; }
       bus.emit('toast', { text: descent.busy ? 'A descida é automática: segure-se' : 'Para pousar, leve a plataforma até 100 m de um planeta', tone: 'info' });
     }
-    if (this.piloting && inp.wasPressed('KeyM')) { if (descent.inAtmosphere || descent.busy) bus.emit('toast', { text: 'O mapa estelar só funciona no espaço', tone: 'info' }); else g.starMap.show(); }
+    this.mapKey();
     // pousada ou descendo: quem move a plataforma é a descida
     if (this.landed || descent.busy) {
       if (this.landed) for (const c of g.platform.cells.values()) if (c.type === 'propulsor') c.mesh.userData.thrust = 0;
@@ -261,6 +261,14 @@ export class Navigation {
     }
   }
 
+  /** [M] abre o mapa estelar de qualquer lugar da nave (não só no leme), mas só no espaço. */
+  private mapKey() {
+    const g = this.game;
+    if (!g.input.wasPressed('KeyM') || g.input.uiCapture) return;
+    if (this.landed || g.descent.inAtmosphere || g.descent.busy) { bus.emit('toast', { text: 'O mapa estelar só funciona no espaço', tone: 'info' }); return; }
+    g.starMap.show();
+  }
+
   moveBy(delta: THREE.Vector3, dYaw: number) { this.moveTo(this.game.platform.group.position.clone().add(delta), dYaw); }
 
   /** Convidado: o leme envia comandos; a plataforma vem de quem hospeda. */
@@ -270,9 +278,9 @@ export class Navigation {
     const helm = [...g.platform.cells.values()].find((c) => c.type === 'leme');
     if (this.piloting && (!helm || inp.wasPressed('KeyE') || inp.wasPressed('Escape'))) this.exit();
     this.findPlanet();
+    this.mapKey();
     if (this.piloting) {
       if (inp.wasPressed('KeyP')) { if (this.landed) g.net!.act({ k: 'takeoff' }); else bus.emit('toast', { text: g.descent.busy ? 'A descida é automática: segure-se' : 'Para pousar, leve a plataforma até 100 m de um planeta', tone: 'info' }); }
-      if (inp.wasPressed('KeyM') && !g.descent.inAtmosphere && !g.descent.busy) g.starMap.show();
       let th = 0, st = 0;
       if (!inp.uiCapture) {
         if (inp.wasPressed('KeyR') && !g.descent.inAtmosphere) this.setCruise(this.cruise > 0 ? 0 : 1);

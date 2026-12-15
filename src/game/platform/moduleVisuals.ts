@@ -5,6 +5,7 @@ import { MODULES } from './modules';
 import { model } from '../resources/models';
 import { tecFlame } from '../resources/tecPack';
 import { buildFlame } from './flameFx';
+import { buildCargoChest, CARGO_LOOKS } from '../resources/cargoChest';
 import { buildAlgaeTank } from './algaeTank';
 
 const CELL = 2.4;
@@ -78,19 +79,11 @@ export function buildModuleVisual(type: ModuleId, glow: THREE.MeshStandardMateri
 
   switch (type) {
     case 'bau': {
-      // baú pequeno de carga: corpo cinza, tampa branca, cintas escuras, faixa de luz e trava na frente (+z)
-      const accent = std(0xff8c1a, 0.3, 0.4);
-      add(mesh(new RoundedBoxGeometry(1.0, 0.5, 0.68, 3, 0.05), body), 0, 0.37, 0);
-      add(mesh(new THREE.BoxGeometry(1.02, 0.035, 0.7), glow), 0, 0.635, 0);
-      add(mesh(new RoundedBoxGeometry(1.04, 0.2, 0.72, 3, 0.07), white), 0, 0.75, 0);
-      for (const sx of [-1, 1]) {
-        add(mesh(new THREE.BoxGeometry(0.09, 0.74, 0.74), dark), sx * 0.36, 0.5, 0);
-        const handle = add(mesh(new THREE.TorusGeometry(0.09, 0.022, 8, 16, Math.PI), dark), sx * 0.53, 0.44, 0);
-        handle.rotation.set(0, sx * Math.PI / 2, 0);
-      }
-      add(mesh(new RoundedBoxGeometry(0.2, 0.2, 0.06, 2, 0.02), accent), 0, 0.6, 0.36);
-      const lock = add(mesh(new THREE.SphereGeometry(0.035, 10, 8), std(0x331a00, 0, 0.5, { emissive: 0xffb020, emissiveIntensity: 2 })), 0, 0.6, 0.4);
-      g.userData.animate = (t: number) => { (lock.material as THREE.MeshStandardMaterial).emissiveIntensity = 1.2 + Math.sin(t * 2) * 0.8; };
+      // baú de carga detalhado (resources/cargoChest.ts), na escala do módulo; a frente é +z
+      const c = buildCargoChest(CARGO_LOOKS.modulo);
+      c.root.scale.setScalar(0.84);
+      add(c.root, 0, 0.12, 0);
+      g.userData.animate = (t: number) => { c.lamp.color.setRGB(1, 0.6, 0.08).multiplyScalar(0.65 + 0.35 * Math.sin(t * 2)); };
       break;
     }
     case 'capsula':
