@@ -1,0 +1,49 @@
+{
+  "slug": "2026-12-12-planetas",
+  "skill": "motion-tipografia-cinetica (versão contida)",
+  "roteiro": "marketing/roteiros/2026-12-12-planetas.md",
+  "cenasDir": "marketing/cenas/2026-12-12-planetas",
+  "saida": "marketing/videos/2026-12-12-planetas.mp4",
+  "cores": { "texto": "#F2F2F2", "destaque": "#3FE0C5", "faixa": "#0B0E17" },
+  "fonte": { "familia": "Bebas Neue", "arquivo": "marketing/videos/2026-12-12-planetas/fonte/BebasNeue-Regular.ttf", "tracking": 0.1 },
+  "areaSegura": { "topo": 250, "base": 1670, "largura": 1000 },
+  "cenas": [
+    { "id": "gancho", "clipe": "G-cinza-gancho.mp4", "inicio": 1.0, "dur": 2.0, "grade": "eq=saturation=0.85:contrast=1.03,colorbalance=bs=0.03:bm=0.02" },
+    { "id": "cinza", "clipe": "A-cinza-giro.mp4", "inicio": 2.5, "dur": 4.0, "grade": "eq=saturation=0.8:contrast=1.04,colorbalance=bs=0.04:bm=0.03" },
+    { "id": "hydra", "clipe": "B-hydra-destrocos.mp4", "inicio": 2.0, "dur": 4.0, "grade": "colorbalance=gs=0.03:bs=0.05:gm=0.02:bm=0.03,eq=saturation=1.05" },
+    { "id": "vesper", "clipe": "C-vesper-selva.mp4", "inicio": 1.0, "dur": 4.0, "grade": "colorbalance=rs=0.02:bs=0.05:gh=0.02:bh=0.03,eq=saturation=1.05" },
+    { "id": "fecho", "clipe": "C-vesper-fundo-fecho.mp4", "inicio": 0.0, "dur": 4.0, "grade": "colorbalance=rs=0.02:bs=0.05:gh=0.02:bh=0.03,eq=saturation=1.05", "escurece": 0.6 }
+  ],
+  "cortes": { "tempos": [2.0, 6.0, 10.0, 14.0], "antes": 0.067, "depois": 0.083, "opacidade": 0.85 },
+  "faixas": [
+    { "de": 0.0, "ate": 2.0, "centro": 960, "altura": 560, "opac": 0.45 },
+    { "de": 2.1, "ate": 5.95, "centro": 1460, "altura": 600, "opac": 0.45 },
+    { "de": 6.1, "ate": 9.95, "centro": 1460, "altura": 600, "opac": 0.5 },
+    { "de": 10.1, "ate": 13.95, "centro": 1460, "altura": 600, "opac": 0.45 },
+    { "de": 14.0, "ate": 18.0, "centro": 1150, "altura": 1100, "opac": 0.4 }
+  ],
+  "textos": [
+    { "de": 0.067, "sai": 1.833, "txt": "VOCÊ ESTÁ", "anim": "digita", "base": 935, "tam": 110 },
+    { "de": 0.067, "sai": 1.833, "txt": "À [DERIVA.]", "anim": "digita", "base": 1065, "tam": 110, "digitaDepois": 9 },
+    { "de": 2.2, "sai": 5.833, "txt": "CINZA", "anim": "sobe", "base": 1500, "tam": 180 },
+    { "de": 6.2, "sai": 9.833, "txt": "HYDRA", "anim": "pop", "base": 1500, "tam": 180 },
+    { "de": 10.2, "sai": 13.833, "txt": "VESPER", "anim": "sobe", "base": 1500, "tam": 180 },
+    { "de": 14.0, "sai": 15.333, "txt": "[DERIVA]", "anim": "popGrande", "base": 1037, "tam": 220, "shake": true },
+    { "de": 15.5, "sai": 16.433, "txt": "EXPLORE.", "anim": "sobe", "base": 880, "tam": 100 },
+    { "de": 15.7, "sai": 16.433, "txt": "CONSTRUA.", "anim": "sobe", "base": 1000, "tam": 100 },
+    { "de": 15.9, "sai": 16.433, "txt": "SOBREVIVA.", "anim": "sobe", "base": 1120, "tam": 100 },
+    { "de": 16.6, "sai": 17.633, "txt": "CO-OP ATÉ 4 JOGADORES", "anim": "sobe", "base": 992, "tam": 92 },
+    { "de": 15.0, "txt": "SIGA O PERFIL", "anim": "desliza", "base": 1620, "tam": 90 }
+  ],
+  "audio": {
+    "notas": "Ambiente espacial grave sintetizado no próprio ffmpeg (sem arquivo de música, sem direitos de terceiros).",
+    "pulsos": [
+      { "t": 1.27, "amp": 0.10, "freq": 48, "queda": 6 },
+      { "t": 2.0, "amp": 0.07, "freq": 45, "queda": 7 },
+      { "t": 6.0, "amp": 0.07, "freq": 45, "queda": 7 },
+      { "t": 10.0, "amp": 0.07, "freq": 45, "queda": 7 },
+      { "t": 14.0, "amp": 0.22, "freq": 42, "queda": 3.5 }
+    ],
+    "fadeSaida": { "de": 16.6, "dur": 1.4 }
+  }
+}

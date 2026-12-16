@@ -1,6 +1,6 @@
 # BUG-005: Lista de jogos ilegível faz todos os jogos sumirem, sem aviso
 
-- **Status:** correção em PR (aguardando aprovação do dono; o #4 foi fechado por conflito e substituído pelo #5)
+- **Status:** corrigido (PR #5 aceito)
 - **Gravidade:** alta
 - **Área:** tela inicial
 - **Origem:** QA, [save e compatibilidade 3](../resultados/2026-12-12-save-compatibilidade.md)
