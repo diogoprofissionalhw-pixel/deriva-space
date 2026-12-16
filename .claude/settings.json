@@ -1,9 +1,27 @@
 {
   "permissions": {
-    "deny": ["Read(~/.deriva/**)", "Edit(~/.deriva/**)"]
+    "deny": [
+      "Read(~/.deriva/**)",
+      "Edit(~/.deriva/**)",
+      "Read(**/.env)",
+      "Read(**/.env.*)",
+      "Read(**/.dev.vars)",
+      "Read(**/credentials.json)",
+      "Read(**/*.pem)"
+    ]
   },
   "hooks": {
     "PreToolUse": [
+      {
+        "matcher": "Read|Write|Edit|NotebookEdit|Bash|PowerShell|Glob|Grep",
+        "hooks": [
+          {
+            "type": "command",
+            "command": "node \"$CLAUDE_PROJECT_DIR/.claude/hooks/sem-env.mjs\"",
+            "timeout": 30
+          }
+        ]
+      },
       {
         "matcher": "Read|Write|Edit|NotebookEdit|Bash|PowerShell|Glob|Grep",
         "hooks": [
