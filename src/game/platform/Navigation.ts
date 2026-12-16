@@ -81,6 +81,8 @@ export class Navigation {
   }
 
   setAutopilot(d: Destination | null) {
+    // o mapa abre de qualquer lugar, mas viajar continua exigindo o leme (também para o convidado)
+    if (d && this.game.platform.count('leme') === 0) { bus.emit('toast', { text: 'Construa um leme para viajar', tone: 'warn' }); return; }
     if (this.game.net?.isGuest) { this.game.net.act({ k: 'route', id: d?.id ?? null }); return; }
     if (d && !this.canMove()) { bus.emit('toast', { text: this.noThrustReason(), tone: 'warn' }); return; }
     if (this.landed || this.game.descent.busy) { bus.emit('toast', { text: this.landed ? 'Decole primeiro [P no leme]' : 'Espere o pouso terminar', tone: 'warn' }); return; }
@@ -122,6 +124,7 @@ export class Navigation {
     const helm = [...g.platform.cells.values()].find((c) => c.type === 'leme');
     if (this.piloting && (!helm || inp.wasPressed('KeyE') || inp.wasPressed('Escape'))) this.exit();
     if (!helm && this.cruise > 0) this.setCruise(0);
+    if (!helm && this.autopilot) { this.autopilot = null; bus.emit('toast', { text: 'Piloto automático desligado: a plataforma está sem leme', tone: 'warn' }); }
 
     // planeta à vista: a 100 m do globo começa a descida automática
     const group = g.platform.group;
