@@ -300,8 +300,9 @@ export const Save = {
     g.player.yaw = data.player.yaw;
     g.player.pitch = data.player.pitch;
     g.inventory.items = { ...data.inventory };
-    // a espada antiga (de graça no começo) virou a adaga, feita na Bancada de Expedição
-    delete g.inventory.items.espada;
+    // a espada antiga (de graça no começo) virou a adaga. O id voltou na Lâmina de plasma, então
+    // só se apaga de saves antigos: `veins` é gravado desde 06/12/2026, antes de a Lâmina existir.
+    if (!data.veins) delete g.inventory.items.espada;
     // o sedimento antigo ia para a mochila; agora fica dentro do sugador (por mundo)
     delete g.inventory.items.sedimento;
     for (const [k, v] of Object.entries(refund)) g.inventory.add(k, v, true);
