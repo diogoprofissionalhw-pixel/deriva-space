@@ -1,10 +1,10 @@
 # BUG-004: Um item ruim na lista de jogos deixa a tela inicial sem menu
 
-- **Status:** confirmado
+- **Status:** corrigido (PR #3 aceito na main em 2026-12-13)
 - **Gravidade:** alta (só com dados adulterados ou muito antigos)
 - **Área:** tela inicial
 - **Origem:** QA, [save e compatibilidade 2](../resultados/2026-12-12-save-compatibilidade.md)
-- **Issue/PR:** nenhuma
+- **Issue/PR:** https://github.com/diogoprofissionalhw-pixel/deriva-space/pull/3
 
 ## Passos para reproduzir
 1. Fazer uma das três: `null` em `slots` de `deriva.saves.v1`; um item sem `name`; chave antiga `deriva.save.v2` = `{"version":2}`.

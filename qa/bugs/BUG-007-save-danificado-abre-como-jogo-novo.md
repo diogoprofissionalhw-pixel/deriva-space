@@ -1,10 +1,10 @@
 # BUG-007: Jogo com save cortado ou de outra versão abre em silêncio como jogo novo
 
-- **Status:** confirmado
+- **Status:** corrigido (PR #2 aceito na main em 2026-12-13; junto com o BUG-003)
 - **Gravidade:** média
 - **Área:** menu, carregar jogo
 - **Origem:** QA, [save e compatibilidade, relacionado ao achado 3](../resultados/2026-12-12-save-compatibilidade.md)
-- **Issue/PR:** nenhuma
+- **Issue/PR:** https://github.com/diogoprofissionalhw-pixel/deriva-space/pull/2
 
 ## Passos para reproduzir
 1. Cortar o JSON de `deriva.save.v2:<id>`, ou mudar `version` para diferente de 2.

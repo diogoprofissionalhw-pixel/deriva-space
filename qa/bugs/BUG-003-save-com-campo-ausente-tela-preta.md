@@ -1,10 +1,10 @@
 # BUG-003: Save com campo ausente deixa a tela preta para sempre
 
-- **Status:** confirmado
+- **Status:** corrigido (PR #2 aceito na main em 2026-12-13; junto com o BUG-007)
 - **Gravidade:** alta (só obtido com dados adulterados)
 - **Área:** menu, "Continuar"
 - **Origem:** QA, [save e compatibilidade 1](../resultados/2026-12-12-save-compatibilidade.md)
-- **Issue/PR:** nenhuma
+- **Issue/PR:** https://github.com/diogoprofissionalhw-pixel/deriva-space/pull/2
 
 ## Passos para reproduzir
 1. Criar um jogo.

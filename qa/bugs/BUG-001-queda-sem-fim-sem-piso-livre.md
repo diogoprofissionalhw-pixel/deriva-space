@@ -1,10 +1,10 @@
 # BUG-001: Queda sem piso livre deixa o jogador caindo para sempre, e o save continua preso
 
-- **Status:** confirmado
+- **Status:** corrigido (PR #1 aceito na main em 2026-12-13)
 - **Gravidade:** crítica (save inutilizável; gatilho incomum)
 - **Área:** espaço (segundo o testador, vale também para decolagem com o jogador fora da plataforma)
 - **Origem:** QA, achado por dois testadores: [equilíbrio E2](../resultados/2026-12-12-equilibrio.md) e [código/console 1](../resultados/2026-12-12-codigo-console.md)
-- **Issue/PR:** nenhuma
+- **Issue/PR:** https://github.com/diogoprofissionalhw-pixel/deriva-space/pull/1
 
 ## Passos para reproduzir
 1. Ocupar todas as placas da plataforma com módulos (no início são 7 livres).

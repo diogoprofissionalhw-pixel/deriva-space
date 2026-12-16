@@ -44,3 +44,181 @@ Registro de estilo por vídeo. "Funcionou" só com dados ou avaliação do dono.
 - Reserva: motion-neon-glitch (games/tecnologia), caso o texto limpo pareça frio demais.
 - Resultado: pendente
 - Lições: (a preencher após avaliação do dono ou dados)
+
+## 2026-12-14 · construção · "Sua energia chega suja."
+
+- Slug: 2026-12-14-construcao-info
+- Tipo de vídeo: só animação (pedido do dono de 2026-12-12: sem capturas, só informações e animações, usando a skill de motion). O estilo é o vídeo inteiro: nada de prints, gravações, renders ou modelos do jogo.
+- Tema: rede de energia da plataforma: gerador, cápsula, máquina; laranja = suja, azul = limpa, vermelho = sem energia.
+- Skill de motion: motion-flat-infografico
+- Motivo: o vídeo é um processo de 3 etapas com um número em cada (+1,5/s, +5/s, 60, +150, −0,5/s), e a skill foi feita para isso: fluxo com etapas, linhas e setas que se desenham, contadores e uma ideia por cena. Um diagrama chapado num lugar fixo é o que o público consegue ler (e salvar como guia) em 20 s. Além disso, continua a série "sem capturas" iniciada em 2026-12-12-planetas-info (mesmo fundo, fonte e traço), para os vídeos informativos ficarem com a mesma cara no perfil. Candidata avaliada e descartada como principal: motion-isometrico. Combina com "sistema com pacotes correndo pelos caminhos", mas blocos 3D parecem módulos do jogo redesenhados (risco de passar por imagem do jogo e de mostrar módulos diferentes dos reais). Os números também perdem espaço no 9:16 e a montagem fica mais cara.
+- Adaptação da skill: fundo escuro de espaço no lugar do off-white. Tudo continua chapado (sem gradiente, sem glow, sem sombra). As cores de destaque são as cores reais dos fios no jogo (`Wires.ts`), não a paleta de exemplo da skill.
+- Orientações ao produtor-video:
+  - Paleta: fundo #0B0E17; placas dos nós #161B27 com traço #8A93A6; texto #F2F2F2; rótulos secundários #8A93A6. Energia suja laranja #FF9A1A, limpa azul #18C8FF, sem energia vermelho #FF3B5C (as mesmas cores das emissões dos fios no jogo). Turquesa #3FE0C5 só no título DERIVA do fecho, como no vídeo de planetas. Sem outras cores. O ícone do tanque de algas fica neutro e ganha o azul quando recebe energia.
+  - Tipografia: Montserrat (OFL), uma só família. Títulos ExtraBold 84-96 px, até 7 palavras, no máximo 2 linhas; números ExtraBold 150-180 px; rótulos 40-48 px; nada abaixo de 36 px. Unidade "/s" em 60% do tamanho do número. Vírgula decimal (1,5 e 0,5), sinal de menos tipográfico (−0,5/s). Conferir acentos (Ç, Ã, Á) e o subscrito de "O₂" e "H₂" no render; se a fonte falhar no subscrito, escrever "O2"/"H2" num corpo menor desenhado à mão, nunca outra fonte.
+  - Layout fixo (o diagrama nunca muda de lugar): faixa de título em y 260-440, centralizada. Coluna de nós à esquerda (centro x≈300): gerador/painel em y≈640, cápsula em y≈1010, máquina em y≈1380, ligados por fios verticais grossos (14 px, cantos arredondados). À direita de cada nó (x 520-1000), o número e o rótulo daquele nó. Nada abaixo de y=1670. Ícones de traço uniforme 6 px, todos do mesmo desenho: painel = retângulo com grade 3x2; gerador = caixa com chama simples e plaquinha "H₂"; cápsula = cápsula arredondada com o medidor de 6 barras (o jogo mostra 6 barras de carga); acumulador = bloco menor que encaixa ao lado da cápsula; máquina = tanque retangular com 3 algas em linha e 3 bolhas; ícones pequenos de gota (água) e "O₂" saindo do tanque.
+  - Fluxo de energia: traços curtos (dash 24/18) correndo pelo fio via stroke-dashoffset, numa velocidade constante (~240 px/s), laranja do produtor até a cápsula e azul da cápsula até a máquina. O fio troca de cor no ponto em que entra na cápsula, e essa troca é o momento-chave. A carga da cápsula sobe barra a barra. Não mostrar a cápsula "vazia" ou com zero de geração: o roteiro não pode sugerir que ela não gera nada.
+  - Cena "o erro": fio direto do gerador à máquina se desenha (0,5 s), fica vermelho #FF3B5C apagado e o tanque fica cinza, com um X chapado de 8 quadros (pop easeOutBack). Depois o fio errado se apaga ao contrário (dashoffset) e o caminho certo se desenha passando pela cápsula, laranja → azul, e o tanque acende. Nenhum shake ou piscar rápido.
+  - Ritmo: 18-22 s, uma ideia por cena, com 3 a 4 s por cena. Cada número fica parado e legível por pelo menos 1,5 s depois que o contador termina. Gancho até 1,5 s: o título "Sua energia chega suja." já está na tela no quadro 10 e o fio laranja pulsa (largura 14 → 18 px, 2 pulsos). Fecho nos últimos 3 s.
+  - Movimento: ícones com pop easeOutBack (s≈1,4, 0,4 s); fios e setas se desenhando com easeInOutCubic (0,5-0,7 s); contadores de 1 s com easeOutCubic, formatação brasileira; elementos em cascata com 4 quadros de atraso; títulos trocam por subida com máscara (0,35 s, easeOutCubic) e saem em 5 quadros. O acumulador entra "encaixando" na cápsula (pop) junto do "+150". Nada linear, exceto o fluxo nos fios.
+  - Transições: dentro do diagrama não há corte nem tela cheia; só muda o título e o nó em destaque (os outros ficam a 35% de opacidade). Uma única transição de tela, para o fecho: círculo azul #18C8FF que expande a partir da cápsula (9 quadros), seguido 4 quadros depois por um círculo #0B0E17, deixando o fecho no fundo escuro. Fecho: DERIVA em turquesa (pop 1,2 → 1,0), "Co-op até 4" e "Salve para montar sua base. Siga o perfil." em cascata por subida com máscara.
+  - Áudio: som sintetizado original (zumbido baixo que fica mais limpo quando o fio passa a azul, um "clique" em cada pop) ou trilha muda. Avisar no `.md` do vídeo.
+  - Técnica: 30 fps, 1080x1920, H.264, yuv420p, CRF 18, animação como função do tempo t com easing explícito. Antes do render completo, gerar quadros em tamanho real em 1,0 s (gancho), na troca laranja → azul, no X da ligação errada e no fecho, e conferir área segura, contraste e acentos.
+- Reserva: motion-isometrico, com a plataforma desenhada como 3 placas isométricas simples (blocos genéricos com o ícone flat em cima, não os módulos do jogo), pacotes laranja/azuis correndo pelos fios e números em plaquinhas. Mesma paleta escura e mesmas cores de energia, luz sempre do mesmo lado. Usar se o diagrama flat parecer abstrato demais ou repetido demais em relação ao vídeo de planetas.
+- Resultado: pendente
+- Lições: (a preencher após avaliação do dono ou dados)
+
+## 2026-12-15 · criaturas · "Em Cinza, o chão escuta." (colagem só animação)
+
+- Slug: 2026-12-15-vermes-colagem
+- Registro: 2026-12-13 (etapa 2, analista-skills-video). Briefing em `calendario.md`, seção "2026-12-15 - criaturas, colagem de papel só animação".
+- Tipo de vídeo: só animação. A colagem é o vídeo inteiro. Sem prints, gravações, imagens de `marketing/cenas/`, renders, modelos 3D ou ícones do jogo. Todas as figuras são recortes desenhados para este vídeo (astronauta, vermes, plataforma, chão, sinalizador). As regras de "fotos grandes" e "não desenhar criaturas" do vídeo de 16 não valem aqui.
+- Tema: como os vermes da morte de Cinza caçam (cegos, pelo barulho) e como escapar: agachar, parar, ver o chão rachar, usar o sinalizador como isca, ficar perto da nave. Vertical 9:16, 20-25 s, sem locução.
+- Skill de motion: motion-colagem-papel
+- Motivo: foi escolha do dono, pedida por nome ("usando a skill motion-colagem-papel"), e não foi trocada. Ela também serve ao ângulo. A skill é feita para educação e histórias com tom artesanal, e o "guia de sobrevivência em recortes" é isso. Sem fotos, ela usa as "ilustrações geradas/desenhadas" que ela mesma prevê. O corte do terreno em camadas de papel rasgado é natural no estilo, e o rasgo, que é a transição da skill, vira o próprio bote do verme. Não houve escolha entre candidatas, então nenhuma outra skill foi carregada.
+- Adaptação da skill ao briefing:
+  - Fundo fixo: no lugar da mesa kraft, um corte do terreno em camadas de papel que fica no mesmo lugar do começo ao fim. O kraft só aparece na folha que cobre a tela no fecho.
+  - Os recortes são personagens articulados (bonecos de papel com colchetes nas juntas), animados em poses trocadas desenho a desenho, como recorte clássico.
+  - Tremido em três níveis: forte nos enfeites, fraco no texto e quase nada nas camadas grandes do chão. Uma camada de tela cheia tremendo dá enjoo, que é o erro que a skill manda evitar.
+  - Mesmas famílias de fonte e mesma marca turquesa do vídeo de 16, para as duas colagens parecerem uma série no perfil.
+- Orientações ao produtor-video:
+  - Paleta (nenhuma outra cor):
+    - Céu: cartolina preta #141317 com fibra leve. Estrelas são furos de alfinete, pontos #EDE4D3 de 3-5 px, poucos (20-30) e fixos. Não desenhar planetas, anel nem nave no céu.
+    - Chão de Cinza, de cima para baixo: superfície #9A9DA3 com crateras recortadas na borda; camada 2 #6E7177; camada 3 #4E5157; fundo #34363B. Cada camada tem a borda de cima rasgada, com fibra branca fina, fixa por semente.
+    - Vermes: corpo em papel cor de osso #C9BDA6, com o contorno dos segmentos em preto-tinta #1C1A17. Poros em laranja #FF8A2A (a cor dos poros no jogo), um ou dois pontos por segmento. Dentro da boca, laranja-tijolo #D2562E. Nada vermelho-sangue.
+    - Astronauta: traje em papel #F7F2E7, visor #1C1A17 com um reflexo recortado #EDE4D3, mochila #6E7177.
+    - Anéis de barulho: papel creme #EDE4D3.
+    - Sinalizador: haste #1C1A17, chama em mostarda #E3A834 com miolo laranja #FF8A2A.
+    - Plataforma: placa grafite #3E4247, rabiscos à mão em #9A9DA3.
+    - Zona da nave: papel vegetal branco a 35% de opacidade.
+    - Tiras de texto: papel liso #F7F2E7, letra #1C1A17.
+    - Turquesa #3FE0C5 só no rabisco sob DERIVA no fecho (marca da série).
+    - Kraft #C49A6C só na folha do fecho.
+  - Figuras (ilustração, não imitação da tela do jogo):
+    - Verme: comprido, segmentado (12-16 discos de papel sobrepostos, unidos por colchetes), sem olhos. A boca tem 5 pétalas triangulares que giram para abrir, de fechadas a abertas em 3 desenhos, mostrando o miolo laranja-tijolo.
+    - O rei é o mesmo boneco 1,6x maior. É a proporção real do jogo: raio 5,4 m contra 3,3 m dos normais. Sem coroa nem marca inventada.
+    - Astronauta genérico de cerca de 220 px de altura (não copiar o avatar do jogo), com 4 poses: parado, andando, correndo (ciclo de 4 desenhos) e agachado (corpo 25% mais baixo).
+    - Plataforma: uma placa simples com duas caixinhas e uma antena, sem detalhe de módulo real.
+    - Sem HUD, sismógrafo, menus ou botões na tela.
+    - Sem cavernas: o subsolo não tem câmaras nem buracos abertos, e o verme é um recorte colado sobre as camadas, sem túnel aberto atrás dele (no máximo um rastro de migalhas de papel).
+  - Layout fixo (o corte do chão nunca se move):
+    - Céu de y=0 a 820, com a linha da superfície em y≈820. Subsolo de y=820 até o pé da tela.
+    - Faixa A, títulos: y 270-460, no céu, tira centralizada.
+    - Figuras do céu entre y 470 e 820. O astronauta pisa em y=820, começa em x≈300 e a plataforma fica à direita (x 760-1040).
+    - Vermes no subsolo entre y 900 e 1420.
+    - Faixa B, segunda frase da cena quando houver: y 1470-1650, sobre a camada mais escura.
+    - Nada importante abaixo de y=1670.
+    - A 52 px, a Courier Prime cabe cerca de 30 caracteres por linha. "Três vermes cegos caçam pelo barulho." e "Correr chama. Agachar quase esconde." vão em 2 linhas. Tira de 2 linhas: cerca de 180 px de altura com respiro de 24 px, ou seja, cabe na faixa.
+  - Tipografia (3 famílias, todas OFL, as mesmas do vídeo de 16):
+    - Gancho e DERIVA em letras recortadas: cada letra num retângulo de papel com giro fixo de ±4° (não tremido), alternando Alfa Slab One e Archivo Black. Letra #F7F2E7 sobre retângulos #1C1A17, #4E5157 e #D2562E. Altura das letras: 100-130 px.
+    - Gancho em 2 linhas: "EM CINZA," / "O CHÃO ESCUTA.". A 2ª linha tem 14 caracteres, então medir e manter até 960 px de largura (passo de cerca de 66 px por letra a 100 px). Se não couber, quebrar em 3 linhas ("EM CINZA," / "O CHÃO" / "ESCUTA.") e descer o astronauta para entrar só depois que o gancho sair.
+    - Frases das cenas em Courier Prime Bold, 50-54 px, sempre sobre tira #F7F2E7 de bordas rasgadas, com respiro de 24 px. Nada abaixo de 36 px.
+    - Conferir no render: Ã (CHÃO), Ê (TRÊS), Ç (CAÇAM), Í (DAÍ), É (ATÉ), "?" e as vírgulas.
+  - Ritmo e duração:
+    - Recomendo 24 s.
+    - A cena "Truques" tem 2 frases em 4 s e não fecha a regra de 2 s parado por texto. Sugiro ao roteirista estender essa cena para 16-20,5 s e o fecho para 20,5-24 s. Outra saída é empilhar as tiras: a 1ª na faixa A em 16,2 s, a 2ª na faixa B em 18,2 s, e as duas ficam até 20,5 s.
+    - Em "Barulho", "Correr chama. Agachar quase esconde." fica na faixa A de 7,2 s a 12 s. "Parado: silêncio." entra na faixa B em 9,8 s, junto da pose parada. Cada tira fica parada ao menos 2 s depois de assentar.
+    - Gancho completo até 1,0 s: as letras entram uma por desenho, em ordem, e o 1º passo do astronauta cai em 0,3 s.
+  - Barulho (o coração do vídeo):
+    - Cada passo solta anéis em semicírculo, só a metade de baixo, descendo do pé para o subsolo. São 2-3 anéis por passo, com traço de 10 px e borda irregular. O raio cresce aos degraus, desenho a desenho, e o anel some ao chegar no raio máximo.
+    - O raio máximo segue os números do jogo: correndo 1 = 520 px (alcança a faixa dos vermes); andando 0,5 = 260 px; agachado 0,12 = 62 px; parado 0 = nenhum anel.
+    - Quando um anel toca o verme, a cabeça dele gira de 15° a 20° para o lado do som, em 3 desenhos. É o mesmo gesto do gancho.
+  - O perigo (3-7 s): a camada 3 é puxada de lado como uma tira de papel (4 desenhos, easeOutCubic) e revela os três vermes: dois normais e o rei maior. Os vermes se movem devagar, deslocando os segmentos em onda, um segmento por desenho.
+  - O bote (12-16 s):
+    - A superfície rasga sobre o verme (rasgo fixo por semente, com fibra branca), e 6-10 lascas de papel cinza voam para cima como terra cuspida, durante cerca de 1,5 s. O astronauta já está correndo para longe.
+    - Depois, o verme irrompe em arco pelo rasgo, sobe até y≈500 com as pétalas abertas, cai em arco a uns 500-700 px de distância e mergulha. Toda a passagem leva cerca de 1,5 s.
+    - A boca nunca chega a menos de 250 px do astronauta. Sem pessoa engolida, sem sangue.
+    - O único "tranco" do vídeo é aqui: a tela inteira desloca 6 px por 2 desenhos no momento em que o verme sai.
+    - O rasgo fica aberto como um buraco no papel até o fim (no jogo, cada bote deixa um buraco).
+    - A tira "Chão rachou? Saia daí." vai na faixa A e assenta antes de o verme sair, para o céu abaixo dela ficar livre para o arco.
+  - Truques (16-20,5 s):
+    - O astronauta joga o sinalizador: arco à mão em 4 desenhos, e a chama troca entre 3 recortes a cada desenho. Os anéis passam a sair do sinalizador, e o verme vira a cabeça para lá e não para o astronauta.
+    - Depois, o astronauta anda até a plataforma. Um semicírculo de papel vegetal (raio cerca de 260 px) cobre o subsolo sob a nave, e os anéis que entram nele se apagam em 2 desenhos.
+    - O verme continua passando ao longe (não mostrar o astronauta "invencível" nem o verme sumindo de vez).
+  - Fecho:
+    - A folha kraft cobre a tela em 4 desenhos.
+    - DERIVA em letras recortadas na faixa A (y 300-460), uma letra por desenho, com o rabisco turquesa desenhado traço a traço em 4 desenhos.
+    - Tira "Co-op até 4" em y≈1230.
+    - Tira "Você corre ou agacha?" em y 1360-1560, assentada pelo menos 2 s antes do fim.
+    - Opcional: as 5 pétalas do verme recortadas, espiando na borda de baixo da folha (acima de y=1670).
+  - Movimento (stop-motion):
+    - 12 desenhos por segundo, cada desenho duplicado, saída a 24 fps em todas as cenas.
+    - Tremido por desenho, com semente fixa:
+      - Enfeites, lascas e anéis: ±1° e ±2 px.
+      - Bonecos: ±0,6° e ±1 px.
+      - Tiras de texto: ±0,4° e ±1 px.
+      - Camadas do chão e do céu: só ±1 px, sem giro.
+    - Tiras entram deslizando como se uma mão as pusesse (4-5 desenhos, easeOutCubic), com assentamento de 1-2 px, sem quique. Saem empurradas para fora em 3 desenhos.
+    - Rabiscos se desenham traço a traço em 4-6 desenhos, com traço de marcador de 6-8 px. No máximo um por cena: seta do pé até o verme no gancho, X sobre o rasgo no bote, seta para o sinalizador.
+  - Transições:
+    - Dentro do corte do chão não há corte de cena: as cenas mudam pela troca da tira e pelo que os bonecos fazem.
+    - O rasgo do bote é a transição da skill, feita como ação da história.
+    - Para o fecho, a folha kraft grande cobre tudo.
+    - Nenhum outro efeito.
+  - Áudio: sons de papel sintetizados e originais (folha deslizando, "toc" seco a cada passo, mais alto correndo e quase nada agachado, papel rasgando no bote, ronco grave sintetizado quando o anel toca o verme) ou trilha muda. Avisar no `.md` do vídeo qual foi usado. Sem trilha de terceiros.
+  - Técnica:
+    - Python (Pillow) ou HTML/canvas capturado quadro a quadro, como função do tempo t, com semente fixa.
+    - Um arquivo por cena, com as transições dentro do arquivo, juntados com concat -c copy. Áudio com -c:v copy.
+    - H.264, yuv420p, -preset veryfast, CRF 18, 1080x1920.
+    - Antes do render completo, gerar quadros em tamanho real em 0,9 s (gancho completo), 8,5 s (anel de corrida chegando ao verme, com a tira), 13,8 s (verme no topo do arco) e 23 s (fecho).
+    - Nesses quadros, conferir a área segura (y 250-1670), a leitura das tiras sobre o céu preto e sobre a camada escura, os acentos nas letras recortadas, a distância entre a boca e o astronauta e se nada parece tela do jogo ou entrada de caverna.
+- Reserva: motion-flat-infografico na versão escura da série "sem capturas" (a mesma de 2026-12-12-planetas-info e 2026-12-14-construcao-info): mesmo corte do terreno em faixas chapadas, anéis em traço uniforme de 6 px, Montserrat, fundo #0B0E17. Não foi carregada agora; vem dos registros acima. Só entra se o dono, depois de ver os quadros de teste, recusar a colagem. Como a colagem foi pedida por ele, a troca exige a palavra dele, não a do analista nem a do produtor.
+- Resultado: pendente
+- Lições: (a preencher após avaliação do dono ou dados)
+
+## 2026-12-16 · planetas · "Três mundos, três regras." (colagem com capturas)
+
+- Slug: 2026-12-16-planetas-colagem
+- Registro: 2026-12-13 (etapa 2, analista-skills-video). Briefing em `calendario.md`, seção "2026-12-16 - planetas, colagem de papel com capturas".
+- Tipo de vídeo: com cenas do jogo. As capturas reais são a imagem principal. O papel só emoldura e organiza.
+- Tema: como funciona cada mundo (Cinza, Hydra, Vesper), no formato de caderno de campo de um sobrevivente. Cada mundo ocupa uma página com fotos do jogo e três anotações na mesma ordem: o ar, o que você faz lá, o que te ameaça.
+- Skill de motion: motion-colagem-papel
+- Motivo: foi escolha do dono, pedida por nome ("usando o motion-colagem-papel"), e não foi trocada. A skill também serve ao ângulo. As "fotos do usuário com borda, fita e sombra" viram as capturas do jogo coladas no caderno, e o tom artesanal e de guia/educação combina com um vídeo para salvar. Não houve escolha entre candidatas, então nenhuma outra skill foi carregada.
+- Adaptação da skill ao briefing:
+  - Fotos grandes (ao menos 60% da largura) e sem filtro de cor. A skill trata as fotos como um elemento entre vários. Aqui elas dominam e os recortes são poucos.
+  - Tremido mais fraco nas fotos e nas tiras de texto que nos enfeites, para o jogo e o texto ficarem legíveis ("não tremer demais").
+  - Saída a 24 fps, com 12 desenhos por segundo e cada desenho duplicado, como manda o briefing.
+  - A paleta terrosa da skill fica no papel. As cores de apoio são as três do briefing, uma por mundo, e o turquesa da série aparece só no fecho.
+- Orientações ao produtor-video:
+  - Paleta: mesa/capa em kraft #C49A6C, com ruído e manchas suaves geradas (semente fixa). Página do caderno em papel reciclado #EDE4D3, com quadriculado fraco #D8CCB5 de 40 px. Tiras de texto em papel liso #F7F2E7. Texto e rabiscos em preto-tinta #1C1A17. Apoio por mundo: Cinza grafite #3E4247, Hydra azul petróleo #1F5A6B, Vesper ameixa #5E2A4E. Cada um aparece só no carimbo do nome, na fita adesiva das fotos daquela página e no sublinhado da 3ª anotação. Turquesa #3FE0C5 só num rabisco sob DERIVA no fecho, como marca da série. Nenhuma outra cor.
+  - Capturas: as gravações de `marketing/cenas/2026-12-12-planetas/` são 1080x1920. Recortar a região de interesse para a moldura e nunca esticar. Cores originais, sem sépia, sem viragem e sem "foto velha". No máximo um grão de papel por cima, a 6% ou menos. Borda branca irregular #FBF8F1 de 18-24 px (contorno com ruído). Sombra com deslocamento 8 px, desfoque 14 px, preto a 35%. Duas tiras de fita semitransparente (opacidade 80%) na cor do mundo, em cantos opostos. Por padrão, a foto é um quadro parado. Se um momento só funciona em movimento (verme saindo do chão, nevasca), o clipe pode tocar dentro da moldura na mesma cadência de 12 desenhos por segundo, por no máximo 2 s, sem mudar a velocidade. Fotos da Hydra devem ser tiradas de fora da película de O₂, que tinge tudo de azul. Nada de entrada de caverna, nem de criatura, chefe ou cofre na Hydra.
+  - Tipografia (3 famílias, todas OFL):
+    - Gancho e DERIVA em letras recortadas. Cada letra fica num retângulo de papel com leve giro (±4°, fixo, não tremido), alternando Alfa Slab One e Archivo Black. Letra #F7F2E7 sobre retângulos #1C1A17 e nas três cores dos mundos. Altura das letras: 120-140 px.
+    - Nomes dos mundos como carimbo em Alfa Slab One, 130-150 px, na cor do mundo, com falhas de tinta (máscara de ruído a cerca de 15%) e giro de -3° a +3°.
+    - Anotações em Courier Prime Bold, 48-52 px, #1C1A17, sempre sobre tira #F7F2E7 com bordas rasgadas e respiro interno de 24 px. A nota "* traje básico, fora da película de oxigênio" vai em Courier Prime Regular, 36-38 px, numa tira própria e menor, nunca abaixo de 36 px.
+    - Conferir no render, nas letras recortadas e no carimbo: Ê (TRÊS), Ç, Á, Í, Ú, É, "°C" e "O₂". Se a Courier Prime não tiver o sinal de menos (U+2212), usar o hífen.
+  - Layout fixo nas três páginas de mundo (mesma ordem, mesmos lugares):
+    - Carimbo do nome em y 260-420, centralizado.
+    - Foto principal entre y 450 e 1190, com 860 px de largura (80%) e giro de -2° a +2°. Cada nova anotação traz a sua foto, colada por cima da anterior com outro giro, e a de baixo aparece uns 30-50 px numa borda.
+    - Tiras de anotação empilhadas de y 1230 a 1650, que se acumulam (a página vira guia). 1ª o ar, 2ª o que fazer, 3ª a ameaça, sublinhada na cor do mundo. Com 48-52 px cabem cerca de 30 caracteres por linha, então "Vermes caçam pelo barulho. Agache." e "Saqueie os baús das naves caídas" ficam em 2 linhas.
+    - Nota do traje logo abaixo da 1ª tira, em Cinza e Hydra.
+    - Nada abaixo de y=1670. Se as três tiras e a nota não couberem, reduzir a foto até 800 px de largura (nunca menos de 60%) antes de diminuir o texto.
+  - Gancho (0-3 s): o caderno abre (a capa kraft gira para a esquerda em 4 desenhos) e três fotos caem em leque, uma de cada mundo, com cerca de 640 px de largura cada, sobrepostas. "TRÊS MUNDOS, / TRÊS REGRAS." entra uma palavra por desenho e está completo até 1,0 s.
+  - Como chegar (3-5,5 s): uma foto da plataforma chegando ou descendo e uma tira em 2 linhas ("Voe até perto. / O planeta puxa você."), assentada até 3,2 s. Seta à mão apontando para baixo, para o planeta. As fotos do gancho são empurradas para fora da página pela entrada da nova, sem rasgo.
+  - Ritmo em cada mundo (T = início: 5,5 / 12 / 18,5 s):
+    - Carimbo em T+0,0 (bate em 1 desenho, com 1 desenho de "tinta" espalhando).
+    - Foto 1 assenta em T+0,3 e tira 1 em T+0,6.
+    - Foto 2 em T+2,0 e tira 2 em T+2,35.
+    - Foto 3 em T+3,8 e tira 3 em T+4,1.
+    - A tira 3 fica parada pelo menos até o rasgo começar (T+6,25): 2,15 s ou mais. Toda tira fica parada ao menos 2 s.
+  - Fecho (25-28 s): as três fotos (uma de cada mundo, cerca de 560 px cada) em leque entre y 560 e 1150. DERIVA em letras recortadas em y 270-430, de 25,0 a 25,5 s, com o rabisco turquesa embaixo. Tira "Co-op até 4" em y≈1230, às 25,6 s. Tira "Qual você encara primeiro? Salve." em 2 linhas, em y 1360-1560, assentada até 25,9 s, ou seja, pelo menos 2,1 s parada.
+  - Movimento (stop-motion):
+    - 12 desenhos por segundo, cada desenho duplicado, saída a 24 fps em todas as cenas.
+    - Tremido por desenho, com semente fixa: ±1° e ±2 px em fitas, carimbos, setas e retalhos; ±0,4° e ±1 px em fotos e tiras de texto.
+    - Fotos e tiras entram deslizando de fora da tela como se fossem postas por uma mão. São 4-5 desenhos com easeOutCubic e, no último, um assentamento de 1-2 px, sem quique.
+    - A fita aparece 1 desenho depois da foto.
+    - Rabiscos se desenham traço a traço em 4-6 desenhos, com traço de marcador de 6-8 px e borda irregular. No máximo um rabisco por foto, e nunca em cima do assunto: seta para o buraco cavado, círculo largo em volta do verme, seta para o baú, seta para a fruta.
+    - Não desenhar planetas, criaturas, itens ou partes do jogo.
+  - Transições:
+    - Entre mundos, rasgo de papel: a página atual se rasga na diagonal e revela a página do próximo mundo. São 6 desenhos (0,5 s), centrados na troca (de T-0,25 a T+0,25), com borda rasgada fixa por semente e fibra branca na borda.
+    - Para o fecho, uma folha kraft grande cobre a tela em 4 desenhos e é puxada para revelar a página final.
+    - Nenhum outro efeito de transição.
+  - Áudio: sons de papel sintetizados e originais (folha, fita arrancada no rasgo, "toc" de carimbo, poucos cliques de máquina de escrever quando cada tira assenta, em volume baixo) ou trilha muda. Avisar no `.md` do vídeo qual foi usado. Sem trilha de terceiros.
+  - Técnica:
+    - Python (Pillow) ou HTML/canvas capturado quadro a quadro, como função do tempo t.
+    - Um arquivo por cena, com as transições dentro do arquivo, juntados com concat -c copy.
+    - H.264, yuv420p, -preset veryfast, CRF 18, 1080x1920.
+    - Antes do render completo, gerar quadros em tamanho real em 0,9 s (gancho), 10,0 s (página da Cinza com as 3 tiras e a nota), 12,0 s (meio do rasgo) e 26,5 s (fecho). Neles, conferir a área segura (y 250-1670), a leitura das tiras sobre a textura, a nota em 36 px ou mais, os acentos e se as capturas continuam com a cara do jogo.
+- Reserva: motion-tipografia-cinetica na versão contida (a mesma de 2026-12-12-planetas: texto #F2F2F2 sobre as cenas em tela cheia, Bebas Neue, um único shake). Só entra se o dono, depois de ver os quadros de teste, recusar a colagem. Como a colagem foi pedida por ele, a troca exige a palavra dele, não a do analista nem a do produtor.
+- Resultado: pendente
+- Lições: (a preencher após avaliação do dono ou dados)

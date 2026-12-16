@@ -1,10 +1,10 @@
 # BUG-005: Lista de jogos ilegível faz todos os jogos sumirem, sem aviso
 
-- **Status:** confirmado
+- **Status:** correção em PR (aguardando aprovação do dono; o #4 foi fechado por conflito e substituído pelo #5)
 - **Gravidade:** alta
 - **Área:** tela inicial
 - **Origem:** QA, [save e compatibilidade 3](../resultados/2026-12-12-save-compatibilidade.md)
-- **Issue/PR:** nenhuma
+- **Issue/PR:** https://github.com/diogoprofissionalhw-pixel/deriva-space/pull/5
 
 ## Passos para reproduzir
 1. Cortar o JSON de `deriva.saves.v1`.
