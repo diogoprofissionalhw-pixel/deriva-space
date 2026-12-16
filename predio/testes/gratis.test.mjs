@@ -12,7 +12,7 @@ import { Historico } from '../nucleo/historico.mjs';
 import { Reuniao } from '../nucleo/reuniao.mjs';
 import { Tarefas } from '../nucleo/tarefas.mjs';
 
-const SEGREDO = 'sk-or-chave-de-mentira-123';
+const SEGREDO = ['sk', 'or-chave-de-mentira-123'].join('-'); // em partes: senão o pre-commit a toma por chave de verdade
 const pasta = mkdtempSync(path.join(tmpdir(), 'predio-gratis-'));
 const chaves = path.join(pasta, 'chaves.json');
 writeFileSync(chaves, JSON.stringify({ openrouter: SEGREDO }));

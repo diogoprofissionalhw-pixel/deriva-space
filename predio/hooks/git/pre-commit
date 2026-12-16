@@ -1,0 +1,4 @@
+#!/bin/sh
+# As tarefas da central usam esta pasta como core.hooksPath: a mesma checagem de chaves secretas vale aqui.
+# O verificador é achado a partir deste arquivo, para valer também em branches que ainda não o têm.
+exec node "$(dirname "$0")/../../../.githooks/segredos.mjs"
