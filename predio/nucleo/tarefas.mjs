@@ -1,11 +1,13 @@
 // Tarefas que a central dispara com `claude -p`: abrir, acompanhar, interromper e retomar.
 import { spawn } from 'node:child_process';
 import { randomBytes, randomUUID } from 'node:crypto';
-import { appendFileSync, existsSync, mkdirSync, readdirSync, readFileSync, writeFileSync } from 'node:fs';
+import { appendFileSync, existsSync, mkdirSync, readdirSync, readFileSync, realpathSync, statSync, writeFileSync } from 'node:fs';
 import { homedir } from 'node:os';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
+import { ORQUESTRADOR } from './estado.mjs';
 import { FECHO } from './historico.mjs';
+import { semChaves } from './gratis.mjs';
 import { anotarFamilia, matarFamilia } from './processos.mjs';
 import { REGRAS } from './regras.mjs';
 import { curto, mascarar } from './resumo.mjs';
@@ -13,6 +15,7 @@ import { curto, mascarar } from './resumo.mjs';
 export const MAXIMO = 3;
 
 const PEDIR = 'node predio/pedir-aprovacao.mjs';
+const PEDIR_GRATIS = 'node predio/pedir-gratis.mjs';
 const HOOKS_GIT = path.join(path.dirname(fileURLToPath(import.meta.url)), '..', 'hooks', 'git').replaceAll('\\', '/');
 // quem está esperando você não pode morrer pelo limite de tempo do terminal
 const ESPERA = String(32 * 60_000);
@@ -43,8 +46,9 @@ export function pluginsDeMotion(base = path.join(homedir(), '.claude', 'plugins'
 }
 
 export class Tarefas {
-  constructor({ raiz, dados, agentes, urlCentral, aoEncerrar, restauracao, avisar = () => {} }) {
-    Object.assign(this, { raiz, dados, agentes, urlCentral, aoEncerrar, restauracao, avisar });
+  constructor({ raiz, dados, agentes, urlCentral, aoEncerrar, restauracao, gratis, avisar = () => {} }) {
+    Object.assign(this, { raiz, dados, agentes, urlCentral, aoEncerrar, restauracao, gratis, avisar });
+    this.gratuitas = new Map(); // id → AbortController das que estão num modelo gratuito
     this.arquivo = path.join(dados, 'tarefas.json');
     this.vivas = new Map();
     mkdirSync(dados, { recursive: true });
@@ -89,6 +93,8 @@ export class Tarefas {
       id: randomUUID().slice(0, 8), agente: agente || null, pedido: String(pedido).slice(0, 4000),
       origem, agenda, fluxo, sessao: randomUUID(), status: 'rodando', criada: Date.now(),
     };
+    // só texto: a central chama o modelo gratuito direto; se não der, a tarefa abre no Claude
+    if (!fluxo && this.gratis?.aceita(t.agente)) t.via = 'gratis';
     this.fotoAntes(t);
     this.lista.push(t);
     this.abrir(t, false);
@@ -146,7 +152,70 @@ export class Tarefas {
     this.salvar();
   }
 
+  abrirGratis(t) {
+    const controle = new AbortController();
+    this.gratuitas.set(t.id, controle);
+    this.evento(t, 'UserPromptSubmit', { desc: curto(t.pedido, 160) });
+    this.salvar();
+    this.gratis.executar(t.agente, { raiz: this.raiz, pedido: t.pedido, sinal: controle.signal }).then(
+      (r) => {
+        if (this.gratuitas.get(t.id) !== controle) return;
+        this.gratuitas.delete(t.id);
+        for (const arq of r.arquivos) this.evento(t, 'PostToolUse', { f: 'Write', d: arq, arq });
+        Object.assign(t, { status: 'concluida', fim: Date.now(), resultado: curto(r.resumo, 400) });
+        this.fotoDepois(t);
+        const texto = `TÍTULO: ${r.titulo}\nRESUMO: ${r.resumo}\nPROBLEMAS: nenhum\nSITUAÇÃO: concluída`;
+        this.evento(t, 'TarefaFim', { res: t.resultado, texto: mascarar(texto), modelos: r.modelos });
+        this.salvar();
+        this.aoEncerrar(t);
+      },
+      (e) => {
+        if (this.gratuitas.get(t.id) !== controle) return; // interrompida
+        this.gratuitas.delete(t.id);
+        delete t.via;
+        t.voltou = curto(e.message, 220);
+        if (e.limite) t.limite = true;
+        this.abrir(t, false);
+      },
+    );
+  }
+
+  /**
+   * O orquestrador de uma tarefa pede que uma das tarefas de texto rode num modelo gratuito.
+   * O material é o pedido da própria tarefa mais os .md indicados, e só de qa/ e marketing/.
+   */
+  async gratisPara(t, { agente, arquivos = [] }) {
+    const viva = this.vivas.get(t.id);
+    if (!viva || t.agente !== ORQUESTRADOR) return { feito: false, motivo: 'só o orquestrador de uma tarefa da central pede por aqui' };
+    if (!this.gratis?.aceita(agente)) return { feito: false, motivo: 'esta tarefa não tem modelo gratuito configurado' };
+    try {
+      const material = this.materialDe(arquivos);
+      const r = await this.gratis.executar(agente, { raiz: this.raiz, pedido: t.pedido + material, sinal: viva.controle.signal });
+      for (const arq of r.arquivos) this.evento(t, 'PostToolUse', { f: 'Write', d: arq, arq });
+      viva.gratis.push(...r.modelos);
+      return { feito: true, resumo: r.resumo, arquivos: r.arquivos, modelo: r.modelos[0].modelo };
+    } catch (e) {
+      const motivo = curto(e.message, 220);
+      viva.voltas.push(motivo);
+      if (e.limite) viva.limite = true;
+      return { feito: false, motivo };
+    }
+  }
+
+  materialDe(arquivos) {
+    if (!Array.isArray(arquivos) || arquivos.length > 10) throw new Error('indique até 10 arquivos');
+    const raiz = realpathSync(this.raiz);
+    return arquivos.map((a) => {
+      const completo = realpathSync(path.resolve(raiz, String(a)));
+      const rel = path.relative(raiz, completo).split(path.sep).join('/');
+      if (!/^(qa|marketing)\/.+\.md$/.test(rel) || rel.split('/').some((p) => p.startsWith('.'))) throw new Error('só entram arquivos .md de qa/ ou marketing/');
+      if (statSync(completo).size > 100_000) throw new Error(`${rel} é grande demais para o modelo gratuito`);
+      return `\n\nArquivo ${rel}:\n${readFileSync(completo, 'utf8')}`;
+    }).join('');
+  }
+
   abrir(t, retomando) {
+    if (t.via === 'gratis') return this.abrirGratis(t);
     const segredo = randomBytes(18).toString('hex');
     // no orquestrador, quem limita o que é liberado é o fluxo pedido
     const area = t.fluxo ?? this.agentes.find((a) => a.nome === t.agente)?.area;
@@ -165,10 +234,12 @@ export class Tarefas {
       '--append-system-prompt', `${REGRAS}\n\nRepasse essas regras a qualquer subagente que você chamar.\n\n${FECHO}`,
       ...(area === 'qa' ? [] : pluginsDeMotion().flatMap((p) => ['--plugin-dir', p])),
       // pedir a sua aprovação nunca pede aprovação
-      '--allowedTools', `Bash(${PEDIR}:*)`, `PowerShell(${PEDIR}:*)`, ...liberado(area),
+      '--allowedTools', `Bash(${PEDIR}:*)`, `PowerShell(${PEDIR}:*)`,
+      ...(t.agente === ORQUESTRADOR ? [`Bash(${PEDIR_GRATIS}:*)`] : []),
+      ...liberado(area),
     ];
     const env = {
-      ...process.env, PREDIO_TAREFA: t.id, PREDIO_ORIGEM: t.origem, PREDIO_CENTRAL: this.urlCentral, PREDIO_SEGREDO: segredo,
+      ...semChaves(process.env), PREDIO_TAREFA: t.id, PREDIO_ORIGEM: t.origem, PREDIO_CENTRAL: this.urlCentral, PREDIO_SEGREDO: segredo,
       BASH_DEFAULT_TIMEOUT_MS: ESPERA, BASH_MAX_TIMEOUT_MS: ESPERA,
       // a trava do push na main: um hook do git que só existe dentro das tarefas
       GIT_CONFIG_COUNT: '1', GIT_CONFIG_KEY_0: 'core.hooksPath', GIT_CONFIG_VALUE_0: HOOKS_GIT,
@@ -178,7 +249,7 @@ export class Tarefas {
     const filho = spawn(falso ? process.execPath : 'claude', args, {
       cwd: this.raiz, env, stdio: ['pipe', 'pipe', 'pipe'], windowsHide: true, detached: process.platform !== 'win32',
     });
-    const viva = { filho, segredo, familia: new Map(), resto: '', erros: '', retomando };
+    const viva = { filho, segredo, familia: new Map(), resto: '', erros: '', retomando, controle: new AbortController(), gratis: [], voltas: [] };
     this.vivas.set(t.id, viva);
     t.pid = filho.pid;
 
@@ -192,7 +263,11 @@ export class Tarefas {
       for (const l of linhas) {
         try {
           const m = JSON.parse(l);
-          if (m.type === 'result') { viva.resultado = m.result ?? m.subtype; viva.falhou = m.is_error === true; }
+          if (m.type === 'result') {
+            viva.resultado = m.result ?? m.subtype;
+            viva.falhou = m.is_error === true;
+            viva.modelos = Object.keys(m.modelUsage ?? {}).map((modelo) => ({ modelo, provedor: 'Claude Code' }));
+          }
         } catch { /* linha que não é JSON */ }
       }
     });
@@ -206,6 +281,7 @@ export class Tarefas {
   terminou(t, viva, codigo) {
     if (this.vivas.get(t.id) !== viva) return; // já tratada (interrompida ou reaberta)
     this.vivas.delete(t.id);
+    viva.controle.abort();
     // servidores e navegadores que ficaram para trás
     matarFamilia(t.pid, viva.familia, false);
     // interrompida cedo demais não tem conversa para retomar: começa de novo
@@ -220,8 +296,11 @@ export class Tarefas {
     t.resultado = curto(viva.resultado ?? viva.erros ?? '', 400);
     delete t.familia;
     this.fotoDepois(t);
-    if (falhou) this.evento(t, 'StopFailure', { erro: curto(viva.resultado || viva.erros || `saiu com código ${codigo}`, 200) });
-    else this.evento(t, 'TarefaFim', { res: t.resultado, texto: mascarar(viva.resultado ?? '').slice(-4000) });
+    const modelos = [...viva.gratis, ...(viva.modelos ?? [])];
+    const voltou = [t.voltou, ...viva.voltas].filter(Boolean).join(' · ') || undefined;
+    const quem = { modelos: modelos.length ? modelos : undefined, voltou, limite: t.limite || viva.limite || undefined };
+    if (falhou) this.evento(t, 'StopFailure', { erro: curto(viva.resultado || viva.erros || `saiu com código ${codigo}`, 200), ...quem });
+    else this.evento(t, 'TarefaFim', { res: t.resultado, texto: mascarar(viva.resultado ?? '').slice(-4000), ...quem });
     this.salvar();
     this.aoEncerrar(t);
   }
@@ -243,9 +322,20 @@ export class Tarefas {
       t.status = 'interrompida';
       paradas.push(t.id);
     }
+    for (const [id, controle] of [...this.gratuitas]) {
+      const t = this.lista.find((x) => x.id === id);
+      this.gratuitas.delete(id);
+      controle.abort();
+      Object.assign(t, { status: 'interrompida', parou: Date.now() });
+      this.evento(t, evento);
+      this.fotoDepois(t);
+      this.aoEncerrar(t);
+      paradas.push(id);
+    }
     for (const [id, viva] of [...this.vivas]) {
       const t = this.lista.find((x) => x.id === id);
       this.vivas.delete(id);
+      viva.controle.abort();
       matarFamilia(viva.filho.pid, viva.familia, viva.filho.exitCode === null);
       t.status = 'interrompida';
       t.parou = Date.now();

@@ -13,6 +13,9 @@ const dia = (t) => {
 };
 const quando = (t) => new Date(t).toLocaleString('pt-BR', { day: '2-digit', month: '2-digit', year: 'numeric', hour: '2-digit', minute: '2-digit' });
 const NOMES_DAS_AREAS = { ...AREAS, outros: 'Outros' };
+const modeloDe = (r) => (r.modelos?.length
+  ? `🤖 ${r.modelos.map((m) => `${m.modelo} · ${m.provedor}`).join(' + ')}${r.voltou && !r.limite ? ' (voltou do modelo gratuito)' : ''}`
+  : '🤖 modelo não registrado');
 
 function aprovacoes(a) {
   if (!a.total) return 'Nenhuma aprovação foi pedida.';
@@ -99,6 +102,9 @@ export function criarMural({ central }) {
 
   function detalhes(r) {
     return el('div', { className: 'detalhes' },
+      r.voltou && el('div', { className: 'item alerta', textContent: r.limite
+        ? `Os modelos gratuitos estavam no limite de uso, então a tarefa voltou para o Claude (${r.voltou}).`
+        : `O modelo gratuito não serviu desta vez (${r.voltou}). A tarefa foi feita pelo Claude.` }),
       el('h2', { textContent: 'Seu pedido' }),
       el('pre', { textContent: r.pedido || 'O pedido não foi registrado.' }),
       el('h2', { textContent: 'Resultado' }),
@@ -132,7 +138,9 @@ export function criarMural({ central }) {
         el('div', { className: 'linha' },
           el('strong', { textContent: r.titulo }),
           el('span', { className: `selo ${r.status}`, textContent: STATUS[r.status] })),
-        el('div', { className: 'fraco', textContent: `${r.nome} · ${NOMES_DAS_AREAS[r.area] ?? r.area} · ${quando(r.fim)} · durou ${duracao(r.duracao)}` })),
+        el('div', { className: 'fraco', textContent: `${r.nome} · ${NOMES_DAS_AREAS[r.area] ?? r.area} · ${quando(r.fim)} · durou ${duracao(r.duracao)}` }),
+        el('div', { className: 'fraco', textContent: modeloDe(r) }),
+        r.limite && el('div', { className: 'alerta', textContent: '⏳ Voltou para o Claude por limite dos modelos gratuitos (429)' })),
     );
     const caixa = el('div');
     const resumo = c.querySelector('summary');

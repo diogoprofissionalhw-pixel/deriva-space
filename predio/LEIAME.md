@@ -92,6 +92,29 @@ Na parede do térreo (as três últimas) e no botão **Mural** (todas, da mais r
 - Cada pergunta é outra chamada Haiku, que só pode ler (`Read`, `Grep`, `Glob`). Ela não mexe na sessão do agente.
 - Durante a reunião não começam tarefas novas; horários da agenda que chegarem rodam quando ela terminar.
 
+## Modelos gratuitos
+
+Três tarefas só de texto rodam num modelo gratuito (OpenRouter ou NVIDIA NIM), sem o Claude Code: **gestor-comunidade**, **analista-metricas** e **relator-bugs**. O modelo recebe o texto e devolve texto; a central confere e grava o arquivo. O resumo da reunião fica no Claude (Haiku).
+
+- **Nova tarefa** direto para um dos três: a central chama o modelo antes de abrir o Claude.
+- **Orquestrador e agenda:** antes de chamar um dos três, o orquestrador roda `node predio/pedir-gratis.mjs <agente> [arquivos]` e a central faz a chamada. É o único Bash que ele tem, além do `pedir-aprovacao` (`guard-writes.mjs`).
+- **Terminal, sem central:** continua no Claude.
+
+No **seu** terminal, fora do Claude Code:
+
+```
+node predio/chaves.mjs                   # salva as chaves em %USERPROFILE%\.deriva\chaves.json
+node predio/medicao/medir.mjs depois     # testa os modelos, escolhe um por tarefa, mede e mostra a tabela
+node predio/medicao/medir.mjs escolher   # refaz a escolha (os catálogos gratuitos mudam)
+```
+
+- **A NVIDIA está desativada.** Para religar: `ativo: true` em `PROVEDORES` (`predio/nucleo/gratis.mjs`), `node predio/chaves.mjs`, `node predio/medicao/medir.mjs escolher` e reabra a central.
+- A escolha fica em `predio/dados/modelos-gratis.json`. Apague uma tarefa de lá para ela voltar ao Claude; apague o arquivo para voltarem todas.
+- Se o modelo escolhido der 429, a central tenta os outros gratuitos ativos. Se todos derem 429, a tarefa volta para o Claude e o cartão do mural avisa que foi por limite.
+- Também volta para o Claude se a API falhar, demorar mais de 2 minutos, devolver algo inválido, trouxer uma métrica que não está no seu pedido ou se o pedido precisar de ferramentas. O cartão do mural diz o motivo.
+- As chaves não vão para variáveis de ambiente nem para os processos do Claude Code. `.claude/hooks/sem-chaves.mjs` e uma regra em `.claude/settings.json` impedem os agentes de ler a pasta `.deriva`. O hook confere caminho e comando: não segura um script escrito para burlar.
+- Planos gratuitos podem guardar o que é enviado ou usar para treino. O texto das tarefas (inclusive comentários com @ de usuários) vai para o provedor escolhido.
+
 ## Testar sem gastar uso
 
 ```

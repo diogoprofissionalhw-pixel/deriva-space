@@ -3,7 +3,7 @@ import path from 'node:path';
 
 export function mascarar(texto) {
   return String(texto)
-    .replace(/\b(sk-[\w-]{8,}|gh[pousr]_\w{10,}|github_pat_\w+|AKIA[0-9A-Z]{12,}|eyJ[\w-]{10,}\.[\w-]+\.[\w-]+)/g, '[segredo]')
+    .replace(/\b(sk-[\w-]{8,}|nvapi-[\w-]{8,}|gh[pousr]_\w{10,}|github_pat_\w+|AKIA[0-9A-Z]{12,}|eyJ[\w-]{10,}\.[\w-]+\.[\w-]+)/g, '[segredo]')
     .replace(/((?:api[_-]?key|token|secret|senha|chave|password|authorization)["']?\s*[:=]\s*(?:bearer\s+)?)["']?[^\s"']{6,}/gi, '$1[segredo]')
     .replace(/[\w.+-]+@[\w-]+\.[\w.]+/g, '[email]');
 }

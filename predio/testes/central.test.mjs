@@ -34,6 +34,8 @@ gitDe(PROJETO, 'commit', '-qm', 'x');
 gitDe(PROJETO, 'remote', 'add', 'origin', REMOTO);
 const env = {
   ...process.env, PREDIO_PROJETO: PROJETO, FALSO_PROJETO: PROJETO, PREDIO_PORTA: String(PORTA), PREDIO_DADOS: path.join(pasta, 'dados'), PREDIO_AGENDA: AGENDA,
+  // os testes nunca usam as chaves de verdade
+  PREDIO_CHAVES: path.join(pasta, 'sem-chaves.json'), PREDIO_MODELOS: path.join(pasta, 'sem-modelos.json'),
   PREDIO_CLAUDE: path.join(testes, 'claude-falso.mjs'), PREDIO_SEM_GH: '1', FALSO_LOG: LOG,
 };
 let central;
@@ -145,13 +147,13 @@ test('agenda: corretor fora, ativar grava e "rodar agora" é autônoma', async (
   let feita = registro().filter((l) => l.args).at(-1);
   assert.equal(sessaoDe(feita.args, '--agent'), 'orquestrador');
   assert.equal(feita.pedido, 'Fluxo: marketing\nEtapa única: analista-metricas\nPedido: feito');
-  assert.deepEqual(feita.args.slice(feita.args.indexOf('--allowedTools') + 1), [...PEDIR, 'Edit(marketing/**)']);
+  assert.deepEqual(feita.args.slice(feita.args.indexOf('--allowedTools') + 1), [...PEDIR, 'Bash(node predio/pedir-gratis.mjs:*)', 'Edit(marketing/**)']);
 
   assert.equal((await post('/api/rodar', { id: 'qa-inteiro' })).status, 200);
   await ultima('concluida');
   feita = registro().filter((l) => l.args).at(-1);
   assert.equal(feita.pedido, 'Fluxo: qa\nFluxo completo\nPedido: feito');
-  assert.deepEqual(feita.args.slice(feita.args.indexOf('--allowedTools') + 1), [...PEDIR, 'Edit(qa/**)']);
+  assert.deepEqual(feita.args.slice(feita.args.indexOf('--allowedTools') + 1), [...PEDIR, 'Bash(node predio/pedir-gratis.mjs:*)', 'Edit(qa/**)']);
 });
 
 test('reunião: pausa, uma única chamada haiku sem ferramentas, pergunta só leitura e retoma', async () => {

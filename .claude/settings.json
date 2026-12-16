@@ -1,6 +1,19 @@
 {
+  "permissions": {
+    "deny": ["Read(~/.deriva/**)", "Edit(~/.deriva/**)"]
+  },
   "hooks": {
     "PreToolUse": [
+      {
+        "matcher": "Read|Write|Edit|NotebookEdit|Bash|PowerShell|Glob|Grep",
+        "hooks": [
+          {
+            "type": "command",
+            "command": "node \"$CLAUDE_PROJECT_DIR/.claude/hooks/sem-chaves.mjs\"",
+            "timeout": 30
+          }
+        ]
+      },
       {
         "matcher": "Read|Write|Edit|NotebookEdit|Bash|PowerShell|Glob|Grep|WebFetch|WebSearch|Skill|Agent|Task",
         "hooks": [

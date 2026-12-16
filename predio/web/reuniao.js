@@ -54,11 +54,12 @@ export function criarReuniao({ predio, camera, canvas, central, aoChegar, aoMuda
 
   function desenharTextos() {
     const falados = ordem.slice(0, Math.max(0, vez + 1)).filter((q) => dados.falas[q]);
-    const marca = JSON.stringify([falados, dados.conversa, dados.aviso]);
+    const marca = JSON.stringify([falados, dados.conversa, dados.aviso, dados.modelo]);
     if (marca === desenhado) return;
     desenhado = marca;
     ata.replaceChildren(
       dados.aviso && el('div', { className: 'alerta', textContent: dados.aviso }),
+      dados.modelo && el('div', { className: 'fraco', textContent: `🤖 Resumo feito por ${dados.modelo.modelo} · ${dados.modelo.provedor}` }),
       ...falados.map((q) => {
         const f = dados.falas[q];
         return el('div', { className: `cartao clicavel${f.problema ? ' erro' : ''}${f.parado ? ' fraco' : ''}`, onclick: () => { escolha.value = q; texto.focus(); } },

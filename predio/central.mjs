@@ -12,6 +12,7 @@ import { arquivosDaPasta, lerAgentes } from './nucleo/agentes.mjs';
 import { Aprovacoes } from './nucleo/aprovacoes.mjs';
 import { avaliar, mergeNaMain } from './nucleo/automatico.mjs';
 import { aplicar, criarEstado, diaDe, fotografar, ORQUESTRADOR } from './nucleo/estado.mjs';
+import { Gratis } from './nucleo/gratis.mjs';
 import { Historico } from './nucleo/historico.mjs';
 import { pendencias } from './nucleo/pendencias.mjs';
 import { curto, mascarar } from './nucleo/resumo.mjs';
@@ -107,8 +108,10 @@ const aprovacoes = new Aprovacoes((p) => {
     tarefas.evento(t, 'Decisao', { ag: p.agente, aid: p.idAgente, ok: p.decisao === 'allow', auto: p.auto, d: curto(p.resumo, 160), cmd, ferr: p.ferramenta });
   }
 });
+// modelos gratuitos para as tarefas só de texto; sem chaves ou sem escolha feita, tudo fica no Claude
+const gratis = new Gratis();
 const tarefas = new Tarefas({
-  raiz: RAIZ, dados: DADOS, agentes, urlCentral: URL_CENTRAL, restauracao,
+  raiz: RAIZ, dados: DADOS, agentes, urlCentral: URL_CENTRAL, restauracao, gratis,
   avisar: (texto) => { aviso = texto; },
   aoEncerrar: (t) => {
     aprovacoes.cancelarDaTarefa(t.id);
@@ -324,7 +327,7 @@ const ACOES = {
     rodarDaAgenda(item);
   },
   '/api/desfazer': ({ tarefa }) => {
-    if (tarefas.vivas.size) throw new Error('Há tarefas rodando. Espere terminarem (ou desligue) antes de desfazer.');
+    if (tarefas.vivas.size || tarefas.gratuitas.size) throw new Error('Há tarefas rodando. Espere terminarem (ou desligue) antes de desfazer.');
     if (!historico.porTarefa(tarefa)) throw new Error('Tarefa não encontrada no mural.');
     const { feitos, pulados } = restauracao.desfazer(tarefa);
     aviso = `Tarefa desfeita: ${feitos} arquivo(s) voltaram.${pulados ? ` ${pulados} ficaram como estão porque mudaram depois.` : ''}`;
@@ -417,6 +420,14 @@ async function atender(req, res) {
     if (req.method !== 'GET' || !p || p.tarefa !== t.id) return json(res, 404, { erro: 'não encontrado' });
     aprovacoes.vencer();
     return json(res, 200, { decisao: p.decisao, motivo: p.motivo });
+  }
+
+  // pedido do orquestrador (predio/pedir-gratis.mjs): a central chama o modelo, as chaves não saem daqui
+  if (url === '/api/gratis' && req.method === 'POST') {
+    const t = tarefas.daSegredo(req.headers['x-predio-pedido']);
+    if (!t) return json(res, 401, { erro: 'sem autorização' });
+    const { agente, arquivos } = await corpoDe(req);
+    return json(res, 200, await tarefas.gratisPara(t, { agente, arquivos }));
   }
 
   if (req.method === 'POST') {

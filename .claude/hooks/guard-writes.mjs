@@ -21,6 +21,11 @@ const RESTRITOS = new Set([
   'gestor-comunidade', 'produtor-video', 'publicador-instagram', 'revisor-conteudo', 'roteirista',
 ]);
 const CORRETOR = 'corretor-bugs';
+// o orquestrador só tem Bash para falar com a central: estes comandos, inteiros, e mais nada
+const DO_ORQUESTRADOR = [
+  /^node predio\/pedir-gratis\.mjs (gestor-comunidade|analista-metricas|relator-bugs)( (qa|marketing)\/[\w./-]+\.md)*$/,
+  /^node predio\/pedir-aprovacao\.mjs "[^"$`\\\r\n]*"$/,
+];
 const LIVRES = ['qa', 'marketing'];
 
 const WIN = process.platform === 'win32';
@@ -216,7 +221,12 @@ try {
   }
   const entrada = dados.tool_input ?? {};
   const cwd = dados.cwd ?? RAIZ;
-  if (typeof entrada.command === 'string') conferirComando(agente, entrada.command, cwd);
+  if (typeof entrada.command === 'string') {
+    if (agente === 'orquestrador' && !DO_ORQUESTRADOR.some((r) => r.test(entrada.command.trim()))) {
+      negar('O orquestrador só usa o terminal para "node predio/pedir-gratis.mjs <agente> [arquivos .md]" e "node predio/pedir-aprovacao.mjs". O resto é trabalho dos agentes.');
+    }
+    conferirComando(agente, entrada.command, cwd);
+  }
   else {
     const alvo = entrada.file_path ?? entrada.notebook_path;
     if (alvo) conferirEscrita(agente, nativo(alvo, cwd));

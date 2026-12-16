@@ -254,6 +254,9 @@ export class Historico {
     r.aberto = false;
     r.parado = undefined;
     r.fim = ev.t;
+    if (ev.modelos) r.modelos = ev.modelos;
+    if (ev.voltou) r.voltou = ev.voltou;
+    if (ev.limite) r.limite = true;
     const falhou = ev.ev === 'StopFailure';
     const texto = falhou ? ev.erro : ev.texto ?? ev.res ?? r.etapas.findLast((e) => e.texto)?.texto;
     for (const e of r.etapas) {
@@ -364,6 +367,9 @@ export class Historico {
         arquivos: r.arquivos.map((a) => a.arquivo),
         aprovacoes: r.aprovacoes,
         tarefa: r.tarefa,
+        modelos: r.modelos ?? [],
+        voltou: r.voltou,
+        limite: r.limite,
         automaticos: (r.automaticos ?? []).map((a) => ({ ...a, nome: nomeDe(a.ag ?? ORQUESTRADOR) })),
       };
     });

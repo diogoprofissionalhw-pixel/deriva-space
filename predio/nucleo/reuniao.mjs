@@ -7,6 +7,7 @@ import { tmpdir } from 'node:os';
 import path from 'node:path';
 import { arquivosDaPasta } from './agentes.mjs';
 import { diaDe, fotografar, ORQUESTRADOR } from './estado.mjs';
+import { semChaves } from './gratis.mjs';
 import { matarFamilia } from './processos.mjs';
 import { curto, mascarar } from './resumo.mjs';
 
@@ -78,6 +79,7 @@ export class Reuniao {
       aviso: '',
       falas: Object.fromEntries(todos.filter((id) => !dados[id].fez).map((id) => [id, { texto: PARADO, parado: true }])),
       conversa: [],
+      modelo: null,
     };
     this.atual = atual;
     if (!comAssunto.length) return;
@@ -85,11 +87,7 @@ export class Reuniao {
       const { fez, ...resto } = dados[id];
       return [id, resto];
     }));
-    this.claude(`Dados do dia:\n${JSON.stringify(entrada)}`, { sistema: SISTEMA_FALAS, ferramentas: '' })
-      .then((resposta) => {
-        const json = JSON.parse(resposta.slice(resposta.indexOf('{'), resposta.lastIndexOf('}') + 1));
-        return { json };
-      })
+    this.falas(atual, `Dados do dia:\n${JSON.stringify(entrada)}`)
       .catch((e) => ({ json: {}, erro: e.message }))
       .then(({ json, erro }) => {
         if (this.atual !== atual) return;
@@ -102,6 +100,15 @@ export class Reuniao {
         if (faltou) atual.aviso = `Não consegui resumir com o Haiku${erro ? ` (${curto(erro, 120)})` : ''}; mostrando o registro.`;
         atual.preparando = false;
       });
+  }
+
+  /** Sempre no Haiku: o resumo é barato e o modelo gratuito chegou a inventar problema. */
+  async falas(atual, prompt) {
+    const resposta = await this.claude(prompt, {
+      sistema: SISTEMA_FALAS, ferramentas: '',
+      aoUsar: (modelo) => { atual.modelo = { modelo, provedor: 'Claude Code' }; },
+    });
+    return { json: JSON.parse(resposta.slice(resposta.indexOf('{'), resposta.lastIndexOf('}') + 1)) };
   }
 
   perguntar(id, pergunta) {
@@ -128,7 +135,7 @@ export class Reuniao {
   }
 
   /** Uma chamada `claude -p` com haiku, sem sessão salva. */
-  claude(prompt, { sistema, ferramentas }) {
+  claude(prompt, { sistema, ferramentas, aoUsar = () => {} }) {
     const falso = process.env.PREDIO_CLAUDE;
     const pasta = path.join(tmpdir(), 'predio-reuniao');
     mkdirSync(pasta, { recursive: true });
@@ -140,7 +147,7 @@ export class Reuniao {
       '--tools', ferramentas,
       ...(ferramentas ? ['--add-dir', this.raiz] : []),
     ];
-    const env = { ...process.env };
+    const env = semChaves(process.env);
     for (const k of ['CLAUDECODE', 'CLAUDE_CODE_ENTRYPOINT', 'CLAUDE_CODE_SESSION_ID', 'CLAUDE_PROJECT_DIR', 'PREDIO_TAREFA', 'PREDIO_SEGREDO']) delete env[k];
     return new Promise((ok, falha) => {
       const filho = spawn(falso ? process.execPath : 'claude', args, { cwd: pasta, env, windowsHide: true, stdio: ['pipe', 'pipe', 'pipe'] });
@@ -163,6 +170,7 @@ export class Reuniao {
         try {
           const r = JSON.parse(saida);
           if (codigo !== 0 || r.is_error) throw new Error(r.result || erros || `saiu com código ${codigo}`);
+          aoUsar(Object.keys(r.modelUsage ?? {}).join(', ') || 'haiku');
           ok(String(r.result ?? ''));
         } catch (e) { falha(new Error(erros || e.message)); }
       }));
