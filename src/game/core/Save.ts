@@ -174,6 +174,14 @@ export const Save = {
 
   latest(): SaveSlot | null { return Save.list()[0] ?? null; },
 
+  /** Planeta em que o jogo `id` está pousado (null no espaço ou se o save não dá para ler). */
+  landedOn(id: string): string | null {
+    try {
+      const landed: unknown = JSON.parse(localStorage.getItem(dataKey(id)) ?? 'null')?.platform?.landed;
+      return typeof landed === 'string' ? landed : null;
+    } catch { return null; }
+  },
+
   /** Identificador para um jogo novo (só aparece na lista depois do primeiro salvamento). */
   newId,
 
