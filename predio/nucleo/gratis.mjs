@@ -243,10 +243,9 @@ export class Gratis {
     chaves = process.env.PREDIO_CHAVES || path.join(homedir(), '.deriva', 'chaves.json'),
     escolha = process.env.PREDIO_MODELOS || path.join(PREDIO, 'dados', 'modelos-gratis.json'),
     provedores = PROVEDORES,
-    candidatos = CANDIDATOS,
-    fixo, // { provedor, modelo }: usado para testar um candidato, sozinho
+    fixo, // { provedor, modelo }: usado para testar um candidato
   } = {}) {
-    Object.assign(this, { arquivoDasChaves: chaves, arquivoDaEscolha: escolha, provedores, candidatos, fixo });
+    Object.assign(this, { arquivoDasChaves: chaves, arquivoDaEscolha: escolha, provedores, fixo });
   }
 
   #chaves() {
@@ -280,13 +279,6 @@ export class Gratis {
       try { m = JSON.parse(readFileSync(this.arquivoDaEscolha, 'utf8'))[ID_DO_AGENTE[agente]]; } catch { return null; }
     }
     return this.#utilizavel(m) ? { provedor: m.provedor, modelo: m.modelo } : null;
-  }
-
-  /** Quem tentar, em ordem: o escolhido e, se ele estiver no limite, os outros gratuitos. */
-  modelosDe(agente) {
-    const m = this.modeloDe(agente);
-    if (!m || this.fixo) return m ? [m] : [];
-    return [m, ...this.candidatos.filter((c) => this.#utilizavel(c) && (c.modelo !== m.modelo || c.provedor !== m.provedor))];
   }
 
   // o resumo da reunião fica no Claude de propósito: só as tarefas dos agentes acima
@@ -328,26 +320,20 @@ export class Gratis {
   }
 
   /**
-   * Executa a tarefa de um agente e grava o resultado. Qualquer problema vira exceção, antes de gravar.
-   * Só o 429 passa a vez ao próximo modelo; se todos derem 429, a exceção sai com `limite: true`.
+   * Executa a tarefa de um agente e grava o resultado. Qualquer problema vira exceção, antes de gravar,
+   * e a tarefa volta para o Claude: não há modelo reserva. No 429 a exceção sai com `limite: true`.
    */
   async executar(agente, { raiz, pedido, sinal }) {
     const t = POR_AGENTE[agente];
-    const modelos = t ? this.modelosDe(agente) : [];
-    if (!modelos.length) throw new Error('nenhum modelo gratuito para esta tarefa');
-    let m, texto, tokens;
-    const noLimite = [];
-    for (const candidato of modelos) {
-      try {
-        ({ texto, tokens } = await this.conversar(candidato, t.sistema, t.montar(raiz, pedido), sinal));
-        m = candidato;
-        break;
-      } catch (e) {
-        if (e.status !== 429) throw e;
-        noLimite.push(candidato.modelo);
-      }
+    const m = t ? this.modeloDe(agente) : null;
+    if (!m) throw new Error('nenhum modelo gratuito para esta tarefa');
+    let texto, tokens;
+    try {
+      ({ texto, tokens } = await this.conversar(m, t.sistema, t.montar(raiz, pedido), sinal));
+    } catch (e) {
+      if (e.status !== 429) throw e;
+      throw Object.assign(new Error(`o modelo gratuito está no limite de uso (429): ${m.modelo}`), { limite: true });
     }
-    if (!m) throw Object.assign(new Error(`todos os modelos gratuitos estão no limite de uso (429): ${noLimite.join(', ')}`), { limite: true });
     const j = lerJson(texto);
     if (j.fora_do_escopo) throw new Error(`o pedido precisa do Claude: ${linha(j.fora_do_escopo, 160)}`);
     sinal?.throwIfAborted();

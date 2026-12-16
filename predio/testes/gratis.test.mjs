@@ -137,24 +137,18 @@ test('provedor desligado não é usado, mesmo com chave e escolha salvas; religa
   assert.equal(com(true).aceita('relator-bugs'), true);
 });
 
-test('429: passa para o próximo gratuito; se todos derem 429, o erro diz que foi limite', async () => {
+test('sem reserva: se o escolhido falha, nenhum outro modelo é tentado; o 429 sai marcado como limite', async () => {
   const escolha = path.join(pasta, 'escolha.json');
-  writeFileSync(escolha, JSON.stringify({ bug: { provedor: 'openrouter', modelo: 'a:free' }, reuniao: { provedor: 'openrouter', modelo: 'a:free' } }));
-  const g = new Gratis({ chaves, escolha, provedores: gratis.provedores, candidatos: ['a:free', 'b:free', 'pago', 'c:free'].map((modelo) => ({ provedor: 'openrouter', modelo })) });
+  const m = { provedor: 'openrouter', modelo: 'a:free' };
+  writeFileSync(escolha, JSON.stringify({ bug: m, reuniao: m }));
+  const g = new Gratis({ chaves, escolha, provedores: gratis.provedores });
   assert.equal(g.aceita('reuniao'), false, 'a reunião fica no Claude mesmo com escolha antiga salva');
-  pedidos = [];
-  resposta = (modelo) => (modelo === 'a:free' ? { status: 429 } : { json: bug });
-  const r = await g.executar('relator-bugs', { raiz, pedido: 'x' });
-  assert.deepEqual(pedidos, ['a:free', 'b:free']);
-  assert.equal(r.modelos[0].modelo, 'b:free');
-  pedidos = [];
-  resposta = (modelo) => (modelo === 'b:free' ? { corpo: { error: { code: 429 } } } : { status: 429 });
-  await assert.rejects(g.executar('relator-bugs', { raiz, pedido: 'x' }), (e) => e.limite === true && /todos os modelos/.test(e.message));
-  assert.deepEqual(pedidos, ['a:free', 'b:free', 'c:free']);
-  pedidos = [];
-  resposta = { status: 500 };
-  await assert.rejects(g.executar('relator-bugs', { raiz, pedido: 'x' }), (e) => !e.limite && /HTTP 500/.test(e.message));
-  assert.deepEqual(pedidos, ['a:free'], 'erro que não é 429 vai direto para o Claude');
+  for (const [r, limite] of [[{ status: 429 }, true], [{ corpo: { error: { code: 429 } } }, true], [{ status: 500 }, false]]) {
+    pedidos = [];
+    resposta = r;
+    await assert.rejects(g.executar('relator-bugs', { raiz, pedido: 'x' }), (e) => !!e.limite === limite);
+    assert.deepEqual(pedidos, ['a:free']);
+  }
 });
 
 test('o ambiente dos processos do Claude sai sem as chaves', () => {
@@ -208,7 +202,7 @@ test('na central: se o provedor estoura o limite, a mesma tarefa termina no Clau
   rmSync(process.env.FALSO_LOG, { force: true });
   const { t, cartao } = await daCentral('o som não para');
   assert.equal(t.status, 'concluida');
-  assert.match(t.voltou, /limite de uso/);
+  assert.match(t.voltou, /limite de uso \(429\)/);
   assert.match(readFileSync(process.env.FALSO_LOG, 'utf8'), /--agent/);
   assert.match(cartao.voltou, /limite de uso/);
   assert.equal(cartao.limite, true);
@@ -249,7 +243,7 @@ test('orquestrador: limite fica marcado para o mural; outro agente não pode ped
   resposta = { status: 429 };
   const r = await tarefas.gratisPara(t, { agente: 'relator-bugs' });
   assert.equal(r.feito, false);
-  assert.match(r.motivo, /todos os modelos gratuitos estão no limite/);
+  assert.match(r.motivo, /o modelo gratuito está no limite/);
   assert.equal(viva.limite, true);
   assert.equal((await tarefas.gratisPara({ ...t, agente: 'roteirista' }, { agente: 'relator-bugs' })).feito, false);
   assert.equal((await tarefas.gratisPara(t, { agente: 'corretor-bugs' })).feito, false);

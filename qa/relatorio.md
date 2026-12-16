@@ -1,71 +1,98 @@
-# Relatório de QA do Deriva: 1ª varredura (2026-12-12)
+# Relatório de QA do Deriva: varredura dos 20 commits (2026-12-15)
 
-Base: `main` em `fbb3d2f`. Só jogo solo.
+Escopo: `ef50c2b..e04ab16`. Só o que esse intervalo mudou. Jogo solo, Chrome headless, modelos vindos do site publicado.
 
-## Veredito: não liberar
+## Veredito: não lançar antes de corrigir o achado 1
 
-Há dois bugs críticos confirmados que inutilizam um jogo salvo ([BUG-001](bugs/BUG-001-queda-sem-fim-sem-piso-livre.md) e [BUG-002](bugs/BUG-002-desmontar-leme-pousado-prende-no-planeta.md)). Mesmo corrigidos, esta rodada não basta para aprovar o lançamento: **jogabilidade, visual e desempenho não foram executados** (a rodada foi encerrada pelo dono depois da onda 1).
+A Lâmina de plasma, arma nova, é apagada do inventário toda vez que o jogo é carregado. Os achados 2 a 4 têm contorno. Os críticos da rodada de 12/12 ([BUG-001](bugs/BUG-001-queda-sem-fim-sem-piso-livre.md), [BUG-002](bugs/BUG-002-desmontar-leme-pousado-prende-no-planeta.md)) não foram revalidados aqui.
 
-## Resumo
+## Achados reproduzidos
 
-- 17 bugs: **2 críticos, 4 altos, 6 médios, 5 baixos**.
-- **Passou:** salvar e carregar em uso normal (salvo a bolsa térmica); nenhum `pageerror` nem erro de shader nas cinco cenas em Chrome headless; `tsc` e `npm test` (há só 1 teste); nenhum objetivo até o motor de ionização depende de item inacessível.
-- **Não passou:** save danificado trava, some da tela ou abre como jogo novo. `npm run lint` falha, quase só por formatação e fim de linha CRLF (6 erros de regra, sem defeito aparente).
-- Muitas reproduções usaram estado montado pelo console ou dados adulterados; não são partidas jogadas à mão.
+Os quatro são **novos**: nenhum está em `qa/bugs/`. Nenhum arquivo de bug foi criado.
 
-## Bugs por gravidade
+### 1. Lâmina de plasma some ao carregar o jogo (crítica: perde item do save)
 
-| Bug | Gravidade | Problema | Observação |
-|---|---|---|---|
-| [001](bugs/BUG-001-queda-sem-fim-sem-piso-livre.md) | crítica | Cair sem piso livre: queda sem fim, que continua depois de recarregar | gatilho incomum |
-| [002](bugs/BUG-002-desmontar-leme-pousado-prende-no-planeta.md) | crítica | Desmontar o leme pousado prende no planeta | escapa só quem já tem estoque; testado pela função de desmontar, não pela tecla `V` |
-| [003](bugs/BUG-003-save-com-campo-ausente-tela-preta.md) | alta | Save com campo ausente: tela preta | dados adulterados |
-| [004](bugs/BUG-004-item-ruim-na-lista-deixa-tela-sem-menu.md) | alta | Item ruim na lista de jogos: tela inicial sem menu | dados adulterados ou muito antigos |
-| [005](bugs/BUG-005-lista-ilegivel-some-com-todos-os-jogos.md) | alta | Lista ilegível: todos os jogos somem sem aviso | dados ficam órfãos; dados adulterados |
-| [006](bugs/BUG-006-excecao-no-laco-congela-o-jogo.md) | alta | Uma exceção no laço congela o jogo | falha injetada; nenhum erro natural encontrado |
-| [007](bugs/BUG-007-save-danificado-abre-como-jogo-novo.md) | média | Save cortado abre em silêncio como jogo novo | original intacto |
-| [008](bugs/BUG-008-duas-abas-sobrescrevem-e-jogo-apagado-volta.md) | média | Duas abas se sobrescrevem; jogo apagado volta | |
-| [009](bugs/BUG-009-nao-salva-ao-ocultar-aba-nem-ao-pausar.md) | média | Não salva ao ocultar a aba nem ao pausar | até 30 s de perda; emulação |
-| [010](bugs/BUG-010-aviso-fraco-armazenamento-cheio-ou-bloqueado.md) | média | Armazenamento cheio ou bloqueado: aviso fraco | |
-| [011](bugs/BUG-011-retrato-botao-comecar-fora-da-tela.md) | média | Celular em retrato: "Começar" fora da tela | girar o aparelho; emulação |
-| [012](bugs/BUG-012-geometrias-nao-liberadas-vazamento-memoria.md) | média | Geometrias não liberadas; memória de GPU só cresce | meteoros: suspeita |
-| [013](bugs/BUG-013-bolsa-termica-se-perde-ao-carregar.md) | baixa | Bolsa térmica ativa se perde ao carregar | |
-| [014](bugs/BUG-014-retrato-lista-cortada-e-botao-sobre-barra.md) | baixa | Retrato: lista cortada e "Lançar" sobre a barra | emulação |
-| [015](bugs/BUG-015-aviso-suporte-de-vida-engana.md) | baixa | "Suporte de vida falhando" sugere conserto que não existe | o efeito do texto é avaliação do testador |
-| [016](bugs/BUG-016-aviso-tononindexed-polui-console.md) | baixa | Aviso `toNonIndexed()` polui o console | |
-| [017](bugs/BUG-017-firefox-pageerror-audio-ao-sair.md) | baixa | **Suspeita:** `pageerror` de áudio no Firefox ao sair | visto uma vez |
+- **Passos:** ter `espada` no inventário, salvar, recarregar a página, Continuar.
+- **Esperado:** a espada continua. **Obtido:** some. Adaga, lança, machado, capacete e cilindro vestidos voltam.
+- **Causa:** `fc18f92` reutilizou o id `espada` (`src/game/crafting/recipes.ts:50`), e `src/game/core/Save.ts:304` ainda faz `delete g.inventory.items.espada`, migração da espada antiga. O jogador perde a arma e o custo (3 ligas, 2 cristais, 1 supercondutor, 1 fiação).
+- **Reproduzido:** sim. Itens postos pelo console; salvar, recarregar e Continuar reais. `qa/save-compatibilidade/scripts/check-armas-e-equipamento.mjs`.
+- **Direção:** id novo para a lâmina ou migração condicionada à versão do save.
 
-**Gravidades:** BUG-001 ficou crítica (um testador marcou alta), porque recarregar não resolve. BUG-003 a 005 ficam altas, e não críticas, porque só ocorreram com dados alterados à mão. Se aparecerem em saves reais, sobem para crítica.
+### 2. "Continuar" em Vesper com rede lenta abre outro planeta (alta)
 
-**Outras suspeitas, sem arquivo de bug:** inventário fora do centro no Firefox em 844×390; destruição das placas livres por meteoros como gatilho do BUG-001.
+- **Passos:** salvar pousado em Vesper; recarregar com os arquivos `vesper_*` demorando 25 s; Continuar.
+- **Esperado:** o mesmo mundo. **Obtido:** a versão procedural antiga, que não se corrige depois que o download termina (conferido ~35 s depois do fim do atraso).
 
-## Desempenho
-
-Não medido. O único indício é o BUG-012: em 15 pousos as geometrias passaram de 390 para 864. Não há dados de FPS, tempo de carregamento ou engasgo do salvamento automático.
-
-## Equilíbrio: decisões pendentes do dono
-
-Base em cálculo e simulação, não em partida jogada ([detalhes](resultados/2026-12-12-equilibrio.md)).
-
-| Ponto | Decisão | Sugestão do testador |
+| | ao salvar | ao reabrir |
 |---|---|---|
-| Água do tanque de algas consome quase todo o gelo do Campo de Sucata | reduzir o consumo? | não gastar água com O₂ cheio, ou 1 gelo render 4 águas |
-| Viagem com um propulsor: Vesper ~27 min, Hydra ~18 min | encurtar ou só informar? | mostrar o ganho por propulsor ou subir o cruzeiro |
-| Algas e bancada antes do painel param o fabricador (há saída) | avisar? | aviso claro ou prioridade ao fabricador |
-| Ermitão-Guardião pode ser fácil demais (**suspeita**: robô que se teletransporta, 31 a 46 s) | endurecer? | jogar de verdade antes de mexer |
+| pacos / caçadores / escaravelhos | 15 / 4 / 4 | 0 / 0 / 0 |
+| mímicos | 10 | 7 |
+| frutos luminosos | 28 | 76 |
+| lágrima-rubi e outros frutos novos | presentes | nenhum |
+| bolsas d'água | 26 | 29 |
+
+- **Causa:** `src/game/main.ts:32-35` só espera o pacote com `?teste=vesper`; no menu ele carrega em segundo plano e `Surface`/`Creatures` decidem uma vez só, ao montar o chão (`src/game/world/Surface.ts:1757`, `src/game/world/Creatures.ts:222`).
+- **Reproduzido:** sim, com atraso de rede injetado. `qa/jogabilidade/scripts/check-vesper-continuar.mjs`.
+- **Suspeita pela mesma causa, não testada:** no co-op, se só um dos dois baixou o pacote, cada um monta um Vesper diferente.
+
+### 3. Dá para viajar sem ter leme (média)
+
+- **Passos:** jogo novo, um propulsor ligado à cápsula, nenhum leme. `M`, depois "Traçar rota" em Cinza.
+- **Esperado:** continuar exigindo o leme. **Obtido:** o piloto automático liga.
+- **Causa:** `e04ab16` tirou o `piloting` da tecla M (`src/game/platform/Navigation.ts:265-270`), e `setAutopilot` (`:83-89`) nunca conferiu o leme, porque antes só se chegava ali por ele.
+- **Reproduzido:** sim. Propulsor e fio postos pelo console; tecla e clique reais. `qa/jogabilidade/scripts/check-mapa-estelar.mjs`. O resto passou: M abre, o segundo M fecha.
+- **Decisão do dono:** se abrir o mapa em qualquer lugar deve também permitir traçar rota sem leme.
+
+### 4. Rampa vai parar debaixo do convés se houver uma placa abaixo dele (média)
+
+- **Passos:** jogo novo, construir uma placa em `(0,-1,-1)` (abaixo do convés, no fundo), pousar.
+- **Esperado:** rampa numa borda por onde se embarca. **Obtido:** ela pula para essa placa, que tem piso em cima, e termina numa parede sob a nave.
+- **Causa:** `src/game/platform/shipRamp.ts:69-70` só considera o andar mais baixo e não confere se a célula de cima está livre.
+- **Reproduzido:** sim quanto à posição da rampa (lida do jogo; a placa foi posta pelo console já pousado). Não filmei o jogador batendo na parede. Na plataforma inicial a rampa funciona: desce e se sobe andando com W. `qa/jogabilidade/scripts/check-rampa.mjs`.
+
+## Suspeitas (só leitura de código, não reproduzidas)
+
+- **Baixa a média.** A placa de concha do Ermitão só sai dos baús do cofre (`src/game/world/shipwrecks.ts:86`). Em save antigo com o chefe morto e os baús já abertos, o conjunto do Ermitão e o machado podem ficar inacessíveis naquele pouso. Conferir: testador-equilibrio.
+- **Baixa.** Caçador perseguindo quem entrou na área da nave não consegue andar até lá (`src/game/world/Creatures.ts:948`) e não desiste enquanto o alvo está dentro do alcance: música e batimento de perigo podem ficar ligados. Conferir: testador-jogabilidade.
+- **Baixa.** O paco come 60% dos frutos que arranca, sem exceção para a lágrima-rubi, única no pouso (`src/game/world/Creatures.ts:707`). Conferir: testador-jogabilidade.
+- **Baixa.** Trocar de armadura remove as peças sem `dispose` (`src/game/player/Avatar.ts:332`). Mesma família do [BUG-012](bugs/BUG-012-geometrias-nao-liberadas-vazamento-memoria.md), já existente. Conferir: testador-desempenho.
+
+## A verificar
+
+- No inventário em 1024×576, a linha de equipamento e a dica do `T` vazam pela borda de baixo do painel (`qa/visual/prints/2026-12-15-personagem-armadura.png`). Não comparei com a versão anterior, então não sei se é regressão dos 5 espaços. Conferir: testador-visual-3d.
+
+## O que foi executado
+
+| Verificação | Resultado |
+|---|---|
+| `npx tsc --noEmit` | passou |
+| `npm test` (1 teste) | passou |
+| `npm run build` | passou |
+| Hydra, Cinza e Vesper em qualidade alta, com redimensionamento e propulsor acrescentado | nenhum `pageerror`, erro de shader nem erro de WebGL capturado |
+| Armas e equipamento: salvar, recarregar, Continuar | **falhou** só na Lâmina de plasma (achado 1) |
+| Mapa estelar com M | **falhou** só no caso sem leme (achado 3) |
+| Rampa | desce e se sobe com W; **falhou** com placa abaixo do convés (achado 4) |
+| Vesper: Continuar com pacote atrasado | **falhou** (achado 2) |
+| Prints: Vesper 2.0 com nave e rampa; astronauta com conjunto do Ermitão e cilindro | renderizam, sem tela preta |
+
+## Desempenho e equilíbrio
+
+Não medidos. Os commits de desempenho (`a2e02a9`, `b28046f`) só tiveram a checagem de que não geram erro.
 
 ## Não testado
 
-- **Jogabilidade (onda 2):** morte e queda em cada situação, ciclos de pouso e decolagem pelo leme, chefe e cofre com jogador real, começo sem console, minhocas, criaturas, tempestades, veios, cavernas, naufrágios, colisões.
-- **Visual (onda 2):** céu, chão e nevasca de Hydra, telas pretas ao trocar qualidade ou redimensionar, todos os módulos, interface em toque. Os prints da compatibilidade não substituem essa revisão.
-- **Desempenho (onda 3):** tudo.
-- **Fora da rodada:** co-op, aparelhos móveis reais, áudio, sessão longa, campanha completa, WebKit e Firefox em parte das resoluções.
+- FPS, travada no pouso e memória.
+- Co-op (inclui frutos, dano de armas e armadura no convidado).
+- Toque, celular, Firefox, Safari, áudio e a trilha nova.
+- Descida automática jogada do leme (os pousos foram por `__game.land` ou `?teste=`).
+- Combate jogado: fauna nova, dano das armas, defesa das armaduras, efeitos dos frutos.
+- Aparência em detalhe: meteoros, corda, cápsula, chama do propulsor, baús, destroços de Hydra, cavernas de Vesper.
+- `src/integrations/supabase/previewAuthStorage.ts` (só funciona dentro do preview do Lovable).
 
 ## Próximos passos
 
-1. Corrigir BUG-001 e BUG-002 (`corretor-bugs`, em branch `fix/`; merge só com aprovação do dono).
-2. Corrigir BUG-003 a 007 juntos no que for leitura de save, e proteger o laço do jogo (BUG-006).
-3. Decidir os quatro pontos de equilíbrio.
-4. Rodar jogabilidade, visual e, sozinho, desempenho. Revalidar as correções antes de um novo veredito.
-
-Nenhuma issue foi aberta no GitHub.
+1. Corrigir o achado 1 (`corretor-bugs`, branch `fix/`; merge só com aprovação do dono). É pequeno.
+2. Corrigir o achado 2.
+3. O dono decide o achado 3; corrigir o 4.
+4. Rodar de novo: `node qa/lib/rodar.mjs save-compatibilidade <url>`, `jogabilidade` e `codigo-console`.
+5. Rodada de desempenho, sozinha, que segue pendente desde 12/12.

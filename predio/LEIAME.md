@@ -110,7 +110,7 @@ node predio/medicao/medir.mjs escolher   # refaz a escolha (os catálogos gratui
 
 - **A NVIDIA está desativada.** Para religar: `ativo: true` em `PROVEDORES` (`predio/nucleo/gratis.mjs`), `node predio/chaves.mjs`, `node predio/medicao/medir.mjs escolher` e reabra a central.
 - A escolha fica em `predio/dados/modelos-gratis.json`. Apague uma tarefa de lá para ela voltar ao Claude; apague o arquivo para voltarem todas.
-- Se o modelo escolhido der 429, a central tenta os outros gratuitos ativos. Se todos derem 429, a tarefa volta para o Claude e o cartão do mural avisa que foi por limite.
+- Não há modelo reserva: se o escolhido falhar, a tarefa vai direto para o Claude. Se a falha for 429, o cartão do mural avisa que voltou por limite.
 - Também volta para o Claude se a API falhar, demorar mais de 2 minutos, devolver algo inválido, trouxer uma métrica que não está no seu pedido ou se o pedido precisar de ferramentas. O cartão do mural diz o motivo.
 - As chaves não vão para variáveis de ambiente nem para os processos do Claude Code. `.claude/hooks/sem-chaves.mjs` e uma regra em `.claude/settings.json` impedem os agentes de ler a pasta `.deriva`. O hook confere caminho e comando: não segura um script escrito para burlar.
 - Planos gratuitos podem guardar o que é enviado ou usar para treino. O texto das tarefas (inclusive comentários com @ de usuários) vai para o provedor escolhido.
