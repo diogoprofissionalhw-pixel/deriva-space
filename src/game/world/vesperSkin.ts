@@ -17,8 +17,10 @@ export interface SkinLook {
   plate: number;
   /** fios finos (pelo) por cima, 0–1 */
   fur: number;
-  /** cor das pintas que brilham e quantas (0–1) */
+  /** cor das pintas e veios bioluminescentes e quantas aparecem (0–1) */
   glow: number; glowAmt: number;
+  /** cor secundária das manchas orgânicas da pele */
+  accent: number;
   /** brilho de borda (cor) */
   rim: number;
   rough: number;
@@ -26,22 +28,22 @@ export interface SkinLook {
 
 export const SKINS: Record<string, Record<string, SkinLook>> = {
   cacador: {
-    pele: { cells: 46, bump: 0.9, plate: 0.15, fur: 0, glow: 0x3fffd8, glowAmt: 0.05, rim: 0x5be8ff, rough: 0.5 },
-    placa: { cells: 22, bump: 1.4, plate: 0.85, fur: 0, glow: 0x3fffd8, glowAmt: 0.0, rim: 0x5be8ff, rough: 0.32 },
+    pele: { cells: 46, bump: 1.05, plate: 0.15, fur: 0, glow: 0x62ffe0, glowAmt: 0.12, accent: 0x287e83, rim: 0x79ffe8, rough: 0.48 },
+    placa: { cells: 22, bump: 1.55, plate: 0.85, fur: 0, glow: 0x62ffe0, glowAmt: 0.025, accent: 0x26717b, rim: 0x79ffe8, rough: 0.3 },
   },
   escaravelho: {
-    pele: { cells: 40, bump: 1.0, plate: 0.3, fur: 0, glow: 0xff3fd8, glowAmt: 0.04, rim: 0xff7ae6, rough: 0.55 },
-    placa: { cells: 14, bump: 1.6, plate: 1, fur: 0, glow: 0xff3fd8, glowAmt: 0.08, rim: 0xff7ae6, rough: 0.22 },
-    chifre: { cells: 30, bump: 0.8, plate: 0.6, fur: 0, glow: 0xff3fd8, glowAmt: 0, rim: 0xff7ae6, rough: 0.3 },
+    pele: { cells: 40, bump: 1.05, plate: 0.3, fur: 0, glow: 0xff79dc, glowAmt: 0.1, accent: 0x8c397f, rim: 0xffa0e8, rough: 0.5 },
+    placa: { cells: 14, bump: 1.7, plate: 1, fur: 0, glow: 0xff79dc, glowAmt: 0.13, accent: 0x8c397f, rim: 0xffa0e8, rough: 0.2 },
+    chifre: { cells: 30, bump: 0.9, plate: 0.6, fur: 0, glow: 0xff79dc, glowAmt: 0.02, accent: 0x8c397f, rim: 0xffa0e8, rough: 0.28 },
   },
   paco: {
-    pele: { cells: 70, bump: 0.45, plate: 0, fur: 1, glow: 0x3fffd8, glowAmt: 0.03, rim: 0x9dfff0, rough: 0.75 },
-    casco: { cells: 18, bump: 1.0, plate: 0.8, fur: 0, glow: 0x3fffd8, glowAmt: 0, rim: 0x9dfff0, rough: 0.35 },
-    pluma: { cells: 60, bump: 0.5, plate: 0, fur: 1, glow: 0x3fffd8, glowAmt: 0, rim: 0x9dfff0, rough: 0.7 },
+    pele: { cells: 70, bump: 0.55, plate: 0, fur: 1, glow: 0x8affdf, glowAmt: 0.08, accent: 0x6e4c9a, rim: 0xb8ffe9, rough: 0.72 },
+    casco: { cells: 18, bump: 1.1, plate: 0.8, fur: 0, glow: 0x8affdf, glowAmt: 0.015, accent: 0x5d3e82, rim: 0xb8ffe9, rough: 0.32 },
+    pluma: { cells: 60, bump: 0.62, plate: 0, fur: 1, glow: 0x8affdf, glowAmt: 0.025, accent: 0x8b5eb0, rim: 0xc4fff0, rough: 0.66 },
   },
   escorpiao: {
-    pele: { cells: 44, bump: 0.9, plate: 0.5, fur: 0, glow: 0x3fffd8, glowAmt: 0.05, rim: 0x5be8ff, rough: 0.4 },
-    placa: { cells: 18, bump: 1.5, plate: 1, fur: 0, glow: 0x3fffd8, glowAmt: 0.06, rim: 0x5be8ff, rough: 0.25 },
+    pele: { cells: 44, bump: 1.0, plate: 0.5, fur: 0, glow: 0x6dffe4, glowAmt: 0.11, accent: 0x365d83, rim: 0x8bfff0, rough: 0.38 },
+    placa: { cells: 18, bump: 1.65, plate: 1, fur: 0, glow: 0x6dffe4, glowAmt: 0.09, accent: 0x365d83, rim: 0x8bfff0, rough: 0.23 },
   },
 };
 
@@ -54,7 +56,7 @@ const FRAG_HEAD = /* glsl */ `
 varying vec3 vRest;
 varying vec3 vRestN;
 uniform float uCells, uBump, uPlate, uFur, uGlowAmt, uSize;
-uniform vec3 uGlow, uRim;
+uniform vec3 uGlow, uRim, uAccent;
 vec3 sk_h3(vec3 p) {
   p = vec3(dot(p, vec3(127.1, 311.7, 74.7)), dot(p, vec3(269.5, 183.3, 246.1)), dot(p, vec3(113.5, 271.9, 124.6)));
   return fract(sin(p) * 43758.5453);
@@ -105,8 +107,13 @@ const COLOR_BODY = /* glsl */ `
     float tint = 0.82 + skV.z * 0.3;                // cada célula um tom
     float belly = smoothstep(0.2, -0.6, vRestN.y);  // barriga mais clara
     float mott = sk_n(vRest / uSize * 9.0);
-    diffuseColor.rgb *= mix(mix(0.45, 0.8, uFur), 1.0, cr) * mix(tint, 1.0, uFur * 0.6) * (0.85 + mott * 0.3);
+    float broad = sk_n(vRest / uSize * 3.1 + vec3(4.7, 1.9, 2.3));
+    float patches = smoothstep(0.42, 0.78, broad) * (1.0 - uFur * 0.35);
+    float cellRim = 1.0 - smoothstep(0.025, 0.13, skV.y - skV.x);
+    diffuseColor.rgb *= mix(mix(0.45, 0.8, uFur), 1.0, cr) * mix(tint, 1.0, uFur * 0.6) * (0.82 + mott * 0.34);
+    diffuseColor.rgb = mix(diffuseColor.rgb, uAccent * (0.72 + mott * 0.42), patches * 0.34);
     diffuseColor.rgb = mix(diffuseColor.rgb, diffuseColor.rgb * 1.55 + vec3(0.03), belly * 0.55);
+    diffuseColor.rgb *= 1.0 - cellRim * (0.12 + uPlate * 0.13);
   }
 `;
 
@@ -114,7 +121,9 @@ const EMIT_BODY = /* glsl */ `
   {
     // algumas células têm uma pinta acesa no meio
     float dot1 = step(1.0 - uGlowAmt, fract(skV.z * 7.13)) * smoothstep(0.3, 0.1, skV.x);
-    totalEmissiveRadiance += uGlow * dot1 * 1.4;
+    float broad = sk_n(vRest / uSize * 3.1 + vec3(4.7, 1.9, 2.3));
+    float vein = smoothstep(0.72, 0.9, sin((vRest.x + vRest.z * 0.37) / max(uSize, 0.001) * 17.0 + broad * 4.0));
+    totalEmissiveRadiance += uGlow * (dot1 * 1.7 + vein * uGlowAmt * 0.34);
     float fres = pow(1.0 - clamp(dot(normal, normalize(vViewPosition)), 0.0, 1.0), 3.0);
     totalEmissiveRadiance += uRim * fres * 0.09;
   }
@@ -144,7 +153,7 @@ export function detailFauna(id: string, root: THREE.Object3D) {
         Object.assign(sh.uniforms, {
           uCells: { value: L.cells }, uBump: { value: L.bump }, uPlate: { value: L.plate }, uFur: { value: L.fur },
           uGlowAmt: { value: L.glowAmt }, uSize: { value: size },
-          uGlow: { value: new THREE.Color(L.glow) }, uRim: { value: new THREE.Color(L.rim) },
+          uGlow: { value: new THREE.Color(L.glow) }, uRim: { value: new THREE.Color(L.rim) }, uAccent: { value: new THREE.Color(L.accent) },
         });
         sh.vertexShader = VERT_HEAD + sh.vertexShader.replace('#include <begin_vertex>', '#include <begin_vertex>\n  vRest = position;\n  vRestN = normal;');
         sh.fragmentShader = FRAG_HEAD + sh.fragmentShader
