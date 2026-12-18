@@ -177,22 +177,29 @@ Técnicas **proibidas**: arquivos de imagem novos, luzes novas, sombras extras, 
    - o custo estimado: draw calls, triângulos, memória de textura, tempo de criação no carregamento.
    Espere eu aprovar antes de seguir (a não ser que eu diga "pode fazer direto").
 2. **Uma etapa por vez** (seção 9). Não reescreva o jogo inteiro numa resposta.
-3. **Entrega de código:**
+3. **FORMATO DA ENTREGA: SEMPRE EM ARQUIVO PARA BAIXAR.** Não me entregue código só colado no chat. Use a ferramenta de criação de arquivos (Python/análise de dados) e me dê **links para download**:
+   - um arquivo `.ts` completo para cada arquivo do jogo que você criar ou alterar, **com o mesmo caminho e nome do repositório** (ex.: `src/game/resources/toolModels.ts`);
+   - **um único `.zip`** da etapa com todos esses arquivos, já nas pastas certas (`src/game/...`), para eu só extrair por cima do projeto;
+   - um `LEIAME_etapa-N.md` dentro do zip com: o que mudou, arquivos tocados, custo (draw calls, triângulos, memória de textura), como testar e como desfazer;
+   - se preferir diff, um arquivo `etapa-N.patch` aplicável com `git apply`, **além** do zip;
+   - se o chat não conseguir gerar arquivos, avise logo no começo e entregue cada arquivo completo num bloco de código separado, com o caminho no título (nunca trechos com "// ... resto igual").
+   Antes de entregar, confira o conteúdo do zip (liste os arquivos) e valide a sintaxe do TypeScript no que for possível.
+4. **Entrega de código:**
    - para mudanças pequenas, um **diff unificado** (`--- a/arquivo` / `+++ b/arquivo`) aplicável com `git apply`;
    - para arquivos novos ou reescritos por inteiro, o **arquivo completo**, nunca trechos com "// ... resto igual";
    - mantenha as **assinaturas públicas** (nomes de funções exportadas, parâmetros, `userData`, nomes de malhas usados por outros arquivos);
    - TypeScript que compila com `strict` (sem `any` desnecessário); comentários curtos em português, como no resto do código;
    - nada de bibliotecas novas no `package.json` (só `three` e seus `examples/jsm`).
-4. **Qualidade gráfica:** mostre como a mudança se comporta em `'alta'`, `'media'` e `'baixa'`. Na baixa, igual ou mais leve que hoje.
-5. **Como testar:** para cada etapa, diga o que olhar no jogo. Atalhos úteis:
+5. **Qualidade gráfica:** mostre como a mudança se comporta em `'alta'`, `'media'` e `'baixa'`. Na baixa, igual ou mais leve que hoje.
+6. **Como testar:** para cada etapa, diga o que olhar no jogo. Atalhos úteis:
    - `npm run dev` e abrir `/?semabertura` (pula o vídeo de abertura);
    - `?teste=cinza`, `?teste=hydra`, `?teste=vesper` (começa já pousado no planeta);
    - `?toque` (simula celular);
    - inventário com `Tab`, modo construção com `B`;
    - prints do céu devem ser tirados **de fora** da película de oxigênio (dentro dela tudo fica azul).
    Também diga como medir o custo: `renderer.info.render.calls` e `renderer.info.render.triangles` antes e depois.
-6. **Se algo que eu pedi conflitar com as regras da seção 2, as regras vencem.** Avise e proponha uma alternativa.
-7. Se faltar algum arquivo para você entender o contexto, **peça o arquivo** em vez de inventar como ele é.
+7. **Se algo que eu pedi conflitar com as regras da seção 2, as regras vencem.** Avise e proponha uma alternativa.
+8. Se faltar algum arquivo para você entender o contexto, **peça o arquivo** em vez de inventar como ele é.
 
 ---
 
@@ -233,6 +240,7 @@ Comece pela **etapa 1**: faça o diagnóstico e a proposta, e espere minha aprov
 - [ ] Visual claro e estilizado, não fotorrealista (exceto interiores de nave e cavernas).
 - [ ] Nada de fauna nova em Hydra.
 - [ ] TypeScript compila (`npm run build`).
+- [ ] Entrega em arquivos para baixar (um `.ts` por arquivo com o caminho do repositório + um `.zip` + `LEIAME_etapa-N.md`).
 - [ ] Explicação curta em português do que mudou, do custo e de como testar.
 
 === FIM DO PROMPT ===
