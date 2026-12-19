@@ -28,24 +28,31 @@ function rng(seed: number) {
  */
 function leaf(len: number, width: number, yaw: number, rise: number, droop: number, base: THREE.Color, tip: THREE.Color, seg = 6): THREE.BufferGeometry {
   const pos: number[] = [], col: number[] = [], idx: number[] = [];
-  const dir = new THREE.Vector3(Math.sin(yaw), 0, Math.cos(yaw));
   const side = new THREE.Vector3(Math.cos(yaw), 0, -Math.sin(yaw));
   const c = new THREE.Color();
+  // Folhas largas ganham uma nervura central. Folíolos finos ficam com duas bordas.
+  const wide = width > 0.12;
+  const cols = wide ? 3 : 2;
+  const twist = 0.54 * Math.sin(yaw * 3.8 + len);
   for (let i = 0; i <= seg; i++) {
     const t = i / seg;
-    const a = rise - droop * t * t; // a folha vai caindo
-    const along = len * t;
-    const p = dir.clone().multiplyScalar(Math.cos(rise) * along * (1 + 0.15 * t)).add(new THREE.Vector3(0, Math.sin(a) * along, 0));
-    p.y = Math.max(0, p.y);
-    const w = width * Math.sin(Math.PI * Math.min(1, t * 1.15 + 0.08)) * (1 - t * 0.35);
-    c.copy(base).lerp(tip, Math.pow(t, 1.4));
-    for (const k of [-1, 1]) {
-      const q = p.clone().addScaledVector(side, (w / 2) * k);
-      q.y += Math.abs(k) * w * 0.12; // nervura: as bordas um pouco acima
+    const p = bladePoint(len, yaw, rise, droop, t);
+    const w = width * (0.016 + Math.sin(Math.PI * (0.07 + t * 0.93))) * (1 - t * 0.24);
+    const roll = twist * t + Math.sin(t * 6.28 + yaw) * 0.14;
+    c.copy(base).lerp(tip, Math.pow(t, 1.77));
+    for (let j = 0; j < cols; j++) {
+      const k = j * 2 / (cols - 1) - 1;
+      const off = k * w * 0.5 * (1 + k * 0.13 * Math.sin(7 * t + yaw));
+      const q = p.clone().addScaledVector(side, off * Math.cos(roll));
+      q.y += Math.sin(roll) * off + Math.abs(k) * w * 0.19;
+      const vein = k === 0 ? 1.23 : 0.73 + 0.12 * Math.sin(13 * t + yaw + k);
       pos.push(q.x, q.y, q.z);
-      col.push(c.r, c.g, c.b);
+      col.push(c.r * vein, c.g * vein, c.b * vein);
+      if (i < seg && j < cols - 1) {
+        const a = i * cols + j;
+        idx.push(a, a + cols, a + 1, a + 1, a + cols, a + cols + 1);
+      }
     }
-    if (i < seg) { const v = i * 2; idx.push(v, v + 1, v + 2, v + 1, v + 3, v + 2); }
   }
   const g = new THREE.BufferGeometry();
   g.setAttribute('position', new THREE.Float32BufferAttribute(pos, 3));
@@ -55,17 +62,22 @@ function leaf(len: number, width: number, yaw: number, rise: number, droop: numb
   return g;
 }
 
-/** Ponta de uma folha (onde vai o botão aceso). */
+/** Curva usada também para a inserção dos folíolos e dos botões. */
+function bladePoint(len: number, yaw: number, rise: number, droop: number, t: number) {
+  const a = rise - droop * t * t;
+  const reach = len * Math.cos(rise) * t * (1 + 0.15 * t);
+  const height = rise < 0 ? Math.sin(a) * t : Math.max(0.055 * t, Math.sin(a) * t);
+  return new THREE.Vector3(Math.sin(yaw) * reach, len * height, Math.cos(yaw) * reach);
+}
+
 function leafTip(len: number, yaw: number, rise: number, droop: number) {
-  const a = rise - droop;
-  const p = new THREE.Vector3(Math.sin(yaw), 0, Math.cos(yaw)).multiplyScalar(Math.cos(rise) * len * 1.15);
-  p.y = Math.max(0.05, Math.sin(a) * len);
-  return p;
+  return bladePoint(len, yaw, rise, droop, 1);
 }
 
 function bud(at: THREE.Vector3, r: number) {
   const g = new THREE.IcosahedronGeometry(r, 0);
   g.deleteAttribute('uv');
+  g.scale(0.82, 1.45, 0.82);
   g.translate(at.x, at.y, at.z);
   return g;
 }
@@ -78,7 +90,7 @@ function build(kind: BrushKind, pink: boolean, seed: number): { leaves: THREE.Bu
   if (kind === 'moita') {
     // moita redonda: 16 folhas largas em leque, algumas com botão
     for (let i = 0; i < 16; i++) {
-      const yaw = (i / 16) * Math.PI * 2 + R() * 0.4, rise = 0.5 + R() * 0.75, droop = 0.9 + R() * 0.8, len = 0.7 + R() * 0.5;
+      const yaw = (i / 16) * Math.PI * 2 + R() * 0.4, rise = 0.5 + R() * 0.75, droop = 0.46 + R() * 0.44, len = 0.7 + R() * 0.5;
       leaves.push(leaf(len, 0.2 + R() * 0.1, yaw, rise, droop, base, tip));
       if (i % 3 === 0) buds.push(bud(leafTip(len, yaw, rise, droop), 0.045));
     }
@@ -87,11 +99,11 @@ function build(kind: BrushKind, pink: boolean, seed: number): { leaves: THREE.Bu
   } else if (kind === 'samambaia') {
     // samambaia: 7 frondes, cada uma com folíolos dos dois lados
     for (let i = 0; i < 7; i++) {
-      const yaw = (i / 7) * Math.PI * 2 + R() * 0.5, rise = 0.75 + R() * 0.45, droop = 1.3 + R() * 0.5, len = 1.0 + R() * 0.5;
+      const yaw = (i / 7) * Math.PI * 2 + R() * 0.5, rise = 0.75 + R() * 0.45, droop = 0.73 + R() * 0.43, len = 1.0 + R() * 0.5;
       leaves.push(leaf(len, 0.05, yaw, rise, droop, base, tip, 8));
       for (let j = 1; j < 5; j++) {
         const t = j / 5;
-        const at = leafTip(len * t, yaw, rise, droop * t * t);
+        const at = bladePoint(len, yaw, rise, droop, t);
         for (const k of [-1, 1]) {
           const l = leaf(0.32 * (1 - t * 0.6), 0.09, yaw + k * 1.25, -0.1, 0.4, base.clone().lerp(tip, t * 0.6), tip, 3);
           l.translate(at.x, at.y, at.z);
@@ -113,6 +125,7 @@ function build(kind: BrushKind, pink: boolean, seed: number): { leaves: THREE.Bu
     }
   }
   const lg = mergeGeometries(leaves)!;
+  if (!buds.length) buds.push(bud(new THREE.Vector3(0, 0.32, 0), 0.035));
   const bg = mergeGeometries(buds)!;
   leaves.forEach((g) => g.dispose());
   buds.forEach((g) => g.dispose());
@@ -130,8 +143,8 @@ export function brushParts(kind: BrushKind, pink: boolean, sway: (m: THREE.Mater
   if (got) return got;
   const pal = pink ? PAL.pink : PAL.teal;
   const { leaves, buds } = build(kind, pink, kind.length * 97 + (pink ? 13 : 7));
-  const leafMat = new THREE.MeshStandardMaterial({ vertexColors: true, roughness: 0.8, side: THREE.DoubleSide, emissive: pal.tip, emissiveIntensity: 0.16 });
-  const budMat = new THREE.MeshStandardMaterial({ color: pal.glow, emissive: pal.glow, emissiveIntensity: 1.7, roughness: 0.4, flatShading: true });
+  const leafMat = new THREE.MeshStandardMaterial({ vertexColors: true, roughness: 0.8, side: THREE.DoubleSide, emissive: pal.tip, emissiveIntensity: 0.052 });
+  const budMat = new THREE.MeshStandardMaterial({ color: pal.glow, emissive: pal.glow, emissiveIntensity: 1.12, roughness: 0.4, flatShading: true });
   const amp = kind === 'junco' ? 0.045 : kind === 'samambaia' ? 0.12 : 0.14;
   const parts: BrushPart[] = [[leaves, sway(leafMat, amp)], [buds, sway(budMat, amp)]];
   cache.set(key, parts);
