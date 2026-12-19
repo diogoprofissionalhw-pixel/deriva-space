@@ -26,22 +26,22 @@ export interface SkinLook {
 
 export const SKINS: Record<string, Record<string, SkinLook>> = {
   cacador: {
-    pele: { cells: 46, bump: 0.9, plate: 0.15, fur: 0, glow: 0x3fffd8, glowAmt: 0.05, rim: 0x5be8ff, rough: 0.5 },
+    pele: { cells: 46, bump: 0.9, plate: 0.15, fur: 0, glow: 0x3fffd8, glowAmt: 0.0, rim: 0x5be8ff, rough: 0.5 },
     placa: { cells: 22, bump: 1.4, plate: 0.85, fur: 0, glow: 0x3fffd8, glowAmt: 0.0, rim: 0x5be8ff, rough: 0.32 },
   },
   escaravelho: {
-    pele: { cells: 40, bump: 1.0, plate: 0.3, fur: 0, glow: 0xff3fd8, glowAmt: 0.04, rim: 0xff7ae6, rough: 0.55 },
-    placa: { cells: 14, bump: 1.6, plate: 1, fur: 0, glow: 0xff3fd8, glowAmt: 0.08, rim: 0xff7ae6, rough: 0.22 },
+    pele: { cells: 40, bump: 1.0, plate: 0.3, fur: 0, glow: 0xff3fd8, glowAmt: 0.0, rim: 0xff7ae6, rough: 0.55 },
+    placa: { cells: 14, bump: 1.6, plate: 1, fur: 0, glow: 0xff3fd8, glowAmt: 0.0, rim: 0xff7ae6, rough: 0.22 },
     chifre: { cells: 30, bump: 0.8, plate: 0.6, fur: 0, glow: 0xff3fd8, glowAmt: 0, rim: 0xff7ae6, rough: 0.3 },
   },
   paco: {
-    pele: { cells: 70, bump: 0.45, plate: 0, fur: 1, glow: 0x3fffd8, glowAmt: 0.03, rim: 0x9dfff0, rough: 0.75 },
+    pele: { cells: 70, bump: 0.45, plate: 0, fur: 1, glow: 0x3fffd8, glowAmt: 0.0, rim: 0x9dfff0, rough: 0.75 },
     casco: { cells: 18, bump: 1.0, plate: 0.8, fur: 0, glow: 0x3fffd8, glowAmt: 0, rim: 0x9dfff0, rough: 0.35 },
     pluma: { cells: 60, bump: 0.5, plate: 0, fur: 1, glow: 0x3fffd8, glowAmt: 0, rim: 0x9dfff0, rough: 0.7 },
   },
   escorpiao: {
-    pele: { cells: 44, bump: 0.9, plate: 0.5, fur: 0, glow: 0x3fffd8, glowAmt: 0.05, rim: 0x5be8ff, rough: 0.4 },
-    placa: { cells: 18, bump: 1.5, plate: 1, fur: 0, glow: 0x3fffd8, glowAmt: 0.06, rim: 0x5be8ff, rough: 0.25 },
+    pele: { cells: 44, bump: 0.9, plate: 0.5, fur: 0, glow: 0x3fffd8, glowAmt: 0.0, rim: 0x5be8ff, rough: 0.4 },
+    placa: { cells: 18, bump: 1.5, plate: 1, fur: 0, glow: 0x3fffd8, glowAmt: 0.0, rim: 0x5be8ff, rough: 0.25 },
   },
 };
 
@@ -53,6 +53,7 @@ varying vec3 vRestN;
 const FRAG_HEAD = /* glsl */ `
 varying vec3 vRest;
 varying vec3 vRestN;
+uniform vec3 uStretch;
 uniform float uCells, uBump, uPlate, uFur, uGlowAmt, uSize;
 uniform vec3 uGlow, uRim;
 vec3 sk_h3(vec3 p) {
@@ -83,8 +84,16 @@ float sk_n(vec3 p) {
 const FRAG_BODY = /* glsl */ `
   float skCrack = smoothstep(0.0, mix(0.22, 0.08, uPlate), skV.y - skV.x); // 0 na fenda entre células
   float skDome = mix(1.0 - skV.x * 0.9, 1.0, uPlate);                       // escama arredondada x placa chata
-  float skFur = sk_n(skP * vec3(6.0, 0.6, 6.0)) * uFur;
-  float skH = skCrack * skDome * (1.0 - uFur * 0.85) + skFur * 0.6 + skBig * 0.25;
+  float skFur = 0.0;
+  if (uFur > 0.0) {
+    vec3 flow = vec3(skP.x, skP.y + 0.28 * skP.z + 0.6 * skBig, skP.z);
+    skFur = (sk_n(flow * vec3(4.0, 5.5, 0.65)) - 0.5) * skFiber * uFur;
+    diffuseColor.rgb *= 1.0 + skFur * 0.38;
+  }
+  // A superfície polida das placas contrasta com as bordas foscas.
+  roughnessFactor = clamp(roughnessFactor + (skBig - 0.5) * 0.13
+    + skSeam * skDetail * (0.07 + 0.18 * uPlate) + 0.12 * skFur, 0.18, 0.96);
+  float skH = skDetail * skCrack * skDome * (1.0 - uFur * 0.85) + skFur * 0.6 + skBig * 0.25;
   // relevo pelas derivadas de tela
   {
     vec3 sx = dFdx(-vViewPosition), sy = dFdy(-vViewPosition);
@@ -92,18 +101,25 @@ const FRAG_BODY = /* glsl */ `
     float det = dot(sx, r1);
     float bx = dFdx(skH), by = dFdy(skH);
     vec3 grad = sign(det) * (bx * r1 + by * r2);
-    normal = normalize(abs(det) * normal - grad * uBump * 0.012);
+    vec3 slope = grad / max(abs(det), 1e-10);
+    normal = normalize(normal - slope * (uBump * 0.006 / (1.0 + length(slope) * 0.009)));
   }
 `;
 
 const COLOR_BODY = /* glsl */ `
-  vec3 skP = vRest / uSize * uCells;
+  // As linhas acompanham o eixo longitudinal do bicho (+Z).
+  vec3 skLocal = vRest / max(uSize, 0.001);
+  float skBig = sk_n(skLocal * 4.0);
+  vec3 skP = skLocal * uCells * uStretch + vec3(0.7, 0.45, 0.3) * skBig;
+  float skFoot = length(fwidth(skP));
+  float skDetail = 1.0 - smoothstep(0.32, 1.15, skFoot);
+  float skFiber = 1.0 - smoothstep(0.055, 0.26, skFoot);
   vec4 skV = sk_vor(skP);
-  float skBig = sk_n(vRest / uSize * 4.0);
+  float skSeam = 1.0 - smoothstep(0.01, mix(0.17, 0.07, uPlate), skV.y - skV.x);
   {
-    float cr = smoothstep(0.0, mix(0.22, 0.08, uPlate), skV.y - skV.x);
-    float tint = 0.82 + skV.z * 0.3;                // cada célula um tom
-    float belly = smoothstep(0.2, -0.6, vRestN.y);  // barriga mais clara
+    float cr = 1.0 - skSeam * skDetail;
+    float tint = 1.0 + (skV.z - 0.5) * 0.27 * skDetail;                // cada célula um tom
+    float belly = 1.0 - smoothstep(-0.6, 0.2, vRestN.y);  // barriga mais clara
     float mott = sk_n(vRest / uSize * 9.0);
     diffuseColor.rgb *= mix(mix(0.45, 0.8, uFur), 1.0, cr) * mix(tint, 1.0, uFur * 0.6) * (0.85 + mott * 0.3);
     diffuseColor.rgb = mix(diffuseColor.rgb, diffuseColor.rgb * 1.55 + vec3(0.03), belly * 0.55);
@@ -113,12 +129,17 @@ const COLOR_BODY = /* glsl */ `
 const EMIT_BODY = /* glsl */ `
   {
     // algumas células têm uma pinta acesa no meio
-    float dot1 = step(1.0 - uGlowAmt, fract(skV.z * 7.13)) * smoothstep(0.3, 0.1, skV.x);
+    float dot1 = step(1.0 - uGlowAmt, fract(skV.z * 7.13)) * (1.0 - smoothstep(0.1, 0.3, skV.x)) * skDetail;
     totalEmissiveRadiance += uGlow * dot1 * 1.4;
     float fres = pow(1.0 - clamp(dot(normal, normalize(vViewPosition)), 0.0, 1.0), 3.0);
-    totalEmissiveRadiance += uRim * fres * 0.09;
+    totalEmissiveRadiance += uRim * fres * 0.026;
   }
 `;
+
+const EMISSION_LIMIT: Record<string, number> = {
+  M_esc_junta: 0.045, M_esc_olho: 1.65, M_cac_linha: 0.39, M_cac_olho: 1.65,
+  M_esv_veio: 0.32, M_esv_ponta: 1.05, M_esv_nucleo: 1.15, M_paco_olho: 1.65,
+};
 
 const done = new WeakSet<THREE.Material>();
 
@@ -134,14 +155,26 @@ export function detailFauna(id: string, root: THREE.Object3D) {
       if (!(m instanceof THREE.MeshStandardMaterial) || done.has(m)) continue;
       const part = m.name.split('_').pop() ?? '';
       const L = looks[part];
-      if (!L) continue;
+      if (!L) {
+        // Teto em luz linear. Preserva a cor, o alerta do Paco e o aviso do ferrão.
+        const cap = EMISSION_LIMIT[m.name];
+        if (cap !== undefined) {
+          const peak = Math.max(m.emissive.r, m.emissive.g, m.emissive.b);
+          if (peak > 0) m.emissiveIntensity = Math.min(m.emissiveIntensity, cap / peak);
+          done.add(m);
+        }
+        continue;
+      }
       done.add(m);
       mesh.geometry.computeBoundingBox();
       const size = mesh.geometry.boundingBox!.getSize(new THREE.Vector3()).length() || 1;
       m.roughness = L.rough;
-      m.customProgramCacheKey = () => 'vesper-skin';
+      m.customProgramCacheKey = () => 'vesper-skin-v3';
       m.onBeforeCompile = (sh) => {
         Object.assign(sh.uniforms, {
+          uStretch: { value: id === 'paco' ? new THREE.Vector3(1, 1, 0.7)
+            : id === 'cacador' ? new THREE.Vector3(1.1, 1.25, 0.76)
+            : id === 'escorpiao' ? new THREE.Vector3(0.82, 1, 1.28) : new THREE.Vector3(1, 1, 1) },
           uCells: { value: L.cells }, uBump: { value: L.bump }, uPlate: { value: L.plate }, uFur: { value: L.fur },
           uGlowAmt: { value: L.glowAmt }, uSize: { value: size },
           uGlow: { value: new THREE.Color(L.glow) }, uRim: { value: new THREE.Color(L.rim) },
