@@ -78,6 +78,42 @@ function rivets(g: THREE.Group, w: number, d: number, y: number, m: THREE.Materi
 
 export { makeHookHead } from './toolModels';
 
+/** Textura do caixote de suprimentos: tinta amarela gasta, faixas de aviso em cima e embaixo, etiqueta e ferrugem. Feita uma vez. */
+let crateTex: THREE.CanvasTexture | null = null;
+function crateTexture(): THREE.CanvasTexture {
+  if (crateTex) return crateTex;
+  const c = document.createElement('canvas'); c.width = 512; c.height = 512;
+  const g = c.getContext('2d')!;
+  g.fillStyle = '#e3a435'; g.fillRect(0, 0, 512, 512);
+  const R = rng(4242);
+  for (let i = 0; i < 90; i++) {
+    g.fillStyle = `rgba(${R() > 0.5 ? '40,28,12' : '255,246,220'},${(0.02 + R() * 0.04).toFixed(3)})`;
+    g.beginPath(); g.ellipse(R() * 512, R() * 512, 20 + R() * 70, 12 + R() * 40, R() * 3, 0, 6.3); g.fill();
+  }
+  for (const y0 of [0, 456]) {
+    g.fillStyle = '#1d1f23'; g.fillRect(0, y0, 512, 56);
+    g.fillStyle = '#e8c23a';
+    for (let x = -80; x < 560; x += 56) { g.beginPath(); g.moveTo(x, y0 + 56); g.lineTo(x + 28, y0); g.lineTo(x + 46, y0); g.lineTo(x + 18, y0 + 56); g.closePath(); g.fill(); }
+  }
+  g.fillStyle = '#20262e'; g.fillRect(120, 206, 272, 100);
+  g.strokeStyle = 'rgba(255,255,255,0.25)'; g.lineWidth = 3; g.strokeRect(124, 210, 264, 92);
+  g.fillStyle = '#f4f1e8'; g.font = 'bold 34px sans-serif'; g.textAlign = 'center'; g.textBaseline = 'middle';
+  g.fillText('SUPRIMENTOS', 256, 258);
+  g.fillStyle = 'rgba(0,0,0,0.5)';
+  for (const [x, y] of [[40, 110], [472, 110], [40, 400], [472, 400]]) { g.beginPath(); g.arc(x, y, 6, 0, 6.3); g.fill(); }
+  for (let i = 0; i < 16; i++) {
+    const x = R() * 512, len = 14 + R() * 60;
+    const gr = g.createLinearGradient(0, 512 - len, 0, 512);
+    gr.addColorStop(0, 'rgba(120,64,28,0)'); gr.addColorStop(1, 'rgba(120,64,28,0.3)');
+    g.fillStyle = gr; g.fillRect(x, 512 - len, 2 + R() * 4, len);
+  }
+  g.strokeStyle = 'rgba(255,240,210,0.45)'; g.lineWidth = 1;
+  for (let i = 0; i < 30; i++) { const x = R() * 512, y = R() * 512, a = R() * 3; g.beginPath(); g.moveTo(x, y); g.lineTo(x + Math.cos(a) * (6 + R() * 22), y + Math.sin(a) * (6 + R() * 22)); g.stroke(); }
+  crateTex = new THREE.CanvasTexture(c);
+  crateTex.colorSpace = THREE.SRGBColorSpace; crateTex.anisotropy = 4;
+  return crateTex;
+}
+
 export function buildItemModel(id: string): THREE.Group {
   // modelos detalhados (sucata, painel, destroço, tanques de O₂: ver `detailModels.ts`)
   const det = detailedItem(id) ?? armorItem(id);
@@ -170,9 +206,13 @@ export function buildItemModel(id: string): THREE.Group {
       break;
     }
     case 'caixa': {
-      g.add(M(new RoundedBoxGeometry(0.9, 0.55, 0.6, 3, 0.05), std('crate', 0xf2b33d, 0.2, 0.55)));
-      for (const x of [-0.3, 0.3]) g.add(M(new THREE.BoxGeometry(0.08, 0.57, 0.62), dark, x, 0, 0));
-      g.add(M(new THREE.BoxGeometry(0.2, 0.06, 0.04), steel, 0, 0.12, 0.31));
+      // caixote de suprimentos: tinta amarela gasta com etiqueta, cintas de aço, rebites e trava com luz
+      g.add(M(new RoundedBoxGeometry(0.9, 0.55, 0.6, 3, 0.05), mat('crateBody', () => new THREE.MeshStandardMaterial({ map: crateTexture(), metalness: 0.2, roughness: 0.6 }))));
+      for (const x of [-0.36, 0.36]) g.add(M(new THREE.BoxGeometry(0.07, 0.565, 0.61), steelDark, x, 0, 0));
+      for (const x of [-0.4, 0.4]) for (const y of [-0.19, 0.19]) g.add(M(new THREE.SphereGeometry(0.022, 8, 6), steel, x, y, 0.31));
+      g.add(M(new THREE.BoxGeometry(0.22, 0.07, 0.04), dark, 0, 0.13, 0.31));
+      g.add(M(new THREE.BoxGeometry(0.1, 0.04, 0.05), steel, 0, 0.13, 0.335));
+      g.add(M(new THREE.SphereGeometry(0.03, 10, 8), glowM('crateLamp', 0x7dff9a, 1.6), 0.36, -0.19, 0.31));
       break;
     }
     case 'gravador': {
