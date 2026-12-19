@@ -168,6 +168,9 @@ export function detailFauna(id: string, root: THREE.Object3D) {
         continue;
       }
       done.add(m);
+      // Os GLBs com mapas PBR já trazem o grão, a cor e a rugosidade.
+      // Evita duplicar a textura e mantém o shader anterior nos modelos legados.
+      if (m.map && m.normalMap && m.roughnessMap) continue;
       mesh.geometry.computeBoundingBox();
       const size = mesh.geometry.boundingBox!.getSize(new THREE.Vector3()).length() || 1;
       m.roughness = L.rough;
