@@ -26,22 +26,22 @@ export interface SkinLook {
 
 export const SKINS: Record<string, Record<string, SkinLook>> = {
   cacador: {
-    pele: { cells: 46, bump: 0.9, plate: 0.15, fur: 0, glow: 0x3fffd8, glowAmt: 0.0, rim: 0x5be8ff, rough: 0.5 },
-    placa: { cells: 22, bump: 1.4, plate: 0.85, fur: 0, glow: 0x3fffd8, glowAmt: 0.0, rim: 0x5be8ff, rough: 0.32 },
+    pele: { cells: 46, bump: 0.9, plate: 0.15, fur: 0, glow: 0x3fffd8, glowAmt: 0.0, rim: 0x5be8ff, rough: 0.63 },
+    placa: { cells: 22, bump: 1.4, plate: 0.85, fur: 0, glow: 0x3fffd8, glowAmt: 0.0, rim: 0x5be8ff, rough: 0.52 },
   },
   escaravelho: {
-    pele: { cells: 40, bump: 1.0, plate: 0.3, fur: 0, glow: 0xff3fd8, glowAmt: 0.0, rim: 0xff7ae6, rough: 0.55 },
-    placa: { cells: 14, bump: 1.6, plate: 1, fur: 0, glow: 0xff3fd8, glowAmt: 0.0, rim: 0xff7ae6, rough: 0.22 },
+    pele: { cells: 40, bump: 1.0, plate: 0.3, fur: 0, glow: 0xff3fd8, glowAmt: 0.0, rim: 0xff7ae6, rough: 0.66 },
+    placa: { cells: 14, bump: 1.6, plate: 1, fur: 0, glow: 0xff3fd8, glowAmt: 0.0, rim: 0xff7ae6, rough: 0.46 },
     chifre: { cells: 30, bump: 0.8, plate: 0.6, fur: 0, glow: 0xff3fd8, glowAmt: 0, rim: 0xff7ae6, rough: 0.3 },
   },
   paco: {
-    pele: { cells: 70, bump: 0.45, plate: 0, fur: 1, glow: 0x3fffd8, glowAmt: 0.0, rim: 0x9dfff0, rough: 0.75 },
+    pele: { cells: 70, bump: 1.05, plate: 0, fur: 1, glow: 0x3fffd8, glowAmt: 0.0, rim: 0x9dfff0, rough: 0.75 },
     casco: { cells: 18, bump: 1.0, plate: 0.8, fur: 0, glow: 0x3fffd8, glowAmt: 0, rim: 0x9dfff0, rough: 0.35 },
-    pluma: { cells: 60, bump: 0.5, plate: 0, fur: 1, glow: 0x3fffd8, glowAmt: 0, rim: 0x9dfff0, rough: 0.7 },
+    pluma: { cells: 60, bump: 1.18, plate: 0, fur: 1, glow: 0x3fffd8, glowAmt: 0, rim: 0x9dfff0, rough: 0.7 },
   },
   escorpiao: {
-    pele: { cells: 44, bump: 0.9, plate: 0.5, fur: 0, glow: 0x3fffd8, glowAmt: 0.0, rim: 0x5be8ff, rough: 0.4 },
-    placa: { cells: 18, bump: 1.5, plate: 1, fur: 0, glow: 0x3fffd8, glowAmt: 0.0, rim: 0x5be8ff, rough: 0.25 },
+    pele: { cells: 44, bump: 0.9, plate: 0.5, fur: 0, glow: 0x3fffd8, glowAmt: 0.0, rim: 0x5be8ff, rough: 0.58 },
+    placa: { cells: 18, bump: 1.5, plate: 1, fur: 0, glow: 0x3fffd8, glowAmt: 0.0, rim: 0x5be8ff, rough: 0.51 },
   },
 };
 
@@ -84,16 +84,18 @@ float sk_n(vec3 p) {
 const FRAG_BODY = /* glsl */ `
   float skCrack = smoothstep(0.0, mix(0.22, 0.08, uPlate), skV.y - skV.x); // 0 na fenda entre células
   float skDome = mix(1.0 - skV.x * 0.9, 1.0, uPlate);                       // escama arredondada x placa chata
+  // Uma segunda escala de grão quebra os reflexos largos nas placas.
+  float skGrain = (sk_n(skP * vec3(4.1, 6.2, 3.5)) - 0.5) * skFiber;
   float skFur = 0.0;
   if (uFur > 0.0) {
     vec3 flow = vec3(skP.x, skP.y + 0.28 * skP.z + 0.6 * skBig, skP.z);
     skFur = (sk_n(flow * vec3(4.0, 5.5, 0.65)) - 0.5) * skFiber * uFur;
-    diffuseColor.rgb *= 1.0 + skFur * 0.38;
+    diffuseColor.rgb *= 1.0 + skFur * 1.08;
   }
   // A superfície polida das placas contrasta com as bordas foscas.
   roughnessFactor = clamp(roughnessFactor + (skBig - 0.5) * 0.13
-    + skSeam * skDetail * (0.07 + 0.18 * uPlate) + 0.12 * skFur, 0.18, 0.96);
-  float skH = skDetail * skCrack * skDome * (1.0 - uFur * 0.85) + skFur * 0.6 + skBig * 0.25;
+    + skSeam * skDetail * (0.07 + 0.18 * uPlate) + 0.18 * skFur + skGrain * 0.34, 0.18, 0.96);
+  float skH = skDetail * skCrack * skDome * (1.0 - uFur * 0.85) + skFur * 0.88 + skBig * 0.25 + skGrain * 0.46;
   // relevo pelas derivadas de tela
   {
     vec3 sx = dFdx(-vViewPosition), sy = dFdy(-vViewPosition);
@@ -102,7 +104,7 @@ const FRAG_BODY = /* glsl */ `
     float bx = dFdx(skH), by = dFdy(skH);
     vec3 grad = sign(det) * (bx * r1 + by * r2);
     vec3 slope = grad / max(abs(det), 1e-10);
-    normal = normalize(normal - slope * (uBump * 0.006 / (1.0 + length(slope) * 0.009)));
+    normal = normalize(normal - slope * (uBump * 0.014 / (1.0 + length(slope) * 0.009)));
   }
 `;
 
@@ -113,7 +115,7 @@ const COLOR_BODY = /* glsl */ `
   vec3 skP = skLocal * uCells * uStretch + vec3(0.7, 0.45, 0.3) * skBig;
   float skFoot = length(fwidth(skP));
   float skDetail = 1.0 - smoothstep(0.32, 1.15, skFoot);
-  float skFiber = 1.0 - smoothstep(0.055, 0.26, skFoot);
+  float skFiber = 1.0 - smoothstep(0.095, 0.38, skFoot);
   vec4 skV = sk_vor(skP);
   float skSeam = 1.0 - smoothstep(0.01, mix(0.17, 0.07, uPlate), skV.y - skV.x);
   {
@@ -121,7 +123,7 @@ const COLOR_BODY = /* glsl */ `
     float tint = 1.0 + (skV.z - 0.5) * 0.27 * skDetail;                // cada célula um tom
     float belly = 1.0 - smoothstep(-0.6, 0.2, vRestN.y);  // barriga mais clara
     float mott = sk_n(vRest / uSize * 9.0);
-    diffuseColor.rgb *= mix(mix(0.45, 0.8, uFur), 1.0, cr) * mix(tint, 1.0, uFur * 0.6) * (0.85 + mott * 0.3);
+    diffuseColor.rgb *= mix(mix(0.24, 0.88, uFur), 1.0, cr) * mix(tint, 1.0, uFur * 0.6) * (0.60 + mott * 0.86);
     diffuseColor.rgb = mix(diffuseColor.rgb, diffuseColor.rgb * 1.55 + vec3(0.03), belly * 0.55);
   }
 `;
@@ -169,7 +171,12 @@ export function detailFauna(id: string, root: THREE.Object3D) {
       mesh.geometry.computeBoundingBox();
       const size = mesh.geometry.boundingBox!.getSize(new THREE.Vector3()).length() || 1;
       m.roughness = L.rough;
-      m.customProgramCacheKey = () => 'vesper-skin-v3';
+      if (m instanceof THREE.MeshPhysicalMaterial) {
+        m.clearcoat = 0.025 * L.plate;
+        m.clearcoatRoughness = 0.62;
+        m.specularIntensity = L.fur > 0 ? 0.32 : 0.62;
+      }
+      m.customProgramCacheKey = () => 'vesper-skin-v4';
       m.onBeforeCompile = (sh) => {
         Object.assign(sh.uniforms, {
           uStretch: { value: id === 'paco' ? new THREE.Vector3(1, 1, 0.7)
