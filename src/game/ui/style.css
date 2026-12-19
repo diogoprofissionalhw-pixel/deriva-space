@@ -608,3 +608,24 @@ body.touch .pause-body button { padding: 10px 14px; }
 .job small { color: var(--dim); font-size: 10px; }
 .job.other { cursor: default; opacity: 0.75; }
 .lobby-note { margin: 6px 0 4px; line-height: 1.45; max-width: 420px; }
+
+/* laboratório de teste (?teste / ?lab): painel à direita com um cartão por lugar */
+.lab-btn { position: fixed; right: 296px; top: 16px; z-index: 4; display: flex; align-items: center; gap: 8px; padding: 7px 12px; font-size: 13px; color: #dff6ff; background: rgba(8,14,26,0.6); border-color: rgba(160,220,255,0.3); backdrop-filter: blur(6px); }
+.lab-btn kbd { font-size: 10px; opacity: 0.8; }
+.menu.lab { left: auto; right: 0; top: 0; transform: none; width: min(400px, 94vw); height: 100vh; border-radius: 12px 0 0 12px; }
+.lab .lab-tools { display: flex; align-items: center; gap: 10px; padding: 10px 14px 0; }
+.lab .lab-prog { font-size: 12px; color: var(--dim); }
+.lab .lab-hint { padding: 6px 14px 8px; font-size: 11px; color: var(--dim); line-height: 1.35; }
+.lab .lab-body { flex: 1; min-height: 0; overflow-y: auto; padding: 0 14px 18px; }
+.lab h4 { margin: 14px 0 6px; font-size: 11px; letter-spacing: 0.2em; text-transform: uppercase; color: var(--neon); }
+.lab .lab-grid { display: grid; grid-template-columns: 1fr 1fr; gap: 8px; }
+.lab .lab-card { display: flex; flex-direction: column; gap: 5px; padding: 5px; text-align: left; background: rgba(255,255,255,0.04); border: 1px solid var(--line); border-radius: 8px; color: #e8f4fb; cursor: pointer; }
+.lab .lab-card:hover { background: rgba(111,227,255,0.12); border-color: var(--neon); }
+.lab .lab-card.here { border-color: var(--neon); box-shadow: 0 0 0 1px var(--neon) inset; }
+.lab .lab-card.bad { border-color: var(--warn); }
+.lab .lab-card b { font-size: 12px; font-weight: 600; padding: 0 3px 2px; }
+.lab .pic { position: relative; aspect-ratio: 16 / 9; border-radius: 5px; overflow: hidden; background: linear-gradient(135deg, #14233a, #0a1220); display: grid; place-items: center; }
+.lab .pic img { width: 100%; height: 100%; object-fit: cover; display: block; }
+.lab .pic .ph { font-size: 26px; opacity: 0.7; }
+.lab .pic .mk { position: absolute; right: 5px; top: 4px; font-style: normal; font-size: 12px; color: var(--warn); text-shadow: 0 0 4px #000; }
+.lab .pic .mk.ok { color: #6fe3a0; }

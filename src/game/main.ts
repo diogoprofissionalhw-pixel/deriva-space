@@ -16,6 +16,9 @@ function boot(app: HTMLElement) {
   // atalhos de depuração (testes automáticos)
   Object.assign(window, { __game: game, __planets: PLANETS });
   showTitle(game);
+  // laboratório de teste (painel à direita para pular entre os lugares do jogo): só com ?teste ou ?lab
+  const q = new URLSearchParams(location.search);
+  if (q.has('teste') || q.has('lab')) void import('./ui/TestLab').then((m) => new m.TestLab(game));
 }
 
 /** Monta o jogo dentro de `app` (chamado no navegador, nunca no servidor). */
