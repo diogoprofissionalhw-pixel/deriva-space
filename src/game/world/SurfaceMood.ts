@@ -62,8 +62,9 @@ export const LOOKS: Record<PlanetId, Look> = {
  */
 export const VESPER2: Look = {
   ...LOOKS.vesper,
-  density: 0.003, mist: 0.3, mistFall: 2, mistBase: -0.5,
-  sunI: 2.2, hemiI: 2.6, envI: 1,
+  density: 0.0034, mist: 0.23, mistFall: 1.65, mistBase: -0.45,
+  sunI: 2.36, hemiI: 2.48, envI: 0.92,
+  hemiSky: 0xa08ad5, hemiGround: 0x44274d, fillColor: 0x63cbc9, fillI: 0.5,
 };
 
 /** Mapa de ambiente de Vesper (PMREM do HDR do pacote), feito uma vez só. */
