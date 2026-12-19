@@ -23,7 +23,7 @@ interface Look {
 const LOOKS: Record<string, Look> = {
   cinza: { fine: 4.5, coarse: 19, macro: 170, albedo: 0.17, bump: 0.16, rough: [0.95, 1.05], tint: 0x000000, tintK: 0 },
   hydra: { fine: 5, coarse: 28, macro: 210, albedo: 0.15, bump: 0.12, rough: [0.75, 1.5], tint: 0x2f6fae, tintK: 0.2 },
-  vesper: { fine: 4, coarse: 17, macro: 150, albedo: 0.2, bump: 0.18, rough: [0.9, 1.05], tint: 0x1d6a5c, tintK: 0.32 },
+  vesper: { fine: 3.8, coarse: 19, macro: 134, albedo: 0.36, bump: 0.34, rough: [0.72, 1.07], tint: 0x236e62, tintK: 0.49 },
 };
 
 /** Origem das coordenadas do detalhe (perto do pouso, para não perder precisão longe do centro do mundo). */
@@ -170,7 +170,16 @@ function genVesper(R: () => number) {
     const alb = 0.3 + R() * 0.4, r = 1 + R() * 2.4;
     stamp(R() * N, R() * N, r, R, (k, d) => { H[k] += r * 0.7 * Math.sqrt(1 - d * d); A[k] = alb; });
   }
-  return { H, A, M, strength: 0.5 };
+  // O musgo ocupa manchas úmidas. Os veios de raízes aparecem mais nas bordas.
+  const wet = fbm(R, [[4, 0.26], [8, 0.17], [16, 0.085], [64, 0.035]]);
+  const grit = fbm(R, [[64, 0.38], [128, 0.29], [256, 0.19]]);
+  for (let i = 0; i < H.length; i++) {
+    const bed = Math.min(1, Math.max(0, 0.24 + 1.8 * wet[i] + 0.27 * grit[i]));
+    M[i] = Math.max(M[i], bed);
+    H[i] += grit[i] * (0.65 + bed * 0.69) + 1.5 * bed;
+    A[i] += grit[i] * 0.16 - 0.065 * bed;
+  }
+  return { H, A, M, strength: 0.68 };
 }
 
 /** Textura do planeta (gerada uma vez): RG = inclinação do relevo, B = cor, A = rachadura/musgo/pedra. */
