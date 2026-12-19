@@ -142,6 +142,8 @@ function windy(src: THREE.Material, amp: number): THREE.Material {
   m.customProgramCacheKey = () => 'windy' + amp;
   return m;
 }
+let vesperRibs: THREE.DataTexture | undefined;
+let vesperEdge: THREE.DataTexture | undefined;
 const UP = new THREE.Vector3(0, 1, 0);
 /** Casa da grade das colisões da decoração (m). */
 const SOLID_CELL = 12;
@@ -1335,16 +1337,75 @@ export class Surface implements TargetSource {
     } else {
       // pés de cogumelo: tronco + chapéu luminoso (duas cores) com lamelas por baixo
       // (quem olha para cima, atrás dos frutos, vê o chapéu fechado e aceso de leve)
-      const trunk = new THREE.CylinderGeometry(0.25, 0.5, 9, 7);
+      // A versão sem o GLB mantém a altura dos frutos e o volume de colisão.
+      const trunk = new THREE.CylinderGeometry(0.29, 0.47, 9, 18, 9);
       trunk.translate(0, 4.5, 0);
-      const cap = new THREE.SphereGeometry(2.2, 9, 5, 0, Math.PI * 2, 0, Math.PI / 2);
-      cap.translate(0, 8.8, 0);
-      const gills = new THREE.ConeGeometry(2.18, 0.55, 18, 1, true);
+      const tp = trunk.getAttribute('position');
+      const bark: number[] = [];
+      for (let i = 0; i < tp.count; i++) {
+        const x = tp.getX(i), y = tp.getY(i), z = tp.getZ(i), h = y / 9;
+        const a = Math.atan2(z, x);
+        const ridge = Math.cos(6 * a + 1.8 * h + 0.27 * Math.sin(3 * a));
+        const foot = Math.pow(1 - h, 7);
+        const radiusK = 1 + 0.082 * ridge + foot * (0.69 + 0.55 * ridge);
+        tp.setXYZ(i, x * radiusK + 0.14 * Math.sin(h * Math.PI), y, z * radiusK);
+        const shade = 0.89 + 0.21 * ridge;
+        bark.push(0.058 * shade, 0.024 * shade + 0.046 * foot, 0.099 * shade);
+      }
+      trunk.setAttribute('color', new THREE.Float32BufferAttribute(bark, 3));
+      trunk.computeVertexNormals();
+      const cap = new THREE.SphereGeometry(2.2, 32, 8, 0, Math.PI * 2, 0, Math.PI / 2);
+      const cp = cap.getAttribute('position');
+      const capColor: number[] = [];
+      for (let i = 0; i < cp.count; i++) {
+        const x = cp.getX(i), z = cp.getZ(i), a = Math.atan2(z, x);
+        const radius = Math.hypot(x, z) / 2.2;
+        const k = 1 + radius * (0.032 * Math.sin(5 * a) + 0.018 * Math.sin(9 * a + 0.7));
+        cp.setXYZ(i, x * k, 8.8 + 0.7 * cp.getY(i), z * k);
+        const edge = 0.14 + 0.74 * Math.pow(radius, 5);
+        capColor.push(edge * 0.53, edge * 0.33, edge * 0.65);
+      }
+      cap.setAttribute('color', new THREE.Float32BufferAttribute(capColor, 3));
+      cap.computeVertexNormals();
+      const gills = new THREE.ConeGeometry(2.18, 0.55, 64, 4, true);
       gills.translate(0, 8.8 + 0.275, 0);
-      const trunkMat = withDetail(new THREE.MeshStandardMaterial({ color: 0x3a2350, roughness: 0.9 }), p.id, 0.5);
-      const gillMat = (glow: number) => withDetail(new THREE.MeshStandardMaterial({ color: 0x2a1838, roughness: 0.95, emissive: glow, emissiveIntensity: 0.32 }), p.id, 0.25);
-      const teal: [THREE.BufferGeometry, THREE.Material][] = [[cap, mat({ color: 0x1a1030, emissive: 0x1fd8c0, emissiveIntensity: 1.2 })], [gills, gillMat(0x1fd8c0)]];
-      const pink: [THREE.BufferGeometry, THREE.Material][] = [[cap, mat({ color: 0x1a1030, emissive: 0xff5ae0, emissiveIntensity: 1.1 })], [gills, gillMat(0xff5ae0)]];
+      // Lamelas orientadas do centro para fora. Usar os dois lados para vê-las por baixo.
+      const gp = gills.getAttribute('position');
+      for (let i = 0; i < gp.count; i++) {
+        const x = gp.getX(i), z = gp.getZ(i), t = Math.hypot(x, z) / 2.18;
+        const a = Math.atan2(z, x);
+        const k = 1 + t * (0.032 * Math.sin(5 * a) + 0.018 * Math.sin(9 * a + 0.7));
+        gp.setXYZ(i, x * k, gp.getY(i) - 0.046 * Math.sin(t * Math.PI) * (1 + Math.cos(32 * a)), z * k);
+      }
+      gills.computeVertexNormals();
+      const trunkMat = withDetail(new THREE.MeshStandardMaterial({ vertexColors: true, roughness: 0.83 }), p.id, 0.48);
+      const lightMask = (ribs: boolean) => {
+        const existing = ribs ? vesperRibs : vesperEdge;
+        if (existing) return existing;
+        const w = 256, h = 64, buf = new Uint8Array(w * h * 4);
+        for (let j = 0; j < h; j++) for (let i = 0; i < w; i++) {
+          const a = i * Math.PI * 2 / w, t = j / (h - 1);
+          const rib = 0.5 + 0.5 * Math.cos(32 * a + 0.4 * Math.sin(5 * a + 3 * t));
+          const glow = ribs ? 0.18 + 0.76 * rib * rib : 0.026 + 0.96 * Math.exp(-32 * t);
+          const q = 4 * (j * w + i);
+          buf[q] = buf[q + 1] = buf[q + 2] = Math.round(255 * glow);
+          buf[q + 3] = 255;
+        }
+        const tex = new THREE.DataTexture(buf, w, h);
+        tex.wrapS = THREE.RepeatWrapping;
+        tex.generateMipmaps = true;
+        tex.minFilter = THREE.LinearMipmapLinearFilter;
+        tex.magFilter = THREE.LinearFilter;
+        tex.needsUpdate = true;
+        if (ribs) vesperRibs = tex; else vesperEdge = tex;
+        return tex;
+      };
+      const edgeTex = lightMask(false), ribTex = lightMask(true);
+      const crown = (glow: number): [THREE.BufferGeometry, THREE.Material][] => [
+        [cap, withDetail(new THREE.MeshStandardMaterial({ vertexColors: true, emissive: glow, emissiveMap: edgeTex, emissiveIntensity: 1.32, roughness: 0.72 }), p.id, 0.42)],
+        [gills, new THREE.MeshStandardMaterial({ color: 0x452840, side: THREE.DoubleSide, roughness: 0.77, emissive: glow, emissiveMap: ribTex, emissiveIntensity: 0.68 })],
+      ];
+      const teal = crown(0x39eccc), pink = crown(0xff72d5);
       this.shroomTree = { trunk: [trunk, trunkMat], teal, pink };
       const d0 = this.decor.length;
       this.scatter([[trunk, trunkMat], ...teal], { count: 90, scale: [0.6, 1.6], minR, tilt: 0.25, salt: 5, vary: 0.2, solid: { r: 0.45, h: 8 } });
