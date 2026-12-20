@@ -128,3 +128,38 @@ node predio/testes/prints.mjs            # eventos falsos e prints em predio/dad
 2. Central com liga/desliga, agenda e aprovação pela mesa (pronta).
 3. Reunião (pronta).
 4. Tela cheia: botão no topo do painel ou tecla F (pronta).
+
+## Limite diário de tokens
+
+Todos os agentes do prédio juntos têm um limite de tokens por dia, com contador no topo do mural: `Hoje: 142.000 de 300.000 tokens (47%) · degrau 15%`, mais `gratuito: X tokens`. A barra fica amarela a partir de 80% e vermelha em 100%; **Por agente** abre o gasto de cada um, do maior para o menor.
+
+- **O que conta:** entrada + saída + criação de cache de tudo que roda pelo Claude (agentes, orquestrador com seus subagentes, reunião e tarefa gratuita que voltou para o Claude). A **leitura de cache** aparece à parte e não soma: ela é muito maior que o resto e custa pouco do plano. Tarefas do modelo gratuito (OpenRouter) ficam só em "gratuito".
+- **Tempo real:** a central soma cada mensagem do `claude -p` enquanto a tarefa roda (sem contar a mesma mensagem duas vezes) e confere com o `result` no fim. Se a tarefa morre antes do `result`, o que já passou pelo stream foi contado.
+- **Zera à meia-noite de Brasília** e o degrau volta a 15%. O contador fica em `predio/dados/limite-uso.json` e os registros (hora, agente, modelo haiku/sonnet/opus, tokens) em `predio/dados/limite-registros.jsonl`; ambos sobrevivem a reinício da central e ficam fora do git.
+- **Limite:** `predio/limite.json` com `limite_base_tokens` (300000, provisório), `percentual_base` (15) e `degrau` (15). Cada degrau vale `limite_base_tokens`: 15% = 300.000, 30% = 600.000, 45% = 900.000.
+- **Ao bater no limite:** tudo para na hora (como o DESLIGAR, matando a árvore de processos) e as tarefas ficam guardadas como pausadas. Aparece um pedido em **Sua mesa**, mesmo com "Pedir aprovação" desligado:
+  - **Continuar até 30%** (45%, 60%...): sobe um degrau, liga a central e retoma as pausadas;
+  - **Parar até amanhã:** segue tudo parado até zerar. Sem resposta em 30 minutos vale esta.
+- À meia-noite o contador zera, o degrau volta a 15% e você escolhe o que retomar pelo **LIGAR**, como sempre.
+
+### Ver o contador e calibrar
+
+```
+node predio/limite.mjs mostrar                       # contador e limite de agora
+node predio/limite.mjs marcar                        # anota o instante "antes" da rodada
+node predio/limite.mjs calibrar <antes> <depois>     # ex.: calibrar 12 15
+```
+
+Para trocar o 300.000 provisório por um número seu:
+
+1. Olhe a porcentagem de uso do plano na tela de uso do Claude e anote (`antes`). Rode `node predio/limite.mjs marcar`.
+2. Rode **só** uma rodada de agentes do prédio.
+3. Olhe a porcentagem de novo (`depois`) e rode `node predio/limite.mjs calibrar <antes> <depois>`.
+
+O comando soma os tokens que o contador registrou desde o `marcar` (sem `marcar`, desde a meia-noite de Brasília), e faz a regra de 3: `tokens_por_1_porcento = tokens / (depois - antes)` e `limite_base_tokens = tokens_por_1_porcento × 15`. Mostra o valor novo e **pede confirmação** (`s`) antes de gravar em `predio/limite.json`.
+
+Cuidados que mudam o resultado:
+
+- **A porcentagem da tela do plano vale por janela, não por dia.** Ela não zera à meia-noite; a janela do plano tem outro horário. O limite do prédio é por dia, a calibração só diz quantos tokens equivalem a 1% da sua janela.
+- **Todo uso do Claude entra nessa porcentagem**, também o chat, outras sessões e este terminal. O contador só vê o prédio. Se você usar o Claude em outro lugar durante a rodada, a porcentagem sobe mais que os tokens contados e o limite sai maior do que deveria. Faça a calibração sem usar o Claude em outro lugar, e prefira uma rodada grande (pelo menos 2 ou 3 pontos de diferença): a tela mostra a porcentagem arredondada.
+- A leitura de cache não entra na conta, e os modelos (haiku, sonnet, opus) pesam diferente no plano; o log guarda o modelo de cada registro para ponderar depois.

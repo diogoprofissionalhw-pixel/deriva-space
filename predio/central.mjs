@@ -14,6 +14,7 @@ import { avaliar, mergeNaMain } from './nucleo/automatico.mjs';
 import { aplicar, criarEstado, diaDe, fotografar, ORQUESTRADOR } from './nucleo/estado.mjs';
 import { Gratis } from './nucleo/gratis.mjs';
 import { Historico } from './nucleo/historico.mjs';
+import { Limite, lerConfig } from './nucleo/limite.mjs';
 import { pendencias } from './nucleo/pendencias.mjs';
 import { curto, mascarar } from './nucleo/resumo.mjs';
 import { Restauracao } from './nucleo/restauracao.mjs';
@@ -110,8 +111,19 @@ const aprovacoes = new Aprovacoes((p) => {
 });
 // modelos gratuitos para as tarefas só de texto; sem chaves ou sem escolha feita, tudo fica no Claude
 const gratis = new Gratis();
+// limite diário de tokens do Claude (todos os agentes juntos); a configuração é lida a cada conta
+const limite = new Limite({ dados: DADOS, configuracao: () => lerConfig(process.env.PREDIO_LIMITE || path.join(PREDIO, 'limite.json')) });
+
+/** Cada mensagem de cada tarefa passa por aqui; ao bater no limite, tudo para na hora. */
+function contarUso(u) {
+  try {
+    if (u.gratis) { limite.registrarGratis(u); return; }
+    if (limite.registrar(u)) estourar();
+  } catch (e) { aviso = `Contador de tokens: ${e.message}`; }
+}
+
 const tarefas = new Tarefas({
-  raiz: RAIZ, dados: DADOS, agentes, urlCentral: URL_CENTRAL, restauracao, gratis,
+  raiz: RAIZ, dados: DADOS, agentes, urlCentral: URL_CENTRAL, restauracao, gratis, aoUsar: contarUso,
   avisar: (texto) => { aviso = texto; },
   aoEncerrar: (t) => {
     aprovacoes.cancelarDaTarefa(t.id);
@@ -139,7 +151,7 @@ function decidirSozinha(p) {
   aprovacoes.decidir(p.id, true, 'automático');
 }
 
-const reuniao = new Reuniao({ raiz: RAIZ, agentes, estado });
+const reuniao = new Reuniao({ raiz: RAIZ, agentes, estado, aoUsar: contarUso });
 let pausadas = [];
 let daAgenda = []; // horários que chegaram durante a reunião
 
@@ -204,6 +216,7 @@ function foto() {
     avisos,
     mural: resumoDoMural(),
     pedidos: aprovacoes.abertos().length,
+    limite: limite.resumo(),
     agenda: agenda.ler().map((i) => ({ id: i.id, nome: i.nome ?? i.id, fluxo: i.fluxo, agente: i.agente, horario: i.horario, dias: i.dias, ativa: i.ativa === true })),
     agentes: agentes.map((a) => a.nome),
     esperandoEmArquivo: { posts: postsEsperando(), prs },
@@ -253,6 +266,22 @@ function daAgendaAgora(item) {
   try { rodarDaAgenda(item); } catch (e) { aviso = `Agenda: ${e.message}`; }
 }
 
+/** Bateu no limite: mesmo caminho do DESLIGAR (mata a árvore de processos), mas guarda as tarefas para retomar. */
+function estourar() {
+  ligada = false;
+  reuniao.encerrar();
+  const paradas = tarefas.interromperTudo('TarefaPausada');
+  pausadas = [];
+  daAgenda = [];
+  limite.estourar(paradas);
+  const r = limite.resumo();
+  aviso = `Limite de ${r.limite.toLocaleString('pt-BR')} tokens atingido: ${paradas.length} tarefa(s) pausada(s). Decida na mesa.`;
+}
+
+function foraDoLimite() {
+  if (limite.bloqueado) throw new Error('O limite diário de tokens foi atingido. Os agentes ficam parados até a meia-noite de Brasília, ou até você escolher continuar na mesa.');
+}
+
 function desligar() {
   ligada = false;
   reuniao.encerrar();
@@ -293,8 +322,19 @@ const ACOES = {
     retomar(voltar);
     daAgenda.splice(0).forEach(daAgendaAgora);
   },
+  '/api/limite/continuar': () => {
+    const voltar = limite.continuar();
+    ligada = true;
+    aviso = `Limite subiu para ${limite.percentual()}%. Central ligada.`;
+    retomar(tarefas.interrompidas().filter((t) => voltar.includes(t.id)));
+  },
+  '/api/limite/parar': () => {
+    limite.pararAteAmanha();
+    aviso = 'Tudo parado até o contador zerar, à meia-noite de Brasília.';
+  },
   '/api/ligar': ({ modo, agente, pedido, ids }) => {
     foraDaReuniao();
+    foraDoLimite();
     const voltar = modo === 'continuar' ? escolhidas(ids) : [];
     if (modo === 'nova') tarefas.nova({ agente, pedido, origem: 'pedido' });
     ligada = true;
@@ -303,6 +343,7 @@ const ACOES = {
   },
   '/api/continuar': ({ ids }) => {
     foraDaReuniao();
+    foraDoLimite();
     if (!ligada) throw new Error('A central está desligada.');
     aviso = '';
     retomar(escolhidas(ids ?? []));
@@ -315,12 +356,14 @@ const ACOES = {
   },
   '/api/nova': ({ agente, pedido }) => {
     foraDaReuniao();
+    foraDoLimite();
     if (!ligada) throw new Error('A central está desligada.');
     tarefas.nova({ agente, pedido, origem: 'pedido' });
   },
   '/api/agenda': ({ id, ativa }) => agenda.ativar(id, ativa),
   '/api/rodar': ({ id }) => {
     foraDaReuniao();
+    foraDoLimite();
     if (!ligada) throw new Error('A central está desligada.');
     const item = agenda.ler().find((i) => i.id === id);
     if (!item) throw new Error('Tarefa agendada não encontrada.');
@@ -496,6 +539,8 @@ const seguro = (fn) => () => { try { fn(); } catch (e) { console.error(e.message
 setInterval(seguro(publicar), 700);
 setInterval(seguro(() => {
   aprovacoes.vencer();
+  limite.vencer(); // 30 minutos sem resposta: vale "Parar até amanhã"
+  if (limite.virouDia()) aviso = 'Novo dia: o contador de tokens zerou. Use o LIGAR para escolher o que retomar.';
   if (!ligada) return;
   for (const item of agenda.devidas()) {
     if (reuniao.aberta) daAgenda.push(item);

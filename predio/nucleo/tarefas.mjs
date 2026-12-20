@@ -9,6 +9,7 @@ import { ORQUESTRADOR } from './estado.mjs';
 import { FECHO } from './historico.mjs';
 import { semChaves } from './gratis.mjs';
 import { anotarFamilia, matarFamilia } from './processos.mjs';
+import { UsoDoStream } from './limite.mjs';
 import { REGRAS } from './regras.mjs';
 import { curto, mascarar } from './resumo.mjs';
 
@@ -46,8 +47,8 @@ export function pluginsDeMotion(base = path.join(homedir(), '.claude', 'plugins'
 }
 
 export class Tarefas {
-  constructor({ raiz, dados, agentes, urlCentral, aoEncerrar, restauracao, gratis, avisar = () => {} }) {
-    Object.assign(this, { raiz, dados, agentes, urlCentral, aoEncerrar, restauracao, gratis, avisar });
+  constructor({ raiz, dados, agentes, urlCentral, aoEncerrar, restauracao, gratis, avisar = () => {}, aoUsar = () => {} }) {
+    Object.assign(this, { raiz, dados, agentes, urlCentral, aoEncerrar, restauracao, gratis, avisar, aoUsar });
     this.gratuitas = new Map(); // id → AbortController das que estão num modelo gratuito
     this.arquivo = path.join(dados, 'tarefas.json');
     this.vivas = new Map();
@@ -162,6 +163,7 @@ export class Tarefas {
         if (this.gratuitas.get(t.id) !== controle) return;
         this.gratuitas.delete(t.id);
         for (const arq of r.arquivos) this.evento(t, 'PostToolUse', { f: 'Write', d: arq, arq });
+        this.contarGratis(t, t.agente, r.modelos);
         Object.assign(t, { status: 'concluida', fim: Date.now(), resultado: curto(r.resumo, 400) });
         this.fotoDepois(t);
         const texto = `TÍTULO: ${r.titulo}\nRESUMO: ${r.resumo}\nPROBLEMAS: nenhum\nSITUAÇÃO: concluída`;
@@ -193,6 +195,7 @@ export class Tarefas {
       const r = await this.gratis.executar(agente, { raiz: this.raiz, pedido: t.pedido + material, sinal: viva.controle.signal });
       for (const arq of r.arquivos) this.evento(t, 'PostToolUse', { f: 'Write', d: arq, arq });
       viva.gratis.push(...r.modelos);
+      this.contarGratis(t, agente, r.modelos);
       return { feito: true, resumo: r.resumo, arquivos: r.arquivos, modelo: r.modelos[0].modelo };
     } catch (e) {
       const motivo = curto(e.message, 220);
@@ -200,6 +203,11 @@ export class Tarefas {
       if (e.limite) viva.limite = true;
       return { feito: false, motivo };
     }
+  }
+
+  /** Tokens de modelo gratuito: contados à parte, nunca no limite. */
+  contarGratis(t, agente, modelos) {
+    for (const m of modelos ?? []) this.aoUsar({ gratis: true, agente, tarefa: t.id, modelo: m.modelo, tokens: m.tokens });
   }
 
   materialDe(arquivos) {
@@ -226,6 +234,8 @@ export class Tarefas {
       ...(t.agente ? ['--agent', t.agente] : []),
       ...(retomando ? ['--resume', t.sessao] : ['--session-id', t.sessao]),
       '--output-format', 'stream-json', '--verbose',
+      // com isto cada mensagem traz a saída final: o limite é conferido durante a tarefa, não só no fim
+      '--include-partial-messages',
       '--permission-mode', 'default',
       // só as regras do projeto: um "permitir sempre" pessoal não pode pular a mesa; sem conectores
       '--setting-sources', 'project',
@@ -249,7 +259,7 @@ export class Tarefas {
     const filho = spawn(falso ? process.execPath : 'claude', args, {
       cwd: this.raiz, env, stdio: ['pipe', 'pipe', 'pipe'], windowsHide: true, detached: process.platform !== 'win32',
     });
-    const viva = { filho, segredo, familia: new Map(), resto: '', erros: '', retomando, controle: new AbortController(), gratis: [], voltas: [] };
+    const viva = { filho, segredo, familia: new Map(), resto: '', erros: '', retomando, controle: new AbortController(), gratis: [], voltas: [], uso: new UsoDoStream(t.agente ?? 'conversa livre') };
     this.vivas.set(t.id, viva);
     t.pid = filho.pid;
 
@@ -263,6 +273,7 @@ export class Tarefas {
       for (const l of linhas) {
         try {
           const m = JSON.parse(l);
+          for (const u of viva.uso.alimentar(m)) this.aoUsar({ ...u, tarefa: t.id });
           if (m.type === 'result') {
             viva.resultado = m.result ?? m.subtype;
             viva.falhou = m.is_error === true;

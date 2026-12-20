@@ -198,8 +198,32 @@ export function criarCentral() {
       erro && el('div', { className: 'alerta', textContent: erro }),
     );
 
+    const lim = central.limite;
+    const numero = (x) => x.toLocaleString('pt-BR');
+    const barra = id('barra-limite');
+    barra.className = lim.percentual >= 100 ? 'vermelha' : lim.percentual >= 80 ? 'amarela' : '';
+    preencher(barra,
+      el('div', { className: 'linha' },
+        el('span', { textContent: `Hoje: ${numero(lim.total)} de ${numero(lim.limite)} tokens (${lim.percentual}%) · degrau ${lim.degrau}%${lim.parado ? ' · PARADO' : ''}` }),
+        el('span', { className: 'fraco', textContent: `gratuito: ${numero(lim.gratis)} tokens` }),
+      ),
+      el('div', { className: 'trilho' }, el('div', { className: 'enchimento', style: `width:${Math.min(100, lim.percentual)}%` })),
+      el('details', {},
+        el('summary', { textContent: `Por agente (leitura de cache, fora do limite: ${numero(lim.leitura)})` }),
+        el('div', { className: 'detalhe-limite' }, ...(lim.agentes.length
+          ? lim.agentes.map((a) => el('div', {}, el('span', { textContent: nomeDe(a.nome) }), el('span', { textContent: numero(a.tokens) })))
+          : [el('div', { className: 'fraco', textContent: 'Nenhum uso hoje.' })])),
+      ),
+    );
+
     const emArquivo = central.esperandoEmArquivo;
     const cartoes = [
+      ...(lim.pedido ? [el('div', { className: 'cartao esperando' },
+        el('strong', { textContent: '⚠ Limite diário de tokens atingido' }),
+        el('div', { textContent: `${numero(lim.total)} de ${numero(lim.limite)} tokens. Os agentes foram parados e ficam guardados para continuar. Sem resposta até ${new Date(lim.pedido.expira).toLocaleTimeString('pt-BR')}, vale "Parar até amanhã".` }),
+        el('button', { className: 'ligar', textContent: `Continuar até ${lim.proximoDegrau}%`, disabled: bloqueado, onclick: () => agir('/api/limite/continuar', {}) }),
+        el('button', { className: 'desligar', textContent: 'Parar até amanhã', disabled: bloqueado, onclick: () => agir('/api/limite/parar', {}) }),
+      )] : []),
       ...pedidos.map((p) => el('div', { className: 'cartao esperando' },
         el('strong', { textContent: nomeDe(p.agente ?? 'orquestrador') }),
         el('div', { textContent: p.ferramenta === 'Pedido' ? 'pede a sua aprovação para:' : p.ferramenta === 'PushNaMain' ? '⚠ quer fazer push na main:' : p.ferramenta === 'MergeNaMain' ? '⚠ quer fazer merge na main:' : `quer usar ${p.ferramenta}:` }),

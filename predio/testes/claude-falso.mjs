@@ -22,6 +22,27 @@ if (args.includes('--system-prompt')) {
       ? 'Comecei a tarefa, mas tive um problema: ela parou no meio e precisa ser refeita.'
       : 'Cuidei da minha tarefa de hoje e deixei o resultado pronto para você conferir.']))));
   } else json('Fiz o que estava no meu registro de hoje. O detalhe principal está no arquivo da minha pasta.');
+} else if (pedido.includes('gastar') && !args.includes('--resume')) {
+  // "gastar N": uma mensagem principal (repetida em duas linhas, como o stream real), um subagente e o result.
+  // Total que conta no limite: 10 + (100) + N + 2 + 30 + 50 = N + 192; leitura de cache: 1000 (não conta).
+  const N = Number(/gastar (\d+)/.exec(pedido)[1]);
+  const linha = (o) => console.log(JSON.stringify(o));
+  const uso = (e, s, c, l) => ({ input_tokens: e, output_tokens: s, cache_creation_input_tokens: c, cache_read_input_tokens: l });
+  linha({ type: 'system', subtype: 'task_started', tool_use_id: 'toolu_1', subagent_type: 'roteirista' });
+  linha({ type: 'stream_event', parent_tool_use_id: null, event: { type: 'message_start', message: { id: 'msg_A', model: 'claude-haiku-5-5', usage: uso(10, 5, N, 1000) } } });
+  for (let i = 0; i < 2; i++) linha({ type: 'assistant', parent_tool_use_id: null, message: { id: 'msg_A', model: 'claude-haiku-5-5', usage: uso(10, 5, N, 1000) } });
+  linha({ type: 'stream_event', parent_tool_use_id: null, event: { type: 'message_delta', usage: uso(10, 100, N, 1000) } });
+  linha({ type: 'assistant', parent_tool_use_id: 'toolu_1', message: { id: 'msg_B', model: 'claude-sonnet-5-5', usage: uso(2, 30, 50, 0) } });
+  anotar({ gastou: true });
+  if (pedido.includes('dormir')) {
+    setInterval(() => {}, 1000);
+  } else {
+    linha({ type: 'result', is_error: false, result: 'gastei', modelUsage: {
+      'claude-haiku-5-5': { inputTokens: 10, outputTokens: 100, cacheCreationInputTokens: N, cacheReadInputTokens: 1000 },
+      'claude-sonnet-5-5': { inputTokens: 2, outputTokens: 30, cacheCreationInputTokens: 50, cacheReadInputTokens: 0 },
+    } });
+    process.exit(0);
+  }
 } else if (pedido.includes('dormir') || args.includes('--resume')) {
   if (pedido.includes('dormir')) {
     // um "servidor" deixado rodando, como um teste de jogo faria

@@ -49,6 +49,18 @@
   #selo-modo { position: absolute; top: 52px; left: 50%; transform: translateX(-50%); width: max-content; max-width: 92%; text-align: center; padding: 7px 16px; border-radius: 20px; font-weight: 700; pointer-events: none; border: 2px solid #46c98c; background: #12351f; color: #c9f7de; }
   #selo-modo.sozinha { font-size: 17px; border-color: #ffd08a; background: #b35f00; color: #fff; box-shadow: 0 4px 20px #0008; }
   #selo-modo[hidden] { display: none; }
+  #barra-limite { position: absolute; top: 0; left: 0; right: 0; z-index: 7; background: #131a2cf2; border-bottom: 1px solid #2c3a5e; padding: 5px 12px; font-weight: 600; }
+  #barra-limite .linha { align-items: center; }
+  #barra-limite .trilho { height: 5px; margin-top: 4px; border-radius: 3px; background: #253150; overflow: hidden; }
+  #barra-limite .enchimento { height: 100%; background: #46c98c; }
+  #barra-limite.amarela { border-bottom-color: #f0c533; background: #3a3210f2; }
+  #barra-limite.amarela .enchimento { background: #f0c533; }
+  #barra-limite.vermelha { border-bottom-color: #e2504c; background: #4a1414f2; }
+  #barra-limite.vermelha .enchimento { background: #e2504c; }
+  #barra-limite summary { cursor: pointer; font-weight: 400; color: #8393b8; margin-top: 3px; }
+  #barra-limite .detalhe-limite { max-height: 40vh; overflow-y: auto; font-weight: 400; }
+  #barra-limite .detalhe-limite div { display: flex; justify-content: space-between; gap: 12px; }
+  #faixa { top: 74px; } #selo-modo { top: 112px; }
   main.sozinha::after { content: ''; position: absolute; inset: 0; border: 6px solid #ff9d1f; pointer-events: none; }
   #automaticas { max-height: 220px; overflow-y: auto; }
   #automaticas .comando { font: 12px Consolas, monospace; overflow-wrap: anywhere; max-height: 54px; overflow: hidden; }
@@ -112,6 +124,7 @@
   <div id="filtros"></div>
 </aside>
 <main>
+  <div id="barra-limite"></div>
   <canvas id="cena"></canvas>
   <div id="selo-modo" hidden></div>
   <div id="faixa" hidden></div>
