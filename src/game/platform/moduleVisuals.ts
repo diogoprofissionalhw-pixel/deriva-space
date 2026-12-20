@@ -7,6 +7,7 @@ import { tecFlame } from '../resources/tecPack';
 import { buildFlame } from './flameFx';
 import { buildCargoChest, CARGO_LOOKS } from '../resources/cargoChest';
 import { buildAlgaeTank } from './algaeTank';
+import { buildHelmVisual } from './helmVisual';
 
 const CELL = 2.4;
 const BASE = -CELL / 2; // módulos ficam apoiados no piso da célula de baixo
@@ -65,6 +66,7 @@ function screenTexture(color: string) {
 export function buildModuleVisual(type: ModuleId, glow: THREE.MeshStandardMaterial): THREE.Group {
   if (type === 'rede') return buildNetVisual(glow);
   if (type === 'fosso') return buildPitVisual(glow);
+  if (type === 'leme') return buildHelmVisual(glow);
   const def = MODULES[type];
   const g = new THREE.Group();
   const body = std(def.cor, 0.35, 0.5);
@@ -221,31 +223,6 @@ export function buildModuleVisual(type: ModuleId, glow: THREE.MeshStandardMateri
       const core = add(mesh(new THREE.SphereGeometry(0.28, 20, 12), glow), 0, 1.35, 0);
       for (const sx of [-1, 1]) add(mesh(new THREE.CylinderGeometry(0.06, 0.06, 0.8), dark), sx * 0.62, 0.95, 0);
       g.userData.animate = (t: number, e: number) => { ring.rotation.y = t * 0.6; ring2.rotation.y = t * 0.6; core.scale.setScalar(1 + 0.2 * Math.sin(t * 9) * e); };
-      break;
-    }
-    case 'leme': {
-      add(mesh(new THREE.CylinderGeometry(0.22, 0.38, 0.8, 14), dark), 0, 0.5, 0);
-      const desk = add(mesh(new RoundedBoxGeometry(1.1, 0.12, 0.6, 2, 0.04), body), 0, 0.98, 0.05);
-      desk.rotation.x = -0.45;
-      const holo = add(mesh(new THREE.PlaneGeometry(0.9, 0.35), std(0x000000, 0, 0.3, { emissive: 0xffffff, emissiveMap: screenTexture('#00e5ff'), emissiveIntensity: 1.3, transparent: true, opacity: 0.9 })), 0, 1.05, 0.08);
-      holo.rotation.x = -0.45;
-      // roda do leme virada para quem pilota (+Z)
-      const wheel = new THREE.Group();
-      add(wheel, 0, 1.22, 0.42);
-      wheel.rotation.x = -0.45;
-      const rim = mesh(new THREE.TorusGeometry(0.32, 0.035, 10, 32), std(0xc9a46a, 0.6, 0.35));
-      wheel.add(rim);
-      for (let i = 0; i < 6; i++) {
-        const spoke = mesh(new THREE.CylinderGeometry(0.02, 0.02, 0.64), dark);
-        spoke.rotation.z = (i / 6) * Math.PI;
-        wheel.add(spoke);
-        const knob = mesh(new THREE.SphereGeometry(0.035, 8, 6), std(0xc9a46a, 0.6, 0.35));
-        knob.position.set(Math.cos((i / 6) * Math.PI * 2) * 0.38, Math.sin((i / 6) * Math.PI * 2) * 0.38, 0);
-        wheel.add(knob);
-      }
-      wheel.add(mesh(new THREE.CylinderGeometry(0.06, 0.06, 0.08, 12), glow).rotateX(Math.PI / 2));
-      g.userData.wheel = wheel;
-      g.userData.animate = (t: number) => { holo.material.opacity = 0.75 + 0.2 * Math.sin(t * 3); wheel.rotation.z = (g.userData.steer ?? 0) * 1.2; };
       break;
     }
     case 'propulsor': {
