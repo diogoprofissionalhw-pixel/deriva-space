@@ -222,3 +222,91 @@ Registro de estilo por vídeo. "Funcionou" só com dados ou avaliação do dono.
 - Reserva: motion-tipografia-cinetica na versão contida (a mesma de 2026-12-12-planetas: texto #F2F2F2 sobre as cenas em tela cheia, Bebas Neue, um único shake). Só entra se o dono, depois de ver os quadros de teste, recusar a colagem. Como a colagem foi pedida por ele, a troca exige a palavra dele, não a do analista nem a do produtor.
 - Resultado: pendente
 - Lições: (a preencher após avaliação do dono ou dados)
+
+## 2026-12-20 · co-op · "Quatro na mesma plataforma." (mini 15 s, só animação)
+
+- Slug: 2026-12-20-coop-mini
+- Registro: 2026-12-20 (etapa 2, analista-skills-video). Briefing em `calendario.md`, seção "2026-12-20 - co-op, mini vídeo de 15 s só animação".
+- Pedido do dono: 15 s, sem capturas, com uma skill de motion "diferente sem ser o neon e outros que você já usou".
+- Tipo de vídeo: só animação. O isométrico é o vídeo inteiro. Sem prints, gravações, imagens de `marketing/cenas/`, renders, modelos 3D ou ícones do jogo.
+- Skill de motion: motion-isometrico
+- Por que é diferente: não é `motion-neon-glitch` (proibida pelo dono) nem nenhuma das já usadas (`motion-tipografia-cinetica` em 12-12 e 12-13, `motion-flat-infografico` em 12-12 info e 12-14, `motion-colagem-papel` em 12-15 e 12-16). Ela só tinha aparecido como reserva (12-14) e nunca foi usada. Disponibilidade conferida: a ferramenta Skill carregou `motion-isometrico` e `motion-minimal-corporativo`, as duas candidatas, e só elas.
+- Motivo: a skill foi feita para "ecossistemas e integrações": objetos ligados por caminhos com pacotes correndo entre eles. É exatamente o roteiro: quatro jogadores numa base comum, cada um com o seu inventário, e um item que vai de um ao outro pelo baú. As peças que caem e montam em cascata fazem o gancho "uma placa vira quatro" sem precisar de explicação. A câmera fixa e o cenário único servem bem a 15 s, porque o público não precisa se reorientar a cada cena. Candidata avaliada e descartada como principal: motion-minimal-corporativo. Ela pede cenas de 4 a 7 s (não cabem 5 cenas em 15 s), 40% da tela vazia, texto à esquerda e nada que pule, e "quatro jogadores chegando" perde a energia de convite que o objetivo pede (marcar amigos).
+- Cuidado herdado de 12-14: blocos genéricos, não os módulos do jogo. A plataforma é uma laje 2x2 lisa, sem grade, guarda-corpo, coluna de oxigênio, película, propulsor, cabos ou máquinas.
+- Adaptação da skill ao briefing:
+  - Fundo escuro de espaço no lugar do "fundo liso claro", para o perfil manter a mesma cara dos vídeos sem capturas. Os blocos continuam com os 3 tons da skill (topo claro, esquerda médio, direita escuro) e sombra suave no chão.
+  - Sem glow, sem brilho, sem falha digital, sem gradiente na tela: é o que separa este vídeo do neon.
+  - Overshoot (easeOutBack) só nos objetos. O texto entra com fade + subida curta, sem quique, para ler rápido num vídeo de 15 s.
+- Orientações ao produtor-video:
+  - Paleta (nenhuma outra cor):
+    - Fundo #0B0E17, liso. No máximo 12 pontinhos #8A93A6 de 2 px como estrelas, fixos.
+    - Laje da plataforma: topo #3A4459, lado esquerdo #2A3242, lado direito #1C2230, aresta de 2 px #4E5A73 no topo. As 4 placas são iguais.
+    - Jogadores, 3 tons cada (topo / esquerda / direita):
+      - J1 coral: #FF8A7E / #FF6B5C / #C94E42
+      - J2 amarelo: #FFD978 / #FFC94A / #C99A2E
+      - J3 azul: #7DBBFF / #4FA3FF / #2F77C4
+      - J4 lilás: #CBADFF / #B48CFF / #8562C9
+    - Jogador "apagado" (antes de acender): #8A93A6 / #6B7385 / #4E5566.
+    - Baú: #C9CFDA / #9AA3B3 / #6E7787, faixa da tampa #4E5566.
+    - Sombras: elipse preta a 35%, sempre deslocada para baixo e à direita.
+    - Texto #F2F2F2; rótulos secundários #8A93A6; plaquinhas com fundo #161B27 e borda de 2 px #4E5A73.
+    - Turquesa #3FE0C5 só no título DERIVA do fecho (marca da série).
+  - Projeção e luz: isométrica verdadeira (eixos a 30°), tudo desenhado por uma função iso(x,y,z) → (px,py). Uma unidade = 200 px de lado. A laje 2x2 fica com cerca de 693 px de largura e 400 px de altura no topo, com espessura de 0,25 unidade (50 px). Centro do topo da laje em (540, 1000). A luz vem sempre de cima e da esquerda, igual em todas as cenas. A ordem de desenho é de trás para frente por x+y, depois por z: jogadores das placas de trás antes da laje da frente, e balões por último.
+  - Figuras (bonecos genéricos, não o avatar do jogo):
+    - Jogador: um cilindro de corpo (cerca de 110 px de altura na tela) com uma esfera de cabeça, sem visor, rosto, capacete, antena ou lanterna. A mochila é uma caixinha isométrica nas costas, na cor do jogador.
+    - Os 4 bonecos têm o mesmo desenho e só mudam de cor. Cada um fica no centro da sua placa.
+    - Baú: caixa isométrica 0,5 x 0,35 x 0,3 unidade com tampa que gira para abrir, no ponto onde as 4 placas se encontram.
+    - Item: um cubinho isométrico de 0,12 unidade, na cor do jogador que o carrega.
+    - Nada de planetas, criaturas, ferramentas, HUD ou menus.
+  - Tipografia: Inter (OFL), uma só família, pesos ExtraBold e SemiBold.
+    - Títulos em ExtraBold de 84 a 92 px, centralizados (a cena isométrica é simétrica), até 2 linhas, com entrelinha de 1,1.
+    - Contador em ExtraBold de 160 px.
+    - Números nas plaquinhas em SemiBold de 44 px.
+    - DERIVA em ExtraBold de 170 px, com tracking de +6%.
+    - "Co-op até 4" em SemiBold de 56 px; CTA em SemiBold de 52 px.
+    - Nada abaixo de 40 px.
+    - Quebras: "Quatro na mesma" / "plataforma."; "Até 4 jogadores" / "por sala"; "Cada um com o" / "seu inventário"; "Troquem pelo baú." em uma linha; "Marque quem jogaria" / "com você".
+    - Conferir no render: Ú (baú), É (até), Á (inventário), Ê (você) e os pontos finais.
+  - Layout fixo (a laje nunca muda de lugar até o fecho):
+    - Faixa A, títulos: y 260-470.
+    - Palco isométrico (laje, bonecos, balões): y 560-1400.
+    - Faixa B, contador e notas: y 1460-1650.
+    - Nada importante abaixo de y=1670.
+    - Balões dos inventários: 130 x 84 px, com ponta para baixo, 30 px acima da cabeça de cada boneco. Os de trás ficam mais altos, e nenhum balão cobre outro.
+  - Ritmo e movimento por cena (30 fps):
+    - 0-2,5 s, gancho:
+      - Uma placa única cai de y≈200 até o lugar em 0-0,4 s (easeOutBack, s≈1,4), com a sombra crescendo junto.
+      - Em 0,45-0,8 s ela se parte nas 4 placas, que se afastam 14 px pelas juntas (easeOutCubic).
+      - Os 4 bonecos caem cada um na sua placa em cascata de 4 quadros, a partir de 0,8 s (easeOutBack), ainda apagados.
+      - O título entra no quadro 6 (fade + subida de 24 px, 0,3 s, easeOutCubic) e está legível em 0,5 s.
+    - 2,5-6 s, até 4:
+      - Os bonecos acendem na ordem J1, J2, J3, J4, a cada 0,3 s a partir de 2,7 s. Cada um faz um pulinho de 14 px (easeOutBack, 0,3 s) e passa do cinza para a sua cor.
+      - A cada boneco aceso, o contador na faixa B troca de 1 para 2, 3 e 4. Cada número entra com subida por máscara de 0,15 s e fica no 4 a partir de 3,6 s.
+      - Opcional: uma plaquinha "anfitrião" (40 px, #8A93A6) sobre J1, só nesta cena. É fato (anfitrião + 3 convidados).
+    - 6-10,5 s, cada um com a sua mochila:
+      - As mochilas crescem 1,0 → 1,25 → 1,0 em cascata de 4 quadros.
+      - Logo em seguida saem os balões (pop easeOutBack, 0,35 s, cascata de 4 quadros). Cada balão tem um cubinho na cor do dono e um número diferente: J1 12, J2 5, J3 30, J4 8.
+      - Todos ficam na tela a partir de 7,0 s, ou seja, 3,5 s parados.
+    - 10,5-12,5 s, troca:
+      - Os balões de J3 e J4 descem para 35% de opacidade. Os de J1 e J2 ficam.
+      - O baú sobe do chão no centro em 10,55-10,85 s (easeOutBack).
+      - Um cubinho coral sai de J1 por um caminho tracejado (dash 16/12, #8A93A6, desenhado em 0,25 s) até o baú em 10,9-11,3 s (easeInOutCubic). O balão de J1 muda de 12 para 11.
+      - A tampa abre e fecha em 11,3-11,5 s. O cubinho sai do baú até J2 em 11,5-11,9 s, e o balão de J2 muda de 5 para 6 com um pop curto.
+      - O título já está parado desde 10,8 s (1,7 s parado).
+    - 12,5-15 s, fecho:
+      - Saem os títulos e os balões em 5 quadros.
+      - A laje com os 4 bonecos e o baú encolhe para 0,6 e sobe até o centro y≈930 em 12,5-13,0 s (easeInOutCubic). É o zoom suave da skill, e a câmera continua fixa.
+      - DERIVA em turquesa na faixa A, de 12,7 a 13,0 s: fade + escala 1,08 → 1,0, sem quique.
+      - "Co-op até 4" em y≈1260 a 12,9 s, e o CTA em 2 linhas em y 1400-1560 a 13,05 s, os dois com fade + subida de 24 px.
+      - Tudo parado a partir de 13,3 s (1,7 s parado até 15,0 s).
+      - Total: 15,0 s exatos.
+  - Transições: nenhum corte e nenhuma tela cheia. É um cenário só, e as cenas mudam pela troca do título (o antigo sai em 5 quadros, o novo entra com fade + subida) e pelo que os bonecos fazem. Sem pan lateral (não há "outro bairro" em 15 s), sem wipe, sem glitch, sem flash.
+  - Áudio: sons sintetizados originais (um "toc" seco grave quando a laje cai, um clique curto por pop de boneco e de balão, um "plim" quando cada boneco acende, um deslize curto no caminho do baú e um clique da tampa) ou trilha muda. Avisar no `.md` do vídeo qual foi usado. Sem trilha de terceiros.
+  - Técnica:
+    - Python (Pillow/cairo) ou canvas capturado quadro a quadro, como função do tempo t, com easing explícito e semente fixa.
+    - 30 fps, 1080x1920, H.264, yuv420p, -preset veryfast, CRF 18. Um arquivo por cena, com as transições dentro do arquivo, juntados com concat -c copy. Áudio com -c:v copy.
+    - Antes do render completo, gerar quadros em tamanho real em 0,9 s (gancho com os bonecos caindo), 4,0 s (4 acesos e o contador 4), 8,0 s (cena mais cheia: 4 balões) e 11,7 s (cubinho a caminho de J2).
+    - Nesses quadros, conferir a ordem de sobreposição (boneco de trás atrás da laje da frente, balões sem se cobrir), a sombra sempre no mesmo lado, a área segura (y 250-1670), os acentos e se nada parece módulo, avatar ou tela do jogo.
+- Reserva: motion-minimal-corporativo adaptada ao escuro, com fundo #0B0E17, texto #F2F2F2 alinhado à esquerda em grid, turquesa só no DERIVA, linhas finas que se estendem sob os títulos, quatro ícones lineares de jogador em linha, fade + deslize de 20-40 px com easeInOutCubic e fade cruzado. Para caber em 15 s, ficam só 3 cenas (gancho + até 4, inventários + baú, fecho), com cerca de 5 s cada. Ela também é diferente de neon e das já usadas. Usar se o isométrico parecer brinquedo ou cheio demais para 15 s.
+- Resultado: **não funcionou, nota 4/10** (avaliação pedida pelo dono em 2026-12-20). Cumpriu as regras, mas não vende o jogo.
+- Lições (detalhe em `marketing/LICOES_AVALIACOES.md`): bonecos genéricos sem nada do Deriva; abertura parada e título apagado; vendeu "inventário separado" em vez da aventura em grupo; cubo mudou de cor na troca e a "troca" foi só entrega; terço de baixo vazio e palco encolhido no fecho; cara de slides; CTA sem destino; só cliques, sem trilha. Se o isométrico voltar: desenhar a plataforma do Deriva (propulsor, película) e um planeta, montar peça por peça com movimento constante, palco ocupando a tela toda.

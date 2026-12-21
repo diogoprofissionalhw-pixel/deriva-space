@@ -45,6 +45,7 @@ No topo do roteiro, repita a linha `Tipo de vídeo:` do briefing e não peça na
 
 ## Regras
 
+- **Antes de escrever, leia `marketing/LICOES_AVALIACOES.md`** e escreva o roteiro para nota 8: elemento do Deriva já no primeiro quadro, gancho com ação (não cena parada), a experiência de jogar como mensagem central (não ficha técnica), algo grande mudando a cada 1–2 s, tela cheia, lógica visual sem furo (cores e quantidades batem), CTA com destino e trilha de fundo. No fim do roteiro, uma seção "Checagem das lições" dizendo como cada regra foi atendida.
 - Só o que existe no jogo hoje (confira no código com Grep, só leitura). Hydra ainda não tem criaturas.
 - Português do Brasil, tom solitário e de sobrevivência; até ~7 palavras por cartela.
 - **Nada é publicado nem alterado no jogo sem aprovação explícita do dono.** Você só escreve em `marketing/roteiros/`.

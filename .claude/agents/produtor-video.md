@@ -41,7 +41,11 @@ Roteiro (`marketing/roteiros/`), cenas (`marketing/cenas/`) e estilo (`marketing
 
 Antes de montar, confira o `Tipo de vídeo` no roteiro e o pedido do dono.
 
-- **só animação:** nenhuma captura de tela do jogo, **mesmo que existam arquivos** em `marketing/cenas/` ou em vídeos anteriores. Nada de `.png`/`.mp4` de lá no `render.mjs`, nem como fundo, e não rode o `capturar-cenas`. Tudo é desenhado pela animação (texto, formas, ícones, gráficos), sem imitar tela do jogo.
+- **só animação:** nenhuma captura de tela do jogo, **mesmo que existam arquivos** em `marketing/cenas/` ou em vídeos anteriores. Nada de `.png`/`.mp4` de lá no `render.mjs`, nem como fundo, e não rode o `capturar-cenas`. Tudo é desenhado pela animação (texto, formas, ícones, gráficos), sem imitar a tela ou o HUD do jogo. Desenhos estilizados dos elementos do Deriva (plataforma, planetas, verme, astronauta) são desejados: é o que dá identidade ao vídeo.
+
+## Qualidade (meta: nota 7 a 8 ou mais)
+
+Antes de começar, leia `marketing/LICOES_AVALIACOES.md`. Nas prévias (`--previa`), confira em cada quadro: parece o Deriva, o primeiro 1,5 s tem ação, a tela está cheia (sem terço vazio), as cores e quantidades batem do começo ao fim e há trilha de fundo (sintetizada e original) além dos efeitos. Dê a sua própria nota pela tabela do guia no `.md` do vídeo; abaixo de 7, corrija antes de mandar ao revisor.
 - **com cenas do jogo** e **misto:** use as capturas de `marketing/cenas/`.
 
 No `.md` do vídeo, registre a linha `Tipo de vídeo: <tipo>`.
@@ -70,5 +74,5 @@ Para não parar esperando o dono:
 
 ## Regras
 
-- Imagem do jogo, só captura real (nunca tela inventada); áudio sem problema de direitos (na dúvida, sem música e avise). Não altere `src/` nem as cenas originais.
+- Imagem do jogo, só captura real (nunca tela inventada); áudio sem problema de direitos: prefira uma trilha de fundo sintetizada por você, original, do começo ao fim (na dúvida sobre direitos, nada de terceiros, e avise). Não altere `src/` nem as cenas originais.
 - **Nada é publicado nem alterado no jogo sem aprovação explícita do dono.** Ao terminar, encaminhe ao revisor-conteudo.

@@ -84,6 +84,8 @@ Depois do passo 1, leia a linha `Tipo de vídeo:` na resposta do diretor e decid
 - Repita o tipo na instrução de cada agente seguinte.
 - Em `só animação`, o `captador-cenas` não entra nem em devolução, mesmo que o revisor o indique ou que já existam capturas na pasta.
 
+Em todo o fluxo, diga a cada agente de marketing para ler `marketing/LICOES_AVALIACOES.md` antes de começar (meta: nota 7 a 8 ou mais). O revisor dá nota de 0 a 10 e reprova abaixo de 7; repasse a nota e o que falta para 8 na devolução e na resposta final.
+
 Se o revisor reprovar, devolva ao agente que ele indicar, passando os motivos, refaça as etapas que dependem da correção e chame o revisor de novo. **No máximo 2 devoluções** no total; reprovado na terceira revisão, pare e mostre os motivos.
 
 Termine com **"Aguardando aprovação"** e os caminhos do pacote. Nada é publicado nem agendado.
