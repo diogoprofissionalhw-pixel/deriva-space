@@ -1,37 +1,7 @@
-// Um agente: boneco procedural, placa com o nome, balão de estado e as animações.
+// Um agente: boneco procedural, balão de estado e as animações (o nome aparece ao passar o mouse).
 import * as THREE from 'three';
 import { acessorio, aparenciaDe, cabelo, oculos, roupa } from './aparencia.js';
 import { caixaR as caixa, peca, mat, texturaTexto, ESFERA } from './kit.js';
-import { nomeDe } from './textos.js';
-
-const FONTE = 44;
-
-/** Nome em até duas linhas. O tamanho na tela é ajustado a cada quadro pela câmera. */
-function placa(nome) {
-  const palavras = nome.split(' ');
-  const linhas = palavras.length > 1 ? [palavras.slice(0, -1).join(' '), palavras.at(-1)] : [nome];
-  const medir = document.createElement('canvas').getContext('2d');
-  medir.font = `700 ${FONTE}px system-ui`;
-  const w = Math.ceil(Math.max(...linhas.map((l) => medir.measureText(l).width))) + 20;
-  const h = linhas.length * 50 + 10;
-  const s = new THREE.Sprite(new THREE.SpriteMaterial({
-    map: texturaTexto(w, h, (g) => {
-      g.fillStyle = 'rgba(10,15,30,.88)';
-      g.beginPath();
-      g.roundRect(0, 0, w, h, 14);
-      g.fill();
-      g.font = `700 ${FONTE}px system-ui`;
-      g.fillStyle = '#fff';
-      g.textAlign = 'center';
-      g.textBaseline = 'middle';
-      linhas.forEach((l, i) => g.fillText(l, w / 2, 31 + i * 50));
-    }),
-  }));
-  s.center.set(0.5, 0);
-  s.renderOrder = 5;
-  s.userData.pixels = [w, h];
-  return s;
-}
 
 const BALOES = { '?': '#e8941a', '!': '#d8403c', z: '#5b6b99', '⇢': '#2f9e8f' };
 const balaoMats = new Map();
@@ -107,9 +77,6 @@ export class Pessoa {
     this.papel = caixa(this.bracos[1], [0.3, 0.36, 0.03], [-0.04, -0.6, 0.14], mat(0xffffff, { emissive: 0x666666 }));
     this.objeto = tipoAcessorio ? acessorio(tipoAcessorio) : null;
 
-    this.placa = placa(nomeDe(id));
-    this.placa.position.y = 2.02;
-    this.raiz.add(this.placa);
     this.balao = new THREE.Sprite(balaoMat('z'));
     this.balao.scale.set(0.7, 0.7, 1);
     this.balao.position.set(0.75, 1.55, 0.3);
@@ -127,15 +94,6 @@ export class Pessoa {
     this.pose = 'cafe';
     this.frente = 0;
     this.raiz.traverse((o) => { if (o.isMesh && o !== this.alerta) o.castShadow = true; });
-  }
-
-  /** Mantém o nome com o mesmo tamanho de letra na tela, perto ou longe. */
-  ajustarPlaca(camera, alturaTela) {
-    const d = camera.position.distanceTo(this.raiz.position);
-    const porPixel = (2 * d * Math.tan(THREE.MathUtils.degToRad(camera.fov / 2))) / alturaTela;
-    const [w, h] = this.placa.userData.pixels;
-    const escala = Math.min((13 / FONTE) * porPixel, 3.2 / w);
-    this.placa.scale.set(w * escala, h * escala, 1);
   }
 
   /** Leva a pessoa até um lugar; `rota` são os pontos do caminho. */
@@ -172,8 +130,6 @@ export class Pessoa {
     const naSala = pose === 'reuniao' || pose === 'falando';
     const sentado = pose === 'digitando' || pose === 'cochilo' || naSala || pose === 'sentado';
     this.corpo.position.y = sentado ? -0.2 : 0;
-    // na reunião, um lado da mesa leva o nome mais alto, para não encavalar com o da frente
-    this.placa.position.y = naSala && this.reuniao.lado === 1 ? 2.4 : 2.02;
     this.pernas.forEach((p, n) => {
       p.rotation.x = sentado ? -Math.PI / 2 : andando ? Math.sin(w * 9 + n * Math.PI) * 0.6 : 0;
       p.userData.canela.rotation.x = sentado ? Math.PI / 2 : andando ? Math.max(0, Math.sin(w * 9 + n * Math.PI + 1.6)) * 0.6 : 0;

@@ -30,6 +30,16 @@ export const NOMES = {
 };
 export const nomeDe = (id) => NOMES[id] ?? id;
 
+/** Nome curto da placa na porta (o completo aparece ao passar o mouse). */
+const CURTOS = {
+  'diretor-marketing': 'Diretor', 'analista-skills-video': 'Vídeo', 'captador-cenas': 'Captador', 'produtor-video': 'Produtor',
+  'revisor-conteudo': 'Revisor', 'gestor-comunidade': 'Comunidade', 'analista-metricas': 'Métricas', 'lider-qa': 'Líder QA',
+  'testador-jogabilidade': 'Jogabilidade', 'analista-codigo-console': 'Código', 'testador-visual-3d': 'Visual 3D',
+  'testador-desempenho': 'Desempenho', 'testador-equilibrio': 'Equilíbrio', 'testador-save-compatibilidade': 'Save',
+  'relator-bugs': 'Relator', 'corretor-bugs': 'Corretor',
+};
+export const curtoDe = (id) => CURTOS[id] ?? nomeDe(id);
+
 export function duracao(ms) {
   const s = Math.max(0, Math.floor(ms / 1000));
   if (s < 60) return `${s}s`;

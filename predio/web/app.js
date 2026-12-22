@@ -1,17 +1,16 @@
 import * as THREE from 'three';
 import { Predio } from './escritorio3d.js';
+import { montarEntorno, ambiente, CEU } from './entorno.js';
 import { criarCamera } from './camera.js';
 import { desenharPaineis, montarControles } from './paineis.js';
 import { criarCentral } from './central.js';
 import { criarReuniao } from './reuniao.js';
 import { criarAnuncios } from './anuncios.js';
 import { criarMural } from './mural.js';
-import { Pessoa } from './pessoa.js';
-import { nomeDe } from './textos.js';
+import { nomeDe, ESTADOS } from './textos.js';
+import { ANDARES } from './planta.js';
 
 const COCHILO_DEPOIS = 10 * 60_000;
-const VELOCIDADE = 4.6;
-const PERTO_PARA_USAR = 2.2;
 const id = (x) => document.getElementById(x);
 const canvas = id('cena');
 
@@ -21,21 +20,24 @@ renderer.setPixelRatio(Math.min(devicePixelRatio, 1.5));
 renderer.shadowMap.enabled = true;
 renderer.shadowMap.type = THREE.PCFSoftShadowMap;
 renderer.toneMapping = THREE.ACESFilmicToneMapping;
-renderer.toneMappingExposure = 1.05;
+renderer.toneMappingExposure = 0.95;
 const cena = new THREE.Scene();
-cena.background = new THREE.Color(0x2b3350);
-cena.fog = new THREE.Fog(0x2b3350, 90, 180);
-cena.add(new THREE.HemisphereLight(0xfdfbff, 0xb9a98a, 1.7));
-const sol = new THREE.DirectionalLight(0xfff1dc, 2.1);
-sol.position.set(-14, 34, 22);
+cena.background = CEU.horizonte.clone();
+cena.fog = new THREE.Fog(CEU.horizonte.clone(), 160, 640);
+cena.environment = ambiente(renderer);
+cena.environmentIntensity = 0.45;
+cena.add(new THREE.HemisphereLight(0xeaf3ff, 0x8a8a6a, 1.05));
+const sol = new THREE.DirectionalLight(0xfff0d8, 2.5);
+sol.position.set(-26, 44, 32);
 sol.castShadow = true;
-sol.shadow.mapSize.set(4096, 2048);
-Object.assign(sol.shadow.camera, { left: -40, right: 40, top: 22, bottom: -22, near: 1, far: 90 });
-sol.shadow.bias = -0.0004;
+sol.shadow.mapSize.set(4096, 4096);
+Object.assign(sol.shadow.camera, { left: -36, right: 36, top: 36, bottom: -36, near: 1, far: 140 });
+sol.shadow.bias = -0.0003;
 sol.shadow.normalBias = 0.03;
 sol.target.position.set(0, 0, 2);
 cena.add(sol, sol.target);
 
+const entorno = montarEntorno(cena);
 const predio = new Predio(cena);
 const central = criarCentral();
 const cam = criarCamera(canvas);
@@ -49,14 +51,28 @@ const inicio = Date.now();
 const entregues = new Map();
 const agora = () => foto.agora + (performance.now() - recebidaEm);
 
-// ---------- você ----------
-const eu = new Pessoa('voce');
-eu.velocidade = VELOCIDADE;
-eu.pose = 'em pe';
-eu.raiz.position.set(-5.8, 0, 8.7);
-cena.add(eu.raiz);
-cam.seguir(eu.raiz.position);
-let pendente = null; // objeto para usar quando chegar
+// ---------- vistas: 0 de fora; 1, 2, 3 = térreo, Marketing, QA abertos ----------
+const ANGULO = { fora: [-0.6, 0.2], andar: [0, 1.02] };
+const botoesAndar = [...document.querySelectorAll('#andares button')];
+function verAndar(vista, { pular = false } = {}) {
+  predio.mostrar(vista);
+  const [giro, incl] = vista === 0 ? ANGULO.fora : ANGULO.andar;
+  cam.enquadrar(predio.caixa(vista), giro, incl);
+  if (pular) cam.pular();
+  botoesAndar.forEach((b) => b.classList.toggle('ativo', Number(b.dataset.vista) === vista));
+  sinalizarAndares();
+}
+botoesAndar.forEach((b) => { b.onclick = () => verAndar(Number(b.dataset.vista)); });
+
+/** O botão de um andar escondido ganha um ponto se alguém de lá espera ou errou. */
+function sinalizarAndares() {
+  for (const b of botoesAndar) {
+    const vista = Number(b.dataset.vista);
+    const alerta = vista > 0 && vista !== predio.vista ? predio.alertas[vista - 1] : null;
+    b.dataset.sinal = alerta ?? '';
+    b.title = `${vista === 0 ? 'Ver o prédio de fora' : `Abrir ${ANDARES[vista - 1].nome}`} (tecla ${vista})${alerta === 'erro' ? ' · alguém com erro' : alerta === 'esperando' ? ' · alguém esperando você' : ''}`;
+  }
+}
 
 // ---------- janelas ----------
 const janela = id('janela');
@@ -79,39 +95,25 @@ function fecharJanela() {
 }
 id('janela-fechar').onclick = fecharJanela;
 
+/** Clicou num objeto do cenário: abre a janela dele. */
 function usar(obj) {
   if (obj.id === 'mural') { mural.abrir(); return; }
   abrirJanela(obj.id);
-  if (obj.id === 'mesa') {
-    // senta na cadeira
-    eu.raiz.position.copy(predio.mesaDono.ponto);
-    eu.frente = predio.mesaDono.olhar;
-    eu.pose = 'digitando';
-  } else eu.frente = obj.olhar;
 }
 
-/** Anda até um objeto e usa quando chegar (ou na hora, se já estiver perto). */
+/** Leva a câmera até um objeto (abrindo o andar dele) e usa. */
 function irAte(nome) {
   const obj = predio.interativos.find((o) => o.id === nome);
   if (!obj) return;
-  cam.seguir(eu.raiz.position);
-  if (eu.raiz.position.distanceTo(obj.ponto) < 0.6) { usar(obj); return; }
-  pendente = obj;
-  eu.pose = 'em pe';
-  eu.irPara(`ir:${nome}:${performance.now()}`, predio.rota(eu.raiz.position, obj.ponto));
-}
-
-function andarPara(ponto) {
-  pendente = null;
-  eu.pose = 'em pe';
-  cam.seguir(eu.raiz.position);
-  eu.irPara(`chao:${performance.now()}`, predio.rota(eu.raiz.position, ponto));
+  if (predio.vista !== 1) verAndar(1);
+  cam.focar(obj.ponto, 14);
+  usar(obj);
 }
 
 // ---------- reunião, avisos, mural ----------
 const reuniao = criarReuniao({
   predio, camera, canvas, central,
-  aoChegar: () => cam.focar(predio.salaReuniao.centro, 17),
+  aoChegar: () => { if (predio.vista === 1) cam.focar(predio.salaReuniao.centro, 17); },
   aoMudar: () => {},
 });
 const anuncios = criarAnuncios({ predio, camera, canvas, calado: () => reuniao.aberta });
@@ -124,7 +126,10 @@ function escolher(quem) {
   if (!quem) { if (janelaAberta === 'agente') fecharJanela(); return; }
   abrirJanela('agente', `👤 ${nomeDe(quem)}`);
   const p = predio.pessoas.get(quem);
-  if (p) cam.focar(p.raiz.position, Math.min(cam.distancia, 18));
+  if (!p) return;
+  const vista = Math.round(p.raiz.position.y / 3.4) + 1;
+  if (predio.vista !== vista) verAndar(vista);
+  cam.focar(p.raiz.position, Math.min(cam.distancia, 20));
 }
 
 // ---------- aviso de aprovação na barra ----------
@@ -169,10 +174,9 @@ function aplicarFoto(nova) {
   }
   for (const quem of [...predio.pessoas.keys()]) if (!vistos.has(quem)) predio.remover(quem);
   if (reuniao.receber(foto)) {
-    // começou: todos vão para a sala; acabou: a câmera volta para você
+    // começou: abre o térreo na sala de reunião
     escolhido = null;
-    if (reuniao.aberta) { abrirJanela('reuniao'); cam.focar(predio.salaReuniao.centro, 30); }
-    else cam.seguir(eu.raiz.position);
+    if (reuniao.aberta) { abrirJanela('reuniao'); verAndar(1); cam.focar(predio.salaReuniao.centro, 22); }
   }
   if (foto.resumo) {
     predio.resumoDoDia(foto.resumo);
@@ -191,6 +195,7 @@ function aplicarFoto(nova) {
 function dirigir(segundos) {
   const t = agora();
   let cadeira = 0;
+  const alertas = ANDARES.map(() => null);
   for (const a of foto.atores) {
     const p = predio.pessoas.get(a.id);
     const lugar = predio.lugares.get(a.id);
@@ -207,7 +212,7 @@ function dirigir(segundos) {
       p.pose = reuniao.falando === a.id ? 'falando' : 'reuniao';
       p.falhou = false;
       if (p.destino !== 'reuniao') p.irPara('reuniao', predio.rota(p.raiz.position, assento.ponto));
-      p.raiz.visible = true;
+      p.raiz.visible = predio.pessoaVisivel(p);
       predio.desenharTela(a.id, a);
       predio.estadoDaSala(a.id, 'parado', segundos);
       continue;
@@ -228,6 +233,10 @@ function dirigir(segundos) {
     if (p.destino !== chave) p.irPara(chave, predio.rota(p.raiz.position, alvo));
     predio.desenharTela(a.id, a);
     predio.estadoDaSala(a.id, a.estado, segundos);
+    if (a.estado === 'erro' || a.estado === 'esperando') {
+      const n = predio.andarDe(a.id);
+      if (alertas[n] !== 'erro') alertas[n] = a.estado;
+    }
     // cada chamada do orquestrador vira um envelope, uma vez só
     if (a.distribuindo && entregues.get(a.id) !== a.distribuindo.desde) {
       entregues.set(a.id, a.distribuindo.desde);
@@ -236,59 +245,60 @@ function dirigir(segundos) {
     const filtrado = !filtros.areas.has(a.area)
       || (a.origem && !filtros[a.origem])
       || (filtros.soAtivos && a.estado === 'parado');
-    p.raiz.visible = !filtrado;
+    p.raiz.visible = !filtrado && predio.pessoaVisivel(p);
   }
+  alertas.forEach((e, n) => predio.alertaDoAndar(n, e, segundos));
+  if (alertas.join() !== predio.alertas.join()) { predio.alertas = alertas; sinalizarAndares(); }
   predio.acenderMesa(central.pendentes() > 0 || foto.resumo?.posts > 0, segundos);
   predio.mostrarCentral(central.ligada, anuncios.ligado);
 }
 
-// ---------- mouse ----------
+// ---------- mouse: clicar abre; passar o mouse mostra o nome completo ----------
 const raio = new THREE.Raycaster();
-const chao = new THREE.Plane(new THREE.Vector3(0, 1, 0), 0);
 const visivel = (o) => { for (; o; o = o.parent) if (!o.visible) return false; return true; };
 function apontado(e) {
   const r = canvas.getBoundingClientRect();
   raio.setFromCamera(new THREE.Vector2(((e.clientX - r.left) / r.width) * 2 - 1, -((e.clientY - r.top) / r.height) * 2 + 1), camera);
-  const alvos = [
-    ...predio.interativos.flatMap((o) => o.malhas),
-    ...[...predio.pessoas.values()].map((p) => p.raiz),
-    ...[...predio.telas.values()].map((t) => t.malha),
-  ];
-  // a placa com o nome também escolhe o agente, mas só se não houver nada do cenário embaixo dela
-  let peloNome = null;
-  for (const h of raio.intersectObjects(alvos, true)) {
+  for (const h of raio.intersectObjects([predio.grupo, ...[...predio.pessoas.values()].map((p) => p.raiz)], true)) {
     if (!visivel(h.object)) continue;
     let o = h.object;
-    while (o && !o.userData.id && !o.userData.interativo) o = o.parent;
+    while (o && o.userData.id === undefined && o.userData.interativo === undefined && o.userData.andar === undefined) o = o.parent;
     if (!o) continue;
     if (o.userData.interativo) return { objeto: predio.interativos.find((x) => x.id === o.userData.interativo) };
-    if (h.object.isSprite) { peloNome ??= o.userData.id; continue; }
     if (o.userData.id) return { agente: o.userData.id };
+    if (o.userData.andar !== undefined && predio.vista - 1 !== o.userData.andar) return { andar: o.userData.andar };
+    // bateu em parede ou móvel do andar aberto: segue procurando atrás? não, o primeiro que cobre vale
+    return null;
   }
-  if (peloNome) return { agente: peloNome };
-  const ponto = new THREE.Vector3();
-  if (raio.ray.intersectPlane(chao, ponto)) return { chao: ponto };
   return null;
 }
 
-let apertou = null;
-canvas.addEventListener('pointerdown', (e) => { if (e.button === 0) apertou = [e.clientX, e.clientY]; });
+function textoDoAgente(quem) {
+  const a = foto.atores.find((x) => x.id === quem);
+  if (!a) return nomeDe(quem);
+  const estado = ESTADOS[a.estado] ?? a.estado;
+  const tarefa = a.estado === 'esperando' ? a.pedido : a.estado === 'parado' ? '' : a.tarefa;
+  return `${nomeDe(quem)} · ${estado}${tarefa ? ` · ${String(tarefa).slice(0, 70)}` : ''}`;
+}
+
 canvas.addEventListener('pointerup', (e) => {
-  if (!apertou || e.button !== 0 || Math.hypot(e.clientX - apertou[0], e.clientY - apertou[1]) > 5) { apertou = null; return; }
-  apertou = null;
+  if (e.button !== 0 || cam.arrastou) return;
   const a = apontado(e);
   if (!a) return;
-  if (a.objeto) irAte(a.objeto.id);
+  if (a.objeto) usar(a.objeto);
   else if (a.agente) escolher(a.agente);
-  else if (a.chao && predio.grade.celula(a.chao.x, a.chao.z) >= 0) andarPara(a.chao);
+  else if (a.andar !== undefined) verAndar(a.andar + 1);
 });
 const dica = id('dica');
 let ultimoMovimento = 0;
 canvas.addEventListener('pointermove', (e) => {
+  if (e.buttons) { dica.hidden = true; return; }
   if (performance.now() - ultimoMovimento < 60) return;
   ultimoMovimento = performance.now();
   const a = apontado(e);
-  const texto = a?.objeto ? `${a.objeto.nome} · clique para usar` : a?.agente ? `${nomeDe(a.agente)} · clique para ver` : '';
+  const texto = a?.objeto ? `${a.objeto.nome} · clique para abrir`
+    : a?.agente ? `${textoDoAgente(a.agente)} · clique para ver`
+    : a?.andar !== undefined ? `${ANDARES[a.andar].nome} · clique para abrir` : '';
   canvas.classList.toggle('apontando', Boolean(texto));
   dica.hidden = !texto;
   dica.textContent = texto;
@@ -299,8 +309,6 @@ canvas.addEventListener('pointerleave', () => { dica.hidden = true; });
 
 // ---------- teclado ----------
 const alternarTela = () => (document.fullscreenElement ? document.exitFullscreen() : document.documentElement.requestFullscreen()).catch(() => {});
-const apertadas = new Set();
-const MOVER = ['KeyW', 'KeyA', 'KeyS', 'KeyD', 'ArrowUp', 'ArrowDown', 'ArrowLeft', 'ArrowRight'];
 const ocupado = (e) => e.target.closest?.('textarea, input, select') || document.querySelector('dialog[open]');
 addEventListener('keydown', (e) => {
   // emergência: desliga tudo, com confirmação (vale até com uma janela ou um campo aberto)
@@ -309,24 +317,15 @@ addEventListener('keydown', (e) => {
     if (!id('emergencia').open) { id('dialogo').close(); id('emergencia').showModal(); }
     return;
   }
-  if (ocupado(e) || e.ctrlKey || e.metaKey || e.altKey) return;
-  if (MOVER.includes(e.code)) { apertadas.add(e.code); e.preventDefault(); return; }
-  if (e.repeat) return;
-  if (e.code === 'KeyE') {
-    const perto = predio.interativos
-      .map((o) => [o, o.ponto.distanceTo(eu.raiz.position)])
-      .filter(([, d]) => d < PERTO_PARA_USAR)
-      .sort((x, y) => x[1] - y[1])[0];
-    if (perto) usar(perto[0]);
-  } else if (e.code === 'Space') { e.preventDefault(); cam.seguir(eu.raiz.position); }
-  else if (e.code === 'KeyV') cam.verTudo();
+  if (ocupado(e) || e.ctrlKey || e.metaKey || e.altKey || e.repeat) return;
+  const numero = /^(Digit|Numpad)([0-3])$/.exec(e.code);
+  if (numero) verAndar(Number(numero[2]));
+  else if (e.code === 'KeyV') verAndar(predio.vista);
   else if (e.code === 'KeyF') alternarTela();
   else if (e.code === 'Escape' && janelaAberta && !mural.aberto) fecharJanela();
   else if (e.code === 'Equal' || e.code === 'NumpadAdd') cam.zoom(1 / 1.2);
   else if (e.code === 'Minus' || e.code === 'NumpadSubtract') cam.zoom(1.2);
 });
-addEventListener('keyup', (e) => apertadas.delete(e.code));
-addEventListener('blur', () => apertadas.clear());
 
 id('emergencia-sim').onclick = async () => {
   id('emergencia').close();
@@ -334,36 +333,15 @@ id('emergencia-sim').onclick = async () => {
 };
 id('emergencia-nao').onclick = () => id('emergencia').close();
 
-/** W A S D: anda em relação à tela, esbarrando em paredes e móveis. */
-function andarComTeclas(dt) {
-  if (ocupado({ target: document.activeElement ?? document.body })) apertadas.clear();
-  const dx = (apertadas.has('KeyD') || apertadas.has('ArrowRight') ? 1 : 0) - (apertadas.has('KeyA') || apertadas.has('ArrowLeft') ? 1 : 0);
-  const dz = (apertadas.has('KeyS') || apertadas.has('ArrowDown') ? 1 : 0) - (apertadas.has('KeyW') || apertadas.has('ArrowUp') ? 1 : 0);
-  eu.andandoSozinho = Boolean(dx || dz);
-  if (!eu.andandoSozinho) return;
-  pendente = null;
-  eu.rota = [];
-  eu.destino = null;
-  eu.pose = 'em pe';
-  cam.seguir(eu.raiz.position);
-  const passo = (VELOCIDADE * dt) / Math.hypot(dx, dz);
-  const p = eu.raiz.position;
-  const g = predio.grade;
-  if (g.livre(p.x + dx * passo, p.z + dz * passo)) { p.x += dx * passo; p.z += dz * passo; }
-  else if (dx && g.livre(p.x + dx * passo, p.z)) p.x += dx * passo;
-  else if (dz && g.livre(p.x, p.z + dz * passo)) p.z += dz * passo;
-  eu.virar(Math.atan2(dx, dz), dt);
-}
-
 function redimensionar() {
   const { clientWidth: w, clientHeight: h } = canvas.parentElement;
   renderer.setSize(w, h, false);
   camera.aspect = w / h;
   camera.updateProjectionMatrix();
 }
-new ResizeObserver(redimensionar).observe(canvas.parentElement);
+new ResizeObserver(() => { redimensionar(); verAndar(predio.vista); }).observe(canvas.parentElement);
 redimensionar();
-cam.pular();
+verAndar(0, { pular: true });
 
 const conexao = id('conexao');
 const fonte = new EventSource('/eventos');
@@ -380,22 +358,16 @@ renderer.setAnimationLoop((ms) => {
   quadros++;
   const s = ms / 1000;
   dirigir(s);
-  andarComTeclas(dt);
-  // chegou no objeto que mandou usar
-  if (pendente && !eu.rota.length && !eu.andandoSozinho) { const o = pendente; pendente = null; usar(o); }
   predio.moverEnvelopes(dt);
-  const altura = canvas.clientHeight;
-  for (const p of [...predio.pessoas.values(), eu]) {
-    p.animar(s, dt);
-    p.ajustarPlaca(camera, altura);
-  }
+  for (const p of predio.pessoas.values()) p.animar(s, dt);
+  entorno.animar(s);
   cam.atualizar(dt);
   reuniao.quadro(performance.now());
   anuncios.quadro();
   renderer.render(cena, camera);
 });
 window.__predio = {
-  predio, camera, cam, escolher, reuniao, renderer, eu, irAte, andarPara, abrirJanela,
-  apontar: (x, y) => { const a = apontado({ clientX: x, clientY: y }); return a && (a.objeto?.id ?? a.agente ?? a.chao?.toArray()); },
-  get janela() { return janelaAberta; }, get quadros() { return quadros; }, get foto() { return foto; },
+  predio, camera, cam, escolher, reuniao, renderer, irAte, abrirJanela, verAndar,
+  apontar: (x, y) => { const a = apontado({ clientX: x, clientY: y }); return a && (a.objeto?.id ?? a.agente ?? (a.andar !== undefined ? `andar:${a.andar}` : null)); },
+  get janela() { return janelaAberta; }, get quadros() { return quadros; }, get foto() { return foto; }, get vista() { return predio.vista; },
 };

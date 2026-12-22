@@ -6,7 +6,7 @@
 <link rel="icon" href="data:,">
 <style>
   * { box-sizing: border-box; margin: 0; }
-  body { font: 13px/1.45 system-ui, sans-serif; background: #2b3350; color: #dbe4f3; height: 100vh; overflow: hidden; }
+  body { font: 13px/1.45 system-ui, sans-serif; background: #cfe3f1; color: #dbe4f3; height: 100vh; overflow: hidden; }
   main { position: fixed; inset: 0; }
   canvas { position: absolute; inset: 0; display: block; width: 100%; height: 100%; }
   canvas.apontando { cursor: pointer; }
@@ -62,6 +62,12 @@
   #aviso-aprovacao { background: #f5a623; border: 0; color: #1b1200; font-weight: 800; animation: pulsar 1.2s ease-in-out infinite; }
   #aviso-aprovacao[hidden] { display: none; }
   @keyframes pulsar { 50% { box-shadow: 0 0 0 5px #f5a62355; } }
+  #andares { display: flex; gap: 4px; }
+  #andares button { position: relative; width: auto; margin: 0; padding: 2px 9px; font-size: 12px; border-radius: 12px; background: #1b2440; white-space: nowrap; }
+  #andares button.ativo { background: #2f6fd6; border-color: #5a93ee; color: #fff; }
+  #andares kbd { background: none; border: 0; padding: 0; opacity: .7; }
+  #andares button[data-sinal="esperando"]::after, #andares button[data-sinal="erro"]::after { content: ""; position: absolute; top: -3px; right: -3px; width: 10px; height: 10px; border-radius: 50%; background: #f5a623; border: 2px solid #131a2c; animation: pulsar 1.2s ease-in-out infinite; }
+  #andares button[data-sinal="erro"]::after { background: #e5483f; }
   #ajuda { background: none; border: 1px solid #2c3a5e; color: #8393b8; width: 24px; height: 24px; padding: 0; text-align: center; border-radius: 50%; }
   #avisos { position: absolute; top: 100%; left: 50%; transform: translateX(-50%); margin-top: 6px; width: max-content; max-width: 70vw; }
   .aviso-entrega { background: #131a2cf2; border: 2px solid #46c98c; border-radius: 8px; padding: 4px 12px; cursor: pointer; font-size: 13px; display: none; }
@@ -128,8 +134,9 @@
       <div id="barra-tokens"></div>
       <span id="faixa" class="chip" hidden></span>
       <span id="selo-modo" class="chip" hidden></span>
-      <button id="aviso-aprovacao" class="chip" hidden title="Ir até a minha mesa"></button>
-      <button id="ajuda" title="Clique no chão ou use W A S D para andar · E usa o que está perto · roda do mouse: zoom · botão direito arrasta a vista · Espaço volta para você · V mostra o escritório inteiro · F tela cheia · Ctrl+Shift+X desliga tudo">?</button>
+      <nav id="andares" aria-label="Andares"><button data-vista="0"><kbd>0</kbd> Fora</button><button data-vista="1"><kbd>1</kbd> Térreo</button><button data-vista="2"><kbd>2</kbd> Marketing</button><button data-vista="3"><kbd>3</kbd> QA</button></nav>
+      <button id="aviso-aprovacao" class="chip" hidden title="Abrir a minha mesa"></button>
+      <button id="ajuda" title="Arrastar move a vista · botão direito gira · rodinha: zoom · clique abre o que estiver embaixo (um andar, uma pessoa, um quadro, a sua mesa) · 0 vê o prédio de fora · 1, 2 e 3 abrem o Térreo, Marketing e QA · V enquadra de novo · F tela cheia · Ctrl+Shift+X desliga tudo">?</button>
     </div>
     <div id="avisos"></div>
   </div>

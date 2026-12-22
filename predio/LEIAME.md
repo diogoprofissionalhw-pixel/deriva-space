@@ -10,6 +10,26 @@ node predio/central.mjs
 
 Rode num terminal **seu**, fora do Claude Code, e abra o endereço que ela imprimir, com `#chave=...`. Sem a chave o prédio é só leitura. A central só escuta nesta máquina. Precisa do `npm install` do projeto (usa o `three` e o `playwright` já instalados).
 
+## O prédio
+
+Abre visto de fora, com o entorno. São três andares:
+
+- **Térreo:** seu escritório (sua mesa e o interruptor da central), sala do orquestrador, sala de reunião, hall com os quadros (estatísticas, tokens por agente e mural), visitantes, entrada e copa.
+- **1º andar:** Marketing, 9 salas.
+- **2º andar:** QA, 9 salas.
+
+Uso:
+
+- **Trocar de vista:** tecla 0 mostra o prédio de fora; 1, 2 e 3 abrem o térreo, o Marketing e o QA. Os mesmos botões ficam na barra de tokens. Clicar na fachada de um andar também abre esse andar. Com um andar aberto, os de cima somem.
+- **Câmera:** arrastar move a vista, o botão direito gira e a rodinha dá zoom. V enquadra de novo e F põe em tela cheia.
+- **Clicar:** abre o que estiver embaixo do mouse: uma pessoa, a sala dela, um quadro, a sua mesa ou o interruptor.
+- **Passar o mouse:** mostra o nome completo, o estado e a tarefa.
+- **Avisos:** o botão de um andar escondido ganha um ponto âmbar se alguém de lá espera você, ou vermelho se deu erro. A janela da sala e a faixa da fachada também acendem. O aviso de aprovação na barra abre o térreo na sua mesa.
+- **Reunião:** quem está em cima desce pelo elevador.
+- **Emergência:** Ctrl+Shift+X desliga tudo, depois de confirmar.
+
+Para ver uma branch do prédio com a central de verdade sem trocar a sua pasta, rode `node predio/testes/ver-branch.mjs` dentro da cópia da branch e abra `http://127.0.0.1:4321/#chave=...` (a mesma chave da central). O prédio de sempre continua em 4317.
+
 ## De onde vêm as informações
 
 O hook `predio/hooks/registrar.mjs` (ligado em `.claude/settings.json`) grava um resumo de cada evento do Claude Code em `predio/dados/eventos.jsonl`: hora, sessão, agente, ferramenta, arquivo ou comando encurtado. Não grava conteúdo de arquivos e mascara o que parece chave, senha ou e-mail. `predio/dados/` fica fora do git.
@@ -119,7 +139,7 @@ node predio/medicao/medir.mjs escolher   # refaz a escolha (os catálogos gratui
 
 ```
 node --test --test-concurrency=1 predio/testes/*.test.mjs     # estados e central (com um claude falso)
-node predio/testes/prints.mjs            # eventos falsos e prints em predio/dados/prints/ (toca o aviso com voz)
+node predio/testes/prints.mjs            # eventos falsos, usa cada vista e cada interação e tira prints em predio/dados/prints/ (toca o aviso com voz)
 ```
 
 ## Fases
@@ -128,7 +148,7 @@ node predio/testes/prints.mjs            # eventos falsos e prints em predio/dad
 2. Central com liga/desliga, agenda e aprovação pela mesa (pronta).
 3. Reunião (pronta).
 4. Tela cheia: tecla F (pronta).
-5. Escritório num andar só, visto de cima, com você andando (pronta).
+5. Prédio de três andares com vista de fora, sem personagem: câmera livre e clique (pronta).
 
 ## Limite diário de tokens
 

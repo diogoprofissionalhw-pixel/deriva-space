@@ -1,76 +1,129 @@
-// Câmera de cima, inclinada (estilo The Sims): segue você, roda do mouse para zoom,
-// botão direito ou do meio arrasta a vista. Sempre olhando para o norte.
+// Câmera em órbita: arrastar com o botão esquerdo move a vista, o direito (ou o do meio) gira,
+// a rodinha dá zoom. Ela enquadra o prédio inteiro ou um andar ocupando a maior parte da tela.
 import * as THREE from 'three';
-import { PISO } from './planta.js';
 
-const INCLINACAO = THREE.MathUtils.degToRad(52);
-const PERTO = 7;
-const LONGE = 92;
+const PERTO = 4;
+const LONGE = 140;
+const MIN_INCL = THREE.MathUtils.degToRad(12);
+const MAX_INCL = THREE.MathUtils.degToRad(86);
 
 export function criarCamera(canvas) {
-  const camera = new THREE.PerspectiveCamera(36, 1, 0.5, 400);
-  const alvo = new THREE.Vector3(-6, 0, 5);
-  let dist = 26;
-  let distDesejada = dist;
-  let seguindo = null; // Vector3 de quem a câmera acompanha
-  let destino = null; // ponto fixo (escolher alguém, sala de reunião)
-  let arrastando = null;
+  const camera = new THREE.PerspectiveCamera(34, 1, 0.3, 1200);
+  const atual = { alvo: new THREE.Vector3(0, 4, 0), giro: -0.5, incl: 0.45, dist: 60 };
+  const meta = { alvo: atual.alvo.clone(), giro: atual.giro, incl: atual.incl, dist: atual.dist };
+  let arrasto = null; // { botao, x, y }
+  let movido = 0;
+
+  const limitar = () => {
+    meta.dist = THREE.MathUtils.clamp(meta.dist, PERTO, LONGE);
+    meta.incl = THREE.MathUtils.clamp(meta.incl, MIN_INCL, MAX_INCL);
+    meta.alvo.x = THREE.MathUtils.clamp(meta.alvo.x, -60, 60);
+    meta.alvo.z = THREE.MathUtils.clamp(meta.alvo.z, -60, 60);
+    meta.alvo.y = THREE.MathUtils.clamp(meta.alvo.y, -1, 14);
+  };
 
   canvas.addEventListener('wheel', (e) => {
     e.preventDefault();
-    distDesejada = THREE.MathUtils.clamp(distDesejada * Math.pow(1.12, Math.sign(e.deltaY)), PERTO, LONGE);
+    meta.dist *= Math.pow(1.12, Math.sign(e.deltaY));
+    limitar();
   }, { passive: false });
   canvas.addEventListener('contextmenu', (e) => e.preventDefault());
   canvas.addEventListener('pointerdown', (e) => {
-    if (e.button === 1 || e.button === 2) { arrastando = [e.clientX, e.clientY]; canvas.setPointerCapture(e.pointerId); }
+    arrasto = { botao: e.button, x: e.clientX, y: e.clientY };
+    movido = 0;
+    canvas.setPointerCapture(e.pointerId);
   });
   canvas.addEventListener('pointermove', (e) => {
-    if (!arrastando) return;
-    // um pixel arrastado move o chão o quanto ele ocupa na tela
-    const porPixel = (2 * dist * Math.tan(THREE.MathUtils.degToRad(camera.fov / 2))) / canvas.clientHeight;
-    alvo.x -= (e.clientX - arrastando[0]) * porPixel;
-    alvo.z -= ((e.clientY - arrastando[1]) * porPixel) / Math.sin(INCLINACAO);
-    arrastando = [e.clientX, e.clientY];
-    seguindo = null;
-    destino = null;
+    if (!arrasto) return;
+    const dx = e.clientX - arrasto.x;
+    const dy = e.clientY - arrasto.y;
+    arrasto.x = e.clientX;
+    arrasto.y = e.clientY;
+    movido += Math.abs(dx) + Math.abs(dy);
+    if (movido < 4) return; // um clique com a mão tremendo não move nada
+    if (arrasto.botao === 0) {
+      // move o ponto de vista no plano do chão, do tamanho que o chão anda na tela
+      const porPixel = (2 * atual.dist * Math.tan(THREE.MathUtils.degToRad(camera.fov / 2))) / canvas.clientHeight;
+      const direita = new THREE.Vector3(Math.cos(meta.giro), 0, -Math.sin(meta.giro));
+      const frente = new THREE.Vector3(-Math.sin(meta.giro), 0, -Math.cos(meta.giro));
+      meta.alvo.addScaledVector(direita, -dx * porPixel);
+      meta.alvo.addScaledVector(frente, (dy * porPixel) / Math.max(0.35, Math.sin(meta.incl)));
+    } else {
+      meta.giro -= dx * 0.006;
+      meta.incl += dy * 0.005;
+    }
     limitar();
   });
-  const soltar = () => { arrastando = null; };
+  const soltar = () => { arrasto = null; };
   canvas.addEventListener('pointerup', soltar);
   canvas.addEventListener('pointercancel', soltar);
 
-  function limitar() {
-    alvo.x = THREE.MathUtils.clamp(alvo.x, PISO.x0, PISO.x1);
-    alvo.z = THREE.MathUtils.clamp(alvo.z, PISO.z0, PISO.z1);
+  function posicionar(c, estado) {
+    const { alvo, giro, incl, dist } = estado;
+    c.position.set(
+      alvo.x + Math.sin(giro) * Math.cos(incl) * dist,
+      alvo.y + Math.sin(incl) * dist,
+      alvo.z + Math.cos(giro) * Math.cos(incl) * dist,
+    );
+    c.lookAt(alvo);
+    c.updateMatrixWorld();
   }
 
-  function posicionar() {
-    camera.position.set(alvo.x, alvo.y + Math.sin(INCLINACAO) * dist, alvo.z + Math.cos(INCLINACAO) * dist);
-    camera.lookAt(alvo);
+  /** Distância em que a caixa inteira cabe na tela (com folga para a barra de cima). */
+  function distanciaPara(caixa, giro, incl) {
+    const prova = camera.clone();
+    const centro = caixa.getCenter(new THREE.Vector3());
+    const cantos = [];
+    for (const x of [caixa.min.x, caixa.max.x]) for (const y of [caixa.min.y, caixa.max.y]) for (const z of [caixa.min.z, caixa.max.z]) cantos.push(new THREE.Vector3(x, y, z));
+    let dist = caixa.getSize(new THREE.Vector3()).length();
+    for (let i = 0; i < 6; i++) {
+      posicionar(prova, { alvo: centro, giro, incl, dist });
+      prova.updateProjectionMatrix();
+      let pior = 0;
+      for (const p of cantos) {
+        const q = p.clone().project(prova);
+        pior = Math.max(pior, Math.abs(q.x) / 0.94, Math.abs(q.y) / 0.84);
+      }
+      dist *= 0.35 + 0.65 * pior;
+    }
+    return { centro, dist };
   }
 
   return {
     camera,
-    get distancia() { return dist; },
-    /** Acompanha um ponto (você andando). */
-    seguir(p) { seguindo = p; destino = null; },
-    /** Vai até um ponto e para ali; `zoom` opcional. */
-    focar(p, zoom) { destino = p.clone(); seguindo = null; if (zoom) distDesejada = zoom; },
-    /** O escritório inteiro na tela. */
-    verTudo() {
-      destino = new THREE.Vector3((PISO.x0 + PISO.x1) / 2, 0, (PISO.z0 + PISO.z1) / 2 - 1);
-      seguindo = null;
-      const meio = Math.tan(THREE.MathUtils.degToRad(camera.fov / 2));
-      distDesejada = THREE.MathUtils.clamp(Math.max((PISO.x1 - PISO.x0) / 2 / meio / camera.aspect, (PISO.z1 - PISO.z0) / 2 / meio) * 1.12, PERTO, LONGE);
+    get distancia() { return atual.dist; },
+    /** true se o último toque arrastou (então não é um clique). */
+    get arrastou() { return movido >= 4; },
+    /** Enquadra a caixa no ângulo pedido. */
+    enquadrar(caixa, giro, incl) {
+      meta.giro = giro;
+      meta.incl = incl;
+      const { centro, dist } = distanciaPara(caixa, giro, incl);
+      meta.alvo.copy(centro);
+      meta.dist = dist;
+      limitar();
     },
-    zoom(fator) { distDesejada = THREE.MathUtils.clamp(distDesejada * fator, PERTO, LONGE); },
-    pular() { if (seguindo) alvo.copy(seguindo); else if (destino) alvo.copy(destino); alvo.y = 0; dist = distDesejada; posicionar(); },
+    /** Aproxima de um ponto, mantendo o ângulo. */
+    focar(p, dist) {
+      meta.alvo.copy(p);
+      if (dist) meta.dist = dist;
+      limitar();
+    },
+    zoom(fator) { meta.dist *= fator; limitar(); },
+    pular() {
+      atual.alvo.copy(meta.alvo);
+      Object.assign(atual, { giro: meta.giro, incl: meta.incl, dist: meta.dist });
+      posicionar(camera, atual);
+    },
     atualizar(dt) {
-      const k = 1 - Math.exp(-dt * 5);
-      const meta = seguindo ?? destino;
-      if (meta) alvo.lerp(new THREE.Vector3(meta.x, 0, meta.z), k);
-      dist += (distDesejada - dist) * k;
-      posicionar();
+      const k = 1 - Math.exp(-dt * 6);
+      atual.alvo.lerp(meta.alvo, k);
+      // o giro vai pelo caminho mais curto
+      const dg = Math.atan2(Math.sin(meta.giro - atual.giro), Math.cos(meta.giro - atual.giro));
+      atual.giro += dg * k;
+      atual.incl += (meta.incl - atual.incl) * k;
+      atual.dist += (meta.dist - atual.dist) * k;
+      posicionar(camera, atual);
     },
   };
 }

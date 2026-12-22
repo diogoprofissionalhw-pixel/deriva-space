@@ -428,4 +428,4 @@ export function decorar(id, k) {
   }
 }
 
-export { M as MATERIAIS, painel, quebrar };
+export { M as MATERIAIS, painel, quebrar, estante, arquivo };
