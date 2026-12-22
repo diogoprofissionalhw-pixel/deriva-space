@@ -1,6 +1,7 @@
 // Peças comuns: materiais compartilhados, texturas de texto e o construtor que junta o cenário.
 import * as THREE from 'three';
 import { mergeGeometries } from 'three/addons/utils/BufferGeometryUtils.js';
+import { RoundedBoxGeometry } from 'three/addons/geometries/RoundedBoxGeometry.js';
 
 export const CAIXA = new THREE.BoxGeometry(1, 1, 1);
 export const ESFERA = new THREE.SphereGeometry(1, 14, 10);
@@ -30,6 +31,9 @@ export function peca(pai, geometria, [sx, sy, sz], [x, y, z], material, rot) {
   return m;
 }
 export const caixa = (pai, t, p, m, rot) => peca(pai, CAIXA, t, p, m, rot);
+/** Caixa de cantos arredondados (personagens). */
+export const CAIXA_R = new RoundedBoxGeometry(1, 1, 1, 3, 0.16);
+export const caixaR = (pai, t, p, m, rot) => peca(pai, CAIXA_R, t, p, m, rot);
 
 export function texturaTexto(largura, altura, desenhar) {
   const c = document.createElement('canvas');
@@ -83,6 +87,12 @@ export class Construtor {
 
   caixa(t, p, material, rot) { this.add(CAIXA, t, p, material, rot); }
 
+  /** Peça já posicionada por uma matriz (móveis montados em coordenadas locais). */
+  addMatriz(geometria, matriz, material) {
+    if (!this.lotes.has(material)) this.lotes.set(material, []);
+    this.lotes.get(material).push(geometria.clone().applyMatrix4(matriz));
+  }
+
   /** Plano já texturizado (o mesmo material pode aparecer em vários lugares). */
   plano(largura, altura, pos, material, rot) {
     const g = new THREE.PlaneGeometry(largura, altura);
@@ -90,9 +100,12 @@ export class Construtor {
     g.dispose();
   }
 
-  fechar(grupo) {
+  fechar(grupo, sombra = true) {
     for (const [material, partes] of this.lotes) {
-      grupo.add(new THREE.Mesh(mergeGeometries(partes), material));
+      const m = new THREE.Mesh(mergeGeometries(partes.map((g) => (g.index ? g.toNonIndexed() : g))), material);
+      m.castShadow = sombra && !material.transparent && material.type !== 'MeshBasicMaterial';
+      m.receiveShadow = material.type !== 'MeshBasicMaterial';
+      grupo.add(m);
       for (const g of partes) g.dispose();
     }
     this.lotes.clear();

@@ -6,15 +6,12 @@
 <link rel="icon" href="data:,">
 <style>
   * { box-sizing: border-box; margin: 0; }
-  body { font: 13px/1.45 system-ui, sans-serif; background: #27335a; color: #dbe4f3; height: 100vh; display: grid; grid-template-columns: 240px 1fr 308px; grid-template-rows: 100%; overflow: hidden; }
-  aside { background: #131a2c; overflow-y: auto; padding: 12px; }
-  #esquerda { border-right: 1px solid #253150; }
-  #direita { border-left: 1px solid #253150; }
-  main { position: relative; min-width: 0; min-height: 0; }
+  body { font: 13px/1.45 system-ui, sans-serif; background: #2b3350; color: #dbe4f3; height: 100vh; overflow: hidden; }
+  main { position: fixed; inset: 0; }
   canvas { position: absolute; inset: 0; display: block; width: 100%; height: 100%; }
-  h1 { font-size: 15px; margin-bottom: 2px; }
+  canvas.apontando { cursor: pointer; }
+  h1 { font-size: 16px; }
   h2 { font-size: 11px; text-transform: uppercase; letter-spacing: .08em; color: #8393b8; margin: 16px 0 6px; }
-  #tela-cheia { margin-top: 8px; }
   button { width: 100%; text-align: left; padding: 7px 10px; margin-bottom: 5px; border: 1px solid #2c3a5e; border-radius: 7px; background: #1b2440; color: inherit; font: inherit; cursor: pointer; }
   button:hover:enabled, button.ativo { background: #2b3a68; }
   button:disabled { opacity: .45; cursor: default; }
@@ -26,7 +23,7 @@
   .cartao.erro { border-color: #e2504c; }
   .linha { display: flex; justify-content: space-between; gap: 8px; align-items: baseline; }
   .selo { font-size: 10px; padding: 1px 6px; border-radius: 9px; border: 1px solid currentColor; text-transform: uppercase; white-space: nowrap; }
-  .selo.autonoma { color: #63d7c4; }
+  .selo.autonoma { color: #ffb347; }
   .selo.manual { color: #9db2ff; }
   .item { border-top: 1px solid #222d4d; padding: 3px 0; }
   button.ligar { background: #1f6b47; border-color: #2f9e6a; }
@@ -38,40 +35,61 @@
   dialog::backdrop { background: #000a; }
   dialog select, dialog textarea, #reuniao select, #reuniao textarea { width: 100%; margin-bottom: 6px; padding: 7px; background: #0d1220; color: inherit; border: 1px solid #2c3a5e; border-radius: 7px; font: inherit; }
   #reuniao textarea { resize: vertical; }
-  #faixa { position: absolute; top: 10px; left: 50%; transform: translateX(-50%); background: #131a2cee; border: 1px solid #2c3a5e; border-radius: 8px; padding: 6px 14px; font-weight: 600; white-space: nowrap; pointer-events: none; }
-  #balao { position: absolute; transform: translate(-50%, -100%); width: max-content; max-width: min(360px, 70%); max-height: 45%; overflow-y: auto; background: #fff; color: #14203c; border: 3px solid #3b9be0; border-radius: 14px; padding: 10px 14px; font-size: 16px; line-height: 1.4; box-shadow: 0 6px 24px #0008; }
+  #balao { position: absolute; z-index: 3; transform: translate(-50%, -100%); width: max-content; max-width: min(360px, 70%); max-height: 45%; overflow-y: auto; background: #fff; color: #14203c; border: 3px solid #3b9be0; border-radius: 14px; padding: 10px 14px; font-size: 16px; line-height: 1.4; box-shadow: 0 6px 24px #0008; }
   #balao.problema { border-color: #e2483d; }
-  #balao[hidden], #faixa[hidden] { display: none; }
-  #aviso { position: absolute; left: 12px; bottom: 10px; background: #000a; padding: 4px 9px; border-radius: 6px; pointer-events: none; }
-  button.interruptor { display: flex; justify-content: space-between; align-items: center; margin-top: 10px; border-width: 2px; font-weight: 600; }
+  #balao[hidden], #faixa[hidden], #selo-modo[hidden] { display: none; }
+  button.interruptor { display: flex; justify-content: space-between; align-items: center; margin-top: 4px; border-width: 2px; font-weight: 600; }
   button.interruptor.pedindo, button.interruptor.pedindo:hover:enabled { background: #1f6b47; border-color: #46c98c; }
   button.interruptor.sozinha, button.interruptor.sozinha:hover:enabled { background: #9a5200; border-color: #ffb03a; }
-  #selo-modo { position: absolute; top: 52px; left: 50%; transform: translateX(-50%); width: max-content; max-width: 92%; text-align: center; padding: 7px 16px; border-radius: 20px; font-weight: 700; pointer-events: none; border: 2px solid #46c98c; background: #12351f; color: #c9f7de; }
-  #selo-modo.sozinha { font-size: 17px; border-color: #ffd08a; background: #b35f00; color: #fff; box-shadow: 0 4px 20px #0008; }
-  #selo-modo[hidden] { display: none; }
-  #barra-limite { position: absolute; top: 0; left: 0; right: 0; z-index: 7; background: #131a2cf2; border-bottom: 1px solid #2c3a5e; padding: 5px 12px; font-weight: 600; }
-  #barra-limite .linha { align-items: center; }
+  body.sozinha main::after { content: ''; position: absolute; inset: 0; border: 6px solid #ff9d1f; pointer-events: none; z-index: 4; }
+
+  /* a única coisa fixa na tela: a barra de tokens, com os avisos pequenos dentro */
+  #barra-limite { position: absolute; top: 0; left: 0; right: 0; z-index: 7; background: #131a2cf2; border-bottom: 1px solid #2c3a5e; padding: 6px 12px 5px; font-weight: 600; }
+  #barra-limite .topo { display: flex; align-items: center; gap: 12px; min-height: 24px; }
+  #barra-tokens { flex: 1; min-width: 0; }
+  #barra-tokens .linha { align-items: center; }
   #barra-limite .trilho { height: 5px; margin-top: 4px; border-radius: 3px; background: #253150; overflow: hidden; }
   #barra-limite .enchimento { height: 100%; background: #46c98c; }
   #barra-limite.amarela { border-bottom-color: #f0c533; background: #3a3210f2; }
   #barra-limite.amarela .enchimento { background: #f0c533; }
   #barra-limite.vermelha { border-bottom-color: #e2504c; background: #4a1414f2; }
   #barra-limite.vermelha .enchimento { background: #e2504c; }
-  #barra-limite summary { cursor: pointer; font-weight: 400; color: #8393b8; margin-top: 3px; }
-  #barra-limite .detalhe-limite { max-height: 40vh; overflow-y: auto; font-weight: 400; }
-  #barra-limite .detalhe-limite div { display: flex; justify-content: space-between; gap: 12px; }
-  #faixa { top: 74px; } #selo-modo { top: 112px; }
-  main.sozinha::after { content: ''; position: absolute; inset: 0; border: 6px solid #ff9d1f; pointer-events: none; }
-  #automaticas { max-height: 220px; overflow-y: auto; }
-  #automaticas .comando { font: 12px Consolas, monospace; overflow-wrap: anywhere; max-height: 54px; overflow: hidden; }
-  #som, #abrir-mural { margin-top: 3px; margin-bottom: 0; }
-  #avisos { position: absolute; bottom: 10px; right: 10px; width: 300px; max-width: 60%; z-index: 6; }
-  .aviso-entrega { background: #131a2cf2; border: 2px solid #46c98c; border-radius: 10px; padding: 9px 12px; margin-bottom: 8px; cursor: pointer; box-shadow: 0 6px 20px #0008; }
+  .chip { font-size: 12px; padding: 2px 10px; border-radius: 12px; white-space: nowrap; width: auto; margin: 0; }
+  #conexao { font-weight: 400; }
+  #selo-modo { border: 1px solid #46c98c; color: #c9f7de; background: #12351f; }
+  #selo-modo.sozinha { border-color: #ffd08a; background: #b35f00; color: #fff; }
+  #faixa { border: 1px solid #c4692a; background: #3a2414; color: #ffd9bf; }
+  #aviso-aprovacao { background: #f5a623; border: 0; color: #1b1200; font-weight: 800; animation: pulsar 1.2s ease-in-out infinite; }
+  #aviso-aprovacao[hidden] { display: none; }
+  @keyframes pulsar { 50% { box-shadow: 0 0 0 5px #f5a62355; } }
+  #ajuda { background: none; border: 1px solid #2c3a5e; color: #8393b8; width: 24px; height: 24px; padding: 0; text-align: center; border-radius: 50%; }
+  #avisos { position: absolute; top: 100%; left: 50%; transform: translateX(-50%); margin-top: 6px; width: max-content; max-width: 70vw; }
+  .aviso-entrega { background: #131a2cf2; border: 2px solid #46c98c; border-radius: 8px; padding: 4px 12px; cursor: pointer; font-size: 13px; display: none; }
+  .aviso-entrega:last-child { display: block; }
   .aviso-entrega.problema { border-color: #e2483d; }
+  #dica { position: absolute; z-index: 6; pointer-events: none; background: #0d1220e6; border: 1px solid #2c3a5e; border-radius: 6px; padding: 3px 8px; font-size: 12px; transform: translate(14px, 14px); white-space: nowrap; }
+  #dica[hidden] { display: none; }
   .fala { position: absolute; z-index: 3; transform: translate(-50%, -100%); width: max-content; max-width: min(280px, 60%); background: #fff; color: #14203c; border: 3px solid #46c98c; border-radius: 14px; padding: 8px 12px; font-size: 14px; box-shadow: 0 6px 24px #0008; pointer-events: none; }
   .fala.problema { border-color: #e2483d; }
   .fala[hidden] { display: none; }
-  #mural { position: absolute; inset: 0; z-index: 5; overflow-y: auto; background: #0f1528f5; padding: 16px max(16px, calc(50% - 420px)); }
+
+  /* janelas que abrem nos objetos do escritório */
+  #janela { position: absolute; z-index: 6; top: 52px; right: 12px; bottom: 12px; width: 440px; max-width: calc(100vw - 24px); display: flex; flex-direction: column; background: #131a2cf5; border: 1px solid #2c3a5e; border-radius: 12px; box-shadow: 0 10px 40px #000a; }
+  #janela[hidden] { display: none; }
+  #janela header { display: flex; align-items: center; gap: 8px; padding: 12px 14px; border-bottom: 1px solid #253150; }
+  #janela header h1 { flex: 1; }
+  #janela header button { width: auto; margin: 0; }
+  #janela .corpo { overflow-y: auto; padding: 4px 14px 14px; }
+  #janela section[hidden] { display: none; }
+  .botoes { display: flex; gap: 6px; }
+  .botoes button { margin: 4px 0; }
+  #interruptor-central button { font-size: 18px; text-align: center; padding: 14px; font-weight: 800; }
+  #automaticas { max-height: 220px; overflow-y: auto; }
+  #automaticas .comando { font: 12px Consolas, monospace; overflow-wrap: anywhere; max-height: 54px; overflow: hidden; }
+  .numeros div { display: flex; justify-content: space-between; border-top: 1px solid #222d4d; padding: 3px 0; }
+  .detalhe-limite div { display: flex; justify-content: space-between; gap: 12px; border-top: 1px solid #222d4d; padding: 3px 0; }
+
+  #mural { position: absolute; inset: 0; z-index: 8; overflow-y: auto; background: #0f1528f5; padding: 16px max(16px, calc(50% - 420px)); }
   #mural[hidden] { display: none; }
   .mural-topo, .mural-filtros { display: flex; gap: 8px; align-items: center; margin-bottom: 8px; }
   .mural-topo h1 { flex: 1; }
@@ -96,52 +114,80 @@
   dialog[open] { max-height: 94vh; overflow-y: auto; width: 560px; max-width: 94vw; }
   .paradas { max-height: 42vh; overflow-y: auto; }
   .parada .pedido { max-height: 64px; overflow-y: auto; white-space: pre-wrap; margin: 4px 0; }
-  .botoes { display: flex; gap: 6px; }
-  .botoes button { margin: 4px 0; }
+  #emergencia h1 { color: #ff8a85; margin-bottom: 8px; }
+  kbd { font: 11px Consolas, monospace; background: #0d1220; border: 1px solid #2c3a5e; border-radius: 4px; padding: 0 4px; }
 </style>
 <script type="importmap">{ "imports": { "three": "/vendor/three/build/three.module.js", "three/addons/": "/vendor/three/addons/" } }</script>
 </head>
 <body>
-<aside id="esquerda">
-  <h1>Prédio dos Agentes</h1>
-  <div id="conexao" class="fraco">conectando…</div>
-  <button id="tela-cheia" title="Atalho: F (Esc sai)">⛶ Tela cheia (F)</button>
-  <button id="som" title="Avisos falados e sonoros quando uma tarefa termina"></button>
-  <button id="abrir-mural">🗂 Mural</button>
-  <div id="modo"></div>
-  <h2>Central</h2>
-  <div id="central"></div>
-  <h2>Sua mesa</h2>
-  <div id="mesa"></div>
-  <div id="aviso-manual" class="fraco" hidden>Aprovações do seu terminal continuam no terminal.</div>
-  <h2>Aprovadas sozinhas</h2>
-  <div id="automaticas"></div>
-  <h2>Agenda</h2>
-  <div id="agenda"></div>
-  <h2>Câmera</h2>
-  <div id="vistas"></div>
-  <h2>Filtros</h2>
-  <div id="filtros"></div>
-</aside>
 <main>
-  <div id="barra-limite"></div>
   <canvas id="cena"></canvas>
-  <div id="selo-modo" hidden></div>
-  <div id="faixa" hidden></div>
-  <div id="balao" hidden></div>
-  <div id="avisos"></div>
-  <section id="mural" hidden></section>
-  <div id="aviso">Arraste para girar · roda para zoom · botão direito para mover · clique numa pessoa ou no mural</div>
-</main>
-<aside id="direita">
-  <div id="normal">
-    <div id="detalhe"></div>
-    <h2>Funcionando agora</h2>
-    <div id="ativos"></div>
+  <div id="barra-limite">
+    <div class="topo">
+      <span id="conexao" class="fraco">conectando…</span>
+      <div id="barra-tokens"></div>
+      <span id="faixa" class="chip" hidden></span>
+      <span id="selo-modo" class="chip" hidden></span>
+      <button id="aviso-aprovacao" class="chip" hidden title="Ir até a minha mesa"></button>
+      <button id="ajuda" title="Clique no chão ou use W A S D para andar · E usa o que está perto · roda do mouse: zoom · botão direito arrasta a vista · Espaço volta para você · V mostra o escritório inteiro · F tela cheia · Ctrl+Shift+X desliga tudo">?</button>
+    </div>
+    <div id="avisos"></div>
   </div>
-  <div id="reuniao" hidden></div>
-</aside>
+  <div id="balao" hidden></div>
+  <div id="dica" hidden></div>
+  <section id="mural" hidden></section>
+  <aside id="janela" hidden>
+    <header><h1 id="janela-titulo"></h1><button id="janela-fechar" title="Fechar (Esc)">✕</button></header>
+    <div class="corpo">
+      <section data-janela="mesa">
+        <h2>Aprovações</h2>
+        <div id="mesa"></div>
+        <div id="aviso-manual" class="fraco" hidden>Aprovações do seu terminal continuam no terminal.</div>
+        <div id="modo"></div>
+        <h2>Tarefas</h2>
+        <div id="tarefas-central"></div>
+        <h2>Aprovadas sozinhas</h2>
+        <div id="automaticas"></div>
+        <h2>Agenda</h2>
+        <div id="agenda"></div>
+        <h2>Quem aparece no escritório</h2>
+        <div id="filtros"></div>
+      </section>
+      <section data-janela="interruptor">
+        <div id="interruptor-central"></div>
+        <h2>Avisos de entrega</h2>
+        <button id="som" title="Avisos falados e sonoros quando uma tarefa termina ou uma aprovação chega"></button>
+      </section>
+      <section data-janela="reuniao">
+        <div id="reuniao-central"></div>
+        <div id="reuniao" hidden></div>
+      </section>
+      <section data-janela="estatisticas">
+        <h2>Resumo do dia</h2>
+        <div id="numeros" class="numeros"></div>
+        <h2>Funcionando agora</h2>
+        <div id="ativos"></div>
+      </section>
+      <section data-janela="tokens">
+        <div id="tokens-resumo"></div>
+        <h2 id="tokens-titulo">Por agente</h2>
+        <div id="tokens-agentes" class="detalhe-limite"></div>
+      </section>
+      <section data-janela="agente">
+        <div id="detalhe"></div>
+      </section>
+    </div>
+  </aside>
+</main>
 <dialog id="dialogo"></dialog>
+<dialog id="emergencia">
+  <h1>⚠ Desligar tudo?</h1>
+  <p>Para na hora todas as tarefas da central e o que elas abriram (como o DESLIGAR). Elas ficam guardadas para continuar depois. Pedidos do seu terminal não são afetados.</p>
+  <div class="botoes" style="margin-top:12px">
+    <button class="desligar" id="emergencia-sim">⏻ Sim, desligar tudo</button>
+    <button id="emergencia-nao">Cancelar</button>
+  </div>
+</dialog>
 <script type="module" src="/app.js"></script>
 </body>
 </html>

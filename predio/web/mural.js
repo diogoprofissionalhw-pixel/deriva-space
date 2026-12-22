@@ -188,15 +188,16 @@ export function criarMural({ central }) {
     buscar();
   }
   function fechar() { painel.hidden = true; }
-  botao.onclick = () => (painel.hidden ? abrir() : fechar());
+  if (botao) botao.onclick = () => (painel.hidden ? abrir() : fechar());
   addEventListener('keydown', (e) => { if (e.key === 'Escape' && !painel.hidden) fechar(); });
 
   return {
     abrir,
+    get aberto() { return !painel.hidden; },
     receber(foto) {
       const m = foto.central?.mural;
       if (!m) return;
-      if (m.total !== total) { total = m.total; botao.textContent = `🗂 Mural (${total})`; }
+      if (m.total !== total) { total = m.total; if (botao) botao.textContent = `🗂 Mural (${total})`; }
       if (m.versao === versao) return;
       versao = m.versao;
       if (!painel.hidden) buscar();

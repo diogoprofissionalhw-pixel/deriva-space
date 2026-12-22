@@ -1,62 +1,76 @@
-// Câmera em órbita com vistas prontas.
+// Câmera de cima, inclinada (estilo The Sims): segue você, roda do mouse para zoom,
+// botão direito ou do meio arrasta a vista. Sempre olhando para o norte.
 import * as THREE from 'three';
-import { OrbitControls } from 'three/addons/controls/OrbitControls.js';
-import { ANDARES, CENTRO_X } from './predio3d.js';
+import { PISO } from './planta.js';
 
-export const VISTAS = [['geral', 'Visão geral'], ['cobertura', 'Cobertura'], ['marketing', 'Marketing'], ['qa', 'QA'], ['terreo', 'Térreo']];
+const INCLINACAO = THREE.MathUtils.degToRad(52);
+const PERTO = 7;
+const LONGE = 92;
 
 export function criarCamera(canvas) {
-  const camera = new THREE.PerspectiveCamera(42, 1, 0.1, 500);
-  const orbita = new OrbitControls(camera, canvas);
-  orbita.enableDamping = true;
-  orbita.maxPolarAngle = Math.PI * 0.49;
-  orbita.minDistance = 4;
-  orbita.maxDistance = 140;
-  let destino = null;
-  orbita.addEventListener('start', () => { destino = null; });
+  const camera = new THREE.PerspectiveCamera(36, 1, 0.5, 400);
+  const alvo = new THREE.Vector3(-6, 0, 5);
+  let dist = 26;
+  let distDesejada = dist;
+  let seguindo = null; // Vector3 de quem a câmera acompanha
+  let destino = null; // ponto fixo (escolher alguém, sala de reunião)
+  let arrastando = null;
 
-  function ir(vista, pular = false) {
-    // distância em que o prédio cabe na largura e na altura da tela
-    const meio = Math.tan(THREE.MathUtils.degToRad(camera.fov / 2));
-    const geral = vista === 'geral';
-    const largura = 36;
-    const altura = geral ? 27 : 8;
-    const dist = Math.max(largura / 2 / meio / camera.aspect, altura / 2 / meio) + 4;
-    const alvo = new THREE.Vector3(CENTRO_X, geral ? 11.4 : ANDARES[vista] + 2.6, -1);
-    const elev = geral ? 0.03 : 0.2;
-    const pos = alvo.clone().add(new THREE.Vector3(0, Math.sin(elev) * dist, Math.cos(elev) * dist));
-    destino = { pos, alvo };
-    if (pular) { camera.position.copy(pos); orbita.target.copy(alvo); destino = null; }
+  canvas.addEventListener('wheel', (e) => {
+    e.preventDefault();
+    distDesejada = THREE.MathUtils.clamp(distDesejada * Math.pow(1.12, Math.sign(e.deltaY)), PERTO, LONGE);
+  }, { passive: false });
+  canvas.addEventListener('contextmenu', (e) => e.preventDefault());
+  canvas.addEventListener('pointerdown', (e) => {
+    if (e.button === 1 || e.button === 2) { arrastando = [e.clientX, e.clientY]; canvas.setPointerCapture(e.pointerId); }
+  });
+  canvas.addEventListener('pointermove', (e) => {
+    if (!arrastando) return;
+    // um pixel arrastado move o chão o quanto ele ocupa na tela
+    const porPixel = (2 * dist * Math.tan(THREE.MathUtils.degToRad(camera.fov / 2))) / canvas.clientHeight;
+    alvo.x -= (e.clientX - arrastando[0]) * porPixel;
+    alvo.z -= ((e.clientY - arrastando[1]) * porPixel) / Math.sin(INCLINACAO);
+    arrastando = [e.clientX, e.clientY];
+    seguindo = null;
+    destino = null;
+    limitar();
+  });
+  const soltar = () => { arrastando = null; };
+  canvas.addEventListener('pointerup', soltar);
+  canvas.addEventListener('pointercancel', soltar);
+
+  function limitar() {
+    alvo.x = THREE.MathUtils.clamp(alvo.x, PISO.x0, PISO.x1);
+    alvo.z = THREE.MathUtils.clamp(alvo.z, PISO.z0, PISO.z1);
   }
 
-  function focar(p) {
-    const alvo = new THREE.Vector3(p.x, p.y + 2.5, -2);
-    destino = { alvo, pos: alvo.clone().add(new THREE.Vector3(0, 2, 12)) };
-  }
-
-  /** A sala de reunião, um pouco de cima para as duas fileiras aparecerem. */
-  function verSala(pular = false) {
-    const meio = Math.tan(THREE.MathUtils.degToRad(camera.fov / 2));
-    const dist = Math.max(16 / 2 / meio / camera.aspect, 9 / 2 / meio) + 3;
-    const alvo = new THREE.Vector3(7.9, 1.6, -2.3);
-    const pos = alvo.clone().add(new THREE.Vector3(0, Math.sin(0.6) * dist, Math.cos(0.6) * dist));
-    destino = { pos, alvo };
-    if (pular) { camera.position.copy(pos); orbita.target.copy(alvo); destino = null; }
+  function posicionar() {
+    camera.position.set(alvo.x, alvo.y + Math.sin(INCLINACAO) * dist, alvo.z + Math.cos(INCLINACAO) * dist);
+    camera.lookAt(alvo);
   }
 
   return {
     camera,
-    ir,
-    focar,
-    verSala,
+    get distancia() { return dist; },
+    /** Acompanha um ponto (você andando). */
+    seguir(p) { seguindo = p; destino = null; },
+    /** Vai até um ponto e para ali; `zoom` opcional. */
+    focar(p, zoom) { destino = p.clone(); seguindo = null; if (zoom) distDesejada = zoom; },
+    /** O escritório inteiro na tela. */
+    verTudo() {
+      destino = new THREE.Vector3((PISO.x0 + PISO.x1) / 2, 0, (PISO.z0 + PISO.z1) / 2 - 1);
+      seguindo = null;
+      const meio = Math.tan(THREE.MathUtils.degToRad(camera.fov / 2));
+      distDesejada = THREE.MathUtils.clamp(Math.max((PISO.x1 - PISO.x0) / 2 / meio / camera.aspect, (PISO.z1 - PISO.z0) / 2 / meio) * 1.12, PERTO, LONGE);
+    },
+    zoom(fator) { distDesejada = THREE.MathUtils.clamp(distDesejada * fator, PERTO, LONGE); },
+    pular() { if (seguindo) alvo.copy(seguindo); else if (destino) alvo.copy(destino); alvo.y = 0; dist = distDesejada; posicionar(); },
     atualizar(dt) {
-      if (destino) {
-        const k = 1 - Math.exp(-dt * 6);
-        camera.position.lerp(destino.pos, k);
-        orbita.target.lerp(destino.alvo, k);
-        if (camera.position.distanceTo(destino.pos) < 0.05) destino = null;
-      }
-      orbita.update();
+      const k = 1 - Math.exp(-dt * 5);
+      const meta = seguindo ?? destino;
+      if (meta) alvo.lerp(new THREE.Vector3(meta.x, 0, meta.z), k);
+      dist += (distDesejada - dist) * k;
+      posicionar();
     },
   };
 }

@@ -39,7 +39,7 @@ O hook `predio/hooks/registrar.mjs` (ligado em `.claude/settings.json`) grava um
 
 ## Pedir aprovação
 
-Interruptor no topo do painel esquerdo. A central **lembra a última escolha** (`dados/modo.json`); na primeira vez, abre LIGADA.
+Interruptor na **sua mesa**. A central **lembra a última escolha** (`dados/modo.json`); na primeira vez, abre LIGADA.
 
 - **LIGADO:** tudo que não é pré-liberado vai para a sua mesa. Criar ou alterar em `marketing/scripts/` e `qa/lib/` também.
 - **DESLIGADO:** a central aprova sozinha **tudo** o que o Claude Code perguntaria, inclusive comandos com recursos de shell e caminhos fora do projeto, para todos os agentes. Vêm para a mesa só:
@@ -74,11 +74,11 @@ No mural, **↩ Desfazer esta tarefa** mostra o que vai mudar e pede confirmaç�
 
 ## Aviso de entrega
 
-Quando um agente termina (inclusive cada etapa de um fluxo) e quando a tarefa acaba: balão sobre a pessoa, aviso no canto da tela, som curto e a frase lida em português pela voz do navegador (sem custo). **Voz e som** no painel esquerdo desliga os dois; o navegador lembra a escolha. O navegador só toca depois de um clique na página, e só com a página aberta: o que passou com ela fechada fica no mural.
+Quando um agente termina (inclusive cada etapa de um fluxo) e quando a tarefa acaba: balão sobre a pessoa, aviso dentro da barra de tokens, som curto e a frase lida em português pela voz do navegador (sem custo). **Voz e som**, no interruptor do seu escritório, desliga os dois (e o toque de aprovação nova); o navegador lembra a escolha. O navegador só toca depois de um clique na página, e só com a página aberta: o que passou com ela fechada fica no mural.
 
 ## Mural
 
-Na parede do térreo (as três últimas) e no botão **Mural** (todas, da mais recente para a mais antiga, com filtros por área, status e data). Ao abrir um cartão: seu pedido, as etapas, o resultado, os problemas, os arquivos (botão **Abrir**, só com a chave) e as aprovações pedidas.
+No quadro do hall (as três últimas; clique nele para ver todas, da mais recente para a mais antiga, com filtros por área, status e data). Ao abrir um cartão: seu pedido, as etapas, o resultado, os problemas, os arquivos (botão **Abrir**, só com a chave) e as aprovações pedidas.
 
 - Entram as tarefas da central e os pedidos do terminal em que algum agente do projeto trabalhou. Conversa comum com o Claude não entra.
 - O histórico fica em `predio/dados/historico.json` (até 500), fora do git.
@@ -127,11 +127,12 @@ node predio/testes/prints.mjs            # eventos falsos e prints em predio/dad
 1. Prédio, painéis e eventos (pronta).
 2. Central com liga/desliga, agenda e aprovação pela mesa (pronta).
 3. Reunião (pronta).
-4. Tela cheia: botão no topo do painel ou tecla F (pronta).
+4. Tela cheia: tecla F (pronta).
+5. Escritório num andar só, visto de cima, com você andando (pronta).
 
 ## Limite diário de tokens
 
-Todos os agentes do prédio juntos têm um limite de tokens por dia, com contador no topo do mural: `Hoje: 142.000 de 300.000 tokens (47%) · degrau 15%`, mais `gratuito: X tokens`. A barra fica amarela a partir de 80% e vermelha em 100%; **Por agente** abre o gasto de cada um, do maior para o menor.
+Todos os agentes do prédio juntos têm um limite de tokens por dia, com contador na barra do topo: `Hoje: 142.000 de 300.000 tokens (47%) · degrau 15%`, mais `gratuito: X tokens`. A barra fica amarela a partir de 80% e vermelha em 100%; o gasto de cada agente, do maior para o menor, fica no **quadro de tokens** do hall.
 
 - **O que conta:** entrada + saída + criação de cache de tudo que roda pelo Claude (agentes, orquestrador com seus subagentes, reunião e tarefa gratuita que voltou para o Claude). A **leitura de cache** aparece à parte e não soma: ela é muito maior que o resto e custa pouco do plano. Tarefas do modelo gratuito (OpenRouter) ficam só em "gratuito".
 - **Tempo real:** a central soma cada mensagem do `claude -p` enquanto a tarefa roda (sem contar a mesma mensagem duas vezes) e confere com o `result` no fim. Se a tarefa morre antes do `result`, o que já passou pelo stream foi contado.

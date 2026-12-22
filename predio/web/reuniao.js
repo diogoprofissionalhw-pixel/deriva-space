@@ -103,7 +103,6 @@ export function criarReuniao({ predio, camera, canvas, central, aoChegar, aoMuda
       const mudou = (nova?.id ?? null) !== (dados?.id ?? null);
       if (mudou && nova) abrir(foto.atores.filter((a) => a.area !== 'visitante').map((a) => a.id));
       dados = nova;
-      id('normal').hidden = dados !== null;
       id('reuniao').hidden = dados === null;
       if (!dados) { balao.hidden = true; faixa.hidden = true; return mudou; }
       if (dados.conversa.filter((c) => c.resposta !== null).length > respostas) {

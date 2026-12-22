@@ -170,51 +170,65 @@ export function criarCentral() {
     );
     const selo = id('selo-modo');
     selo.textContent = pedindo ? '🔒 Pedindo aprovação' : '⚡ APROVAÇÃO AUTOMÁTICA — tudo passa, menos push e merge na main';
-    selo.className = pedindo ? 'pedindo' : 'sozinha';
+    selo.className = `chip ${pedindo ? 'pedindo' : 'sozinha'}`;
     selo.hidden = false;
-    id('cena').parentElement.classList.toggle('sozinha', !pedindo);
+    document.body.classList.toggle('sozinha', !pedindo);
     id('automaticas').replaceChildren(...(central.automaticas.length
       ? central.automaticas.map((a) => el('div', { className: 'item' },
         el('span', { className: 'fraco', textContent: `${new Date(a.t).toLocaleString('pt-BR')} · ${nomeDe(a.agente ?? 'orquestrador')} · ${a.ferramenta}` }),
         el('div', { className: 'comando', textContent: a.detalhe }),
       ))
       : [el('div', { className: 'fraco', textContent: 'Nenhuma ainda.' })]));
-    preencher(id('central'),
-      el('button', {
-        className: central.ligada ? 'desligar' : 'ligar',
-        textContent: central.ligada ? '⏻ DESLIGAR' : '⏻ LIGAR',
-        disabled: bloqueado || (central.reuniao && !central.ligada),
-        onclick: () => (central.ligada ? agir('/api/desligar', {}) : abrirDialogo('ligar')),
+    // o mesmo aviso da central aparece em cada lugar onde se age sobre ela
+    const avisoCentral = () => el('div', { className: 'fraco', textContent: bloqueado ? 'Só leitura: abra pelo endereço com a chave que a central imprimiu no terminal.' : central.aviso });
+    const erroCentral = () => erro && el('div', { className: 'alerta', textContent: erro });
+    const ligarDesligar = () => el('button', {
+      className: central.ligada ? 'desligar' : 'ligar',
+      textContent: central.ligada ? '⏻ DESLIGAR' : '⏻ LIGAR',
+      disabled: bloqueado || (central.reuniao && !central.ligada),
+      onclick: () => (central.ligada ? agir('/api/desligar', {}) : abrirDialogo('ligar')),
+    });
+    preencher(id('interruptor-central'),
+      el('div', { className: 'fraco', textContent: central.ligada ? 'A central está LIGADA.' : 'A central está DESLIGADA.' }),
+      ligarDesligar(), avisoCentral(), erroCentral());
+    preencher(id('tarefas-central'),
+      !central.ligada && el('button', {
+        className: 'ligar', textContent: '⏻ Ligar e escolher tarefas', disabled: bloqueado || Boolean(central.reuniao), onclick: () => abrirDialogo('ligar'),
       }),
       central.ligada && !central.reuniao && el('button', { textContent: '➕ Nova tarefa', disabled: bloqueado, onclick: () => abrirDialogo('nova') }),
       central.ligada && central.paradas.length > 0 && el('button', { textContent: `⏸ Tarefas paradas (${central.paradas.length})`, disabled: bloqueado, onclick: () => abrirDialogo('paradas') }),
+      central.ligada && !central.paradas.length && el('div', { className: 'fraco', textContent: 'Nenhuma tarefa parada.' }),
+      avisoCentral(), erroCentral());
+    preencher(id('reuniao-central'),
       el('button', {
-        className: central.reuniao ? 'ativo' : '',
-        textContent: central.reuniao ? '⏹ Encerrar reunião' : '🗣 Reunião',
+        className: central.reuniao ? 'ativo' : 'ligar',
+        textContent: central.reuniao ? '⏹ Encerrar reunião' : '🗣 Iniciar reunião',
         disabled: bloqueado,
         onclick: () => agir(central.reuniao ? '/api/reuniao/encerrar' : '/api/reuniao/iniciar', {}),
       }),
-      el('div', { className: 'fraco', textContent: bloqueado ? 'Só leitura: abra pelo endereço com a chave que a central imprimiu no terminal.' : central.aviso }),
-      erro && el('div', { className: 'alerta', textContent: erro }),
-    );
+      !central.reuniao && el('div', { className: 'fraco', textContent: 'Todos vêm para a mesa, cada um conta o que fez hoje e você pode perguntar a qualquer um. As tarefas da central pausam até você encerrar.' }),
+      erroCentral());
 
     const lim = central.limite;
     const numero = (x) => x.toLocaleString('pt-BR');
     const barra = id('barra-limite');
     barra.className = lim.percentual >= 100 ? 'vermelha' : lim.percentual >= 80 ? 'amarela' : '';
-    preencher(barra,
+    const resumoTokens = `Hoje: ${numero(lim.total)} de ${numero(lim.limite)} tokens (${lim.percentual}%) · degrau ${lim.degrau}%${lim.parado ? ' · PARADO' : ''}`;
+    preencher(id('barra-tokens'),
       el('div', { className: 'linha' },
-        el('span', { textContent: `Hoje: ${numero(lim.total)} de ${numero(lim.limite)} tokens (${lim.percentual}%) · degrau ${lim.degrau}%${lim.parado ? ' · PARADO' : ''}` }),
+        el('span', { textContent: resumoTokens }),
         el('span', { className: 'fraco', textContent: `gratuito: ${numero(lim.gratis)} tokens` }),
       ),
       el('div', { className: 'trilho' }, el('div', { className: 'enchimento', style: `width:${Math.min(100, lim.percentual)}%` })),
-      el('details', {},
-        el('summary', { textContent: `Por agente (leitura de cache, fora do limite: ${numero(lim.leitura)})` }),
-        el('div', { className: 'detalhe-limite' }, ...(lim.agentes.length
-          ? lim.agentes.map((a) => el('div', {}, el('span', { textContent: nomeDe(a.nome) }), el('span', { textContent: numero(a.tokens) })))
-          : [el('div', { className: 'fraco', textContent: 'Nenhum uso hoje.' })])),
-      ),
     );
+    // o gasto de cada agente fica no quadro de tokens do hall
+    preencher(id('tokens-resumo'),
+      el('div', { textContent: resumoTokens }),
+      el('div', { className: 'fraco', textContent: `gratuito: ${numero(lim.gratis)} tokens` }));
+    id('tokens-titulo').textContent = `Por agente (leitura de cache, fora do limite: ${numero(lim.leitura)})`;
+    id('tokens-agentes').replaceChildren(...(lim.agentes.length
+      ? lim.agentes.map((a) => el('div', {}, el('span', { textContent: nomeDe(a.nome) }), el('span', { textContent: numero(a.tokens) })))
+      : [el('div', { className: 'fraco', textContent: 'Nenhum uso hoje.' })]));
 
     const emArquivo = central.esperandoEmArquivo;
     const cartoes = [
@@ -258,6 +272,9 @@ export function criarCentral() {
     arquivo,
     mudancas,
     erro: () => erro,
+    /** Quantas coisas esperam a sua decisão na mesa (pedidos dos agentes e o do limite). */
+    pendentes: () => (central ? pedidos.length + (central.limite?.pedido ? 1 : 0) + (semAcesso ? central.pedidos ?? 0 : 0) : 0),
+    get ligada() { return Boolean(central?.ligada); },
     async atualizar(foto) {
       central = foto.central;
       // a lista do diálogo aberto segue a central, sem apagar a mensagem que você está escrevendo

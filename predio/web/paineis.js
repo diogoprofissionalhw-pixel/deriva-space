@@ -12,16 +12,8 @@ const selo = (origem) => origem && el('span', `selo ${origem}`, origem === 'auto
 const nome = (a) => nomeDe(a.id);
 const ha = (a, agora) => (a.desde ? ` há ${duracao(agora - a.desde)}` : '');
 
-export function montarControles({ vistas, aoEscolherVista, filtros }) {
-  const botoes = vistas.map(([chave, texto]) => {
-    const b = el('button', chave === 'geral' ? 'ativo' : '', texto);
-    b.onclick = () => {
-      botoes.forEach((x) => x.classList.toggle('ativo', x === b));
-      aoEscolherVista(chave);
-    };
-    id('vistas').append(b);
-    return b;
-  });
+/** Filtros de quem aparece no escritório (ficam na sua mesa). */
+export function montarControles({ filtros }) {
   const marcar = (texto, ligado, aoMudar) => {
     const c = el('input');
     c.type = 'checkbox';
@@ -35,8 +27,6 @@ export function montarControles({ vistas, aoEscolherVista, filtros }) {
   marcar('Autônomos', true, (v) => (filtros.autonoma = v));
   marcar('Manuais', true, (v) => (filtros.manual = v));
   marcar('Só quem está ativo', false, (v) => (filtros.soAtivos = v));
-  // deixa o botão certo marcado quando a câmera muda por outro caminho
-  return (vista) => botoes.forEach((b, i) => b.classList.toggle('ativo', vistas[i][0] === vista));
 }
 
 function cartao(a, agora, aoEscolher) {

@@ -7,6 +7,7 @@ export const STATUS = {
 export const AREAS = { direcao: 'Orquestrador', marketing: 'Marketing', qa: 'QA', visitante: 'Visitantes' };
 
 export const NOMES = {
+  voce: 'Você',
   orquestrador: 'Orquestrador',
   'diretor-marketing': 'Diretor de Marketing',
   roteirista: 'Roteirista',

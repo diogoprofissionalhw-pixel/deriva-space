@@ -1,6 +1,6 @@
 // Cada agente com cabelo, roupa e um acessório ligado à função.
 import * as THREE from 'three';
-import { caixa, peca, mat, ESFERA, CILINDRO, TORO } from './kit.js';
+import { caixaR as caixa, peca, mat, ESFERA, CILINDRO, TORO } from './kit.js';
 
 // [pele, corte, cor do cabelo, camisa, detalhe da roupa, cor do detalhe, calça, óculos, acessório]
 export const APARENCIAS = {
@@ -24,7 +24,9 @@ export const APARENCIAS = {
   'relator-bugs': [0xf1c9a5, 'bone', 0x2a1d14, 0x5f6fb3, 'gravata', 0xf2c14e, 0x2b3350, true, 'prancheta'],
   'corretor-bugs': [0xc98e68, 'bone', 0xf08a2c, 0x3b6ea5, 'macacao', 0x274a72, 0x274a72, false, 'chave'],
 };
-const PADRAO = [0xe0ac86, 'curto', 0x3a2a1a, 0x9aa4b8, 'nada', 0, 0x2b3350, false, null];
+// você, o dono do prédio: jaqueta verde, a cor da sua sala
+APARENCIAS.voce = [0xd9a27a, 'curto', 0x2a1d14, 0x2f8a52, 'jaqueta', 0x1f5f3a, 0x23293d, false, null];
+const PADRAO =[0xe0ac86, 'curto', 0x3a2a1a, 0x9aa4b8, 'nada', 0, 0x2b3350, false, null];
 
 export function cabelo(cabeca, corte, cor) {
   const m = mat(cor);

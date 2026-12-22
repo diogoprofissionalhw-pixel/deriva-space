@@ -80,6 +80,7 @@ export function criarAnuncios({ predio, camera, canvas, calado = () => false }) 
     cartao.title = 'Clique para fechar';
     cartao.onclick = () => cartao.remove();
     pilha.append(cartao);
+    // dentro da barra cabe um aviso por vez: o mais novo aparece, os outros esperam a vez
     while (pilha.children.length > 4) pilha.firstChild.remove();
     setTimeout(() => cartao.remove(), AVISO_DURA);
 
@@ -94,6 +95,23 @@ export function criarAnuncios({ predio, camera, canvas, calado = () => false }) 
   }
 
   return {
+    get ligado() { return ligado; },
+    /** Três notas subindo: chegou um pedido de aprovação na sua mesa. */
+    apitar() {
+      if (!ligado || !audio || audio.state !== 'running') return;
+      [523, 659, 784].forEach((freq, i) => {
+        const t = audio.currentTime + i * 0.12;
+        const o = audio.createOscillator();
+        const g = audio.createGain();
+        o.frequency.value = freq;
+        g.gain.setValueAtTime(0.0001, t);
+        g.gain.exponentialRampToValueAtTime(0.16, t + 0.02);
+        g.gain.exponentialRampToValueAtTime(0.0001, t + 0.2);
+        o.connect(g).connect(audio.destination);
+        o.start(t);
+        o.stop(t + 0.22);
+      });
+    },
     receber(foto) {
       const c = foto.central;
       if (!c?.avisos) return;

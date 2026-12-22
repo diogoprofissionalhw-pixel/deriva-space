@@ -1,7 +1,7 @@
 // Um agente: boneco procedural, placa com o nome, balão de estado e as animações.
 import * as THREE from 'three';
 import { acessorio, aparenciaDe, cabelo, oculos, roupa } from './aparencia.js';
-import { caixa, peca, mat, texturaTexto, ESFERA } from './kit.js';
+import { caixaR as caixa, peca, mat, texturaTexto, ESFERA } from './kit.js';
 import { nomeDe } from './textos.js';
 
 const FONTE = 44;
@@ -125,6 +125,8 @@ export class Pessoa {
 
     this.rota = [];
     this.pose = 'cafe';
+    this.frente = 0;
+    this.raiz.traverse((o) => { if (o.isMesh && o !== this.alerta) o.castShadow = true; });
   }
 
   /** Mantém o nome com o mesmo tamanho de letra na tela, perto ou longe. */
@@ -143,33 +145,35 @@ export class Pessoa {
     this.rota = rota.map((p) => p.clone());
   }
 
+  /** Gira o corpo aos poucos até o ângulo pedido. */
+  virar(alvo, dt) {
+    const d = Math.atan2(Math.sin(alvo - this.corpo.rotation.y), Math.cos(alvo - this.corpo.rotation.y));
+    this.corpo.rotation.y += d * Math.min(1, dt * 12);
+  }
+
   animar(t, dt) {
-    const andando = this.rota.length > 0;
-    if (andando) {
+    const andando = this.rota.length > 0 || this.andandoSozinho === true;
+    if (this.rota.length) {
       const alvo = this.rota[0];
       const d = alvo.clone().sub(this.raiz.position);
-      const passo = (Math.abs(d.y) > 0.01 ? 6 : 3.6) * (this.reuniao ? 1.6 : 1) * dt;
+      d.y = 0;
+      const passo = (this.velocidade ?? 3.6) * (this.reuniao ? 1.6 : 1) * dt;
       if (d.length() <= passo) {
         this.raiz.position.copy(alvo);
         this.rota.shift();
       } else {
         this.raiz.position.addScaledVector(d.normalize(), passo);
-        if (Math.abs(d.x) + Math.abs(d.z) > 0.01) this.corpo.rotation.y = Math.atan2(d.x, d.z);
+        this.virar(Math.atan2(d.x, d.z), dt);
       }
-    } else this.corpo.rotation.y = this.reuniao?.frente ?? 0;
+    } else if (!this.andandoSozinho) this.virar(this.reuniao?.frente ?? this.frente ?? 0, dt);
 
     const pose = andando ? 'andando' : this.pose;
     const w = t + this.fase;
     const naSala = pose === 'reuniao' || pose === 'falando';
-    const sentado = pose === 'digitando' || pose === 'cochilo' || naSala;
+    const sentado = pose === 'digitando' || pose === 'cochilo' || naSala || pose === 'sentado';
     this.corpo.position.y = sentado ? -0.2 : 0;
-    // sentado fica mais ao fundo; o nome vem para a frente para alinhar com os vizinhos
-    this.placa.position.z = sentado && !naSala ? 2.9 : 0;
-    // na sala, os nomes se alternam em altura; a fileira da frente leva o nome embaixo
-    const lugar = this.reuniao;
-    this.placa.position.y = !naSala ? 2.02 : lugar.fundo === false ? 0.05 - (lugar.coluna % 2) * 0.5 : 1.95 + ((lugar.coluna ?? 0) % 2) * 0.6;
-    this.placa.position.z = naSala && lugar.fundo === false ? 0.6 : this.placa.position.z;
-    this.placa.material.depthTest = !naSala;
+    // na reunião, um lado da mesa leva o nome mais alto, para não encavalar com o da frente
+    this.placa.position.y = naSala && this.reuniao.lado === 1 ? 2.4 : 2.02;
     this.pernas.forEach((p, n) => {
       p.rotation.x = sentado ? -Math.PI / 2 : andando ? Math.sin(w * 9 + n * Math.PI) * 0.6 : 0;
       p.userData.canela.rotation.x = sentado ? Math.PI / 2 : andando ? Math.max(0, Math.sin(w * 9 + n * Math.PI + 1.6)) * 0.6 : 0;
@@ -211,6 +215,11 @@ export class Pessoa {
       e.rotation.x = -0.55;
       this.cabeca.rotation.x = -gole * 0.3;
       this.cabeca.rotation.y = Math.sin(w * 0.35) * 0.5;
+    } else if (pose === 'sentado') {
+      e.rotation.x = d.rotation.x = -0.7;
+      this.cabeca.rotation.y = Math.sin(w * 0.3) * 0.3;
+    } else if (pose === 'em pe') {
+      this.cabeca.rotation.y = Math.sin(w * 0.4) * 0.25;
     } else if (pose === 'esperando') {
       d.rotation.z = Math.PI - 0.25 + Math.sin(w * 4) * 0.2;
       this.cabeca.rotation.z = 0.12;
