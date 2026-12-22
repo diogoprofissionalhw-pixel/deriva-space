@@ -876,7 +876,7 @@ export class Predio {
 
   /** Quadro de tokens: o gasto de hoje e os que mais gastaram. */
   quadroTokens(lim) {
-    const chave = JSON.stringify([lim.total, lim.limite, lim.percentual, lim.agentes]);
+    const chave = JSON.stringify([lim.total, lim.gratis, lim.agentes]);
     if (chave === this.chaveTokens) return;
     this.chaveTokens = chave;
     const material = this.painelTokens.material;
@@ -890,11 +890,7 @@ export class Predio {
       g.fillText('TOKENS HOJE', 26, 58);
       g.fillStyle = '#dbe4f3';
       g.font = '700 30px system-ui';
-      g.fillText(`${numero(lim.total)} de ${numero(lim.limite)} (${lim.percentual}%)`, 26, 100);
-      g.fillStyle = '#253150';
-      g.fillRect(26, 114, w - 52, 14);
-      g.fillStyle = lim.percentual >= 100 ? '#e2504c' : lim.percentual >= 80 ? '#f0c533' : '#46c98c';
-      g.fillRect(26, 114, ((w - 52) * Math.min(100, lim.percentual)) / 100, 14);
+      g.fillText(`${numero(lim.total)} tokens · gratuito ${numero(lim.gratis)}`, 26, 104, w - 52);
       const maior = Math.max(1, ...lim.agentes.map((a) => a.tokens));
       g.font = '600 26px system-ui';
       if (!lim.agentes.length) { g.fillStyle = '#8393b8'; g.fillText('Nenhum uso hoje.', 26, 180); }

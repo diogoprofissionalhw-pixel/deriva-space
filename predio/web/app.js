@@ -184,7 +184,7 @@ function aplicarFoto(nova) {
     desenharNumeros(foto.resumo);
   }
   if (foto.central?.mural) predio.muralDeTarefas(foto.central.mural);
-  if (foto.central?.limite) predio.quadroTokens(foto.central.limite);
+  if (foto.central?.tokens) predio.quadroTokens(foto.central.tokens);
   desenharPaineis(foto, escolhido, agora(), escolher);
   central.atualizar(foto).then(atualizarAviso);
   anuncios.receber(foto);

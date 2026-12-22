@@ -209,35 +209,27 @@ export function criarCentral() {
       !central.reuniao && el('div', { className: 'fraco', textContent: 'Todos vêm para a mesa, cada um conta o que fez hoje e você pode perguntar a qualquer um. As tarefas da central pausam até você encerrar.' }),
       erroCentral());
 
-    const lim = central.limite;
+    const tok = central.tokens;
     const numero = (x) => x.toLocaleString('pt-BR');
-    const barra = id('barra-limite');
-    barra.className = lim.percentual >= 100 ? 'vermelha' : lim.percentual >= 80 ? 'amarela' : '';
-    const resumoTokens = `Hoje: ${numero(lim.total)} de ${numero(lim.limite)} tokens (${lim.percentual}%) · degrau ${lim.degrau}%${lim.parado ? ' · PARADO' : ''}`;
+    // só mostra quanto foi gasto: não há limite
+    const resumoTokens = `Hoje: ${numero(tok.total)} tokens`;
     preencher(id('barra-tokens'),
       el('div', { className: 'linha' },
         el('span', { textContent: resumoTokens }),
-        el('span', { className: 'fraco', textContent: `gratuito: ${numero(lim.gratis)} tokens` }),
+        el('span', { className: 'fraco', textContent: `gratuito: ${numero(tok.gratis)} tokens` }),
       ),
-      el('div', { className: 'trilho' }, el('div', { className: 'enchimento', style: `width:${Math.min(100, lim.percentual)}%` })),
     );
     // o gasto de cada agente fica no quadro de tokens do hall
     preencher(id('tokens-resumo'),
       el('div', { textContent: resumoTokens }),
-      el('div', { className: 'fraco', textContent: `gratuito: ${numero(lim.gratis)} tokens` }));
-    id('tokens-titulo').textContent = `Por agente (leitura de cache, fora do limite: ${numero(lim.leitura)})`;
-    id('tokens-agentes').replaceChildren(...(lim.agentes.length
-      ? lim.agentes.map((a) => el('div', {}, el('span', { textContent: nomeDe(a.nome) }), el('span', { textContent: numero(a.tokens) })))
+      el('div', { className: 'fraco', textContent: `gratuito: ${numero(tok.gratis)} tokens` }));
+    id('tokens-titulo').textContent = `Por agente (leitura de cache, à parte: ${numero(tok.leitura)})`;
+    id('tokens-agentes').replaceChildren(...(tok.agentes.length
+      ? tok.agentes.map((a) => el('div', {}, el('span', { textContent: nomeDe(a.nome) }), el('span', { textContent: numero(a.tokens) })))
       : [el('div', { className: 'fraco', textContent: 'Nenhum uso hoje.' })]));
 
     const emArquivo = central.esperandoEmArquivo;
     const cartoes = [
-      ...(lim.pedido ? [el('div', { className: 'cartao esperando' },
-        el('strong', { textContent: '⚠ Limite diário de tokens atingido' }),
-        el('div', { textContent: `${numero(lim.total)} de ${numero(lim.limite)} tokens. Os agentes foram parados e ficam guardados para continuar. Sem resposta até ${new Date(lim.pedido.expira).toLocaleTimeString('pt-BR')}, vale "Parar até amanhã".` }),
-        el('button', { className: 'ligar', textContent: `Continuar até ${lim.proximoDegrau}%`, disabled: bloqueado, onclick: () => agir('/api/limite/continuar', {}) }),
-        el('button', { className: 'desligar', textContent: 'Parar até amanhã', disabled: bloqueado, onclick: () => agir('/api/limite/parar', {}) }),
-      )] : []),
       ...pedidos.map((p) => el('div', { className: 'cartao esperando' },
         el('strong', { textContent: nomeDe(p.agente ?? 'orquestrador') }),
         el('div', { textContent: p.ferramenta === 'Pedido' ? 'pede a sua aprovação para:' : p.ferramenta === 'PushNaMain' ? '⚠ quer fazer push na main:' : p.ferramenta === 'MergeNaMain' ? '⚠ quer fazer merge na main:' : `quer usar ${p.ferramenta}:` }),
@@ -272,8 +264,8 @@ export function criarCentral() {
     arquivo,
     mudancas,
     erro: () => erro,
-    /** Quantas coisas esperam a sua decisão na mesa (pedidos dos agentes e o do limite). */
-    pendentes: () => (central ? pedidos.length + (central.limite?.pedido ? 1 : 0) + (semAcesso ? central.pedidos ?? 0 : 0) : 0),
+    /** Quantas coisas esperam a sua decisão na mesa. */
+    pendentes: () => (central ? pedidos.length + (semAcesso ? central.pedidos ?? 0 : 0) : 0),
     get ligada() { return Boolean(central?.ligada); },
     async atualizar(foto) {
       central = foto.central;

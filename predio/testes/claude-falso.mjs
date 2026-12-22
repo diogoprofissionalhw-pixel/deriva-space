@@ -24,7 +24,7 @@ if (args.includes('--system-prompt')) {
   } else json('Fiz o que estava no meu registro de hoje. O detalhe principal está no arquivo da minha pasta.');
 } else if (pedido.includes('gastar') && !args.includes('--resume')) {
   // "gastar N": uma mensagem principal (repetida em duas linhas, como o stream real), um subagente e o result.
-  // Total que conta no limite: 10 + (100) + N + 2 + 30 + 50 = N + 192; leitura de cache: 1000 (não conta).
+  // Total do contador: 10 + (100) + N + 2 + 30 + 50 = N + 192; leitura de cache: 1000 (à parte).
   const N = Number(/gastar (\d+)/.exec(pedido)[1]);
   const linha = (o) => console.log(JSON.stringify(o));
   const uso = (e, s, c, l) => ({ input_tokens: e, output_tokens: s, cache_creation_input_tokens: c, cache_read_input_tokens: l });

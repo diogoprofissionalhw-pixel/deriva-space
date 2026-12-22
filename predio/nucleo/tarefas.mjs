@@ -9,7 +9,7 @@ import { ORQUESTRADOR } from './estado.mjs';
 import { FECHO } from './historico.mjs';
 import { semChaves } from './gratis.mjs';
 import { anotarFamilia, matarFamilia } from './processos.mjs';
-import { UsoDoStream } from './limite.mjs';
+import { UsoDoStream } from './contador.mjs';
 import { REGRAS } from './regras.mjs';
 import { curto, mascarar } from './resumo.mjs';
 
@@ -205,7 +205,7 @@ export class Tarefas {
     }
   }
 
-  /** Tokens de modelo gratuito: contados à parte, nunca no limite. */
+  /** Tokens de modelo gratuito: contados à parte do Claude. */
   contarGratis(t, agente, modelos) {
     for (const m of modelos ?? []) this.aoUsar({ gratis: true, agente, tarefa: t.id, modelo: m.modelo, tokens: m.tokens });
   }
@@ -234,7 +234,7 @@ export class Tarefas {
       ...(t.agente ? ['--agent', t.agente] : []),
       ...(retomando ? ['--resume', t.sessao] : ['--session-id', t.sessao]),
       '--output-format', 'stream-json', '--verbose',
-      // com isto cada mensagem traz a saída final: o limite é conferido durante a tarefa, não só no fim
+      // com isto cada mensagem traz a saída final: o contador sobe durante a tarefa, não só no fim
       '--include-partial-messages',
       '--permission-mode', 'default',
       // só as regras do projeto: um "permitir sempre" pessoal não pode pular a mesa; sem conectores
