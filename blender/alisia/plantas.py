@@ -110,7 +110,7 @@ def tufo(p, c, r, n, tam, copa, fase, claro=0., baixo=.55, u0=.35, piso=None, fo
     def Nl(V): d = nz((V - c) / r); d[:, 2] = np.where(d[:, 2] < 0, d[:, 2] * .3, d[:, 2]); return nz(d * A(1, 1, .75) + nz(V - cc) * .5 + UP * .4)
     def cor(V):
         d = (V - c) / r; h = np.clip(d[:, 2], -1, 1); dentro = suave(np.linalg.norm(d, axis=1), .45, 1.05); geral = suave((V[:, 2] - cc[2]) / cr, -.7, .8); lz = np.repeat(g.normal(0, .07, n), 4)
-        k = np.clip((.66 + .34 * suave(h, -.6, .6)) * (.5 + .5 * dentro) * (.84 + .16 * geral) + lz + var, .25, 1); s = np.clip(suave(h, -.2, .8) * .75 + geral * .3 + claro, 0, 1)[:, None]
+        k = np.clip((.66 + .34 * suave(h, -.6, .6)) * (.5 + .5 * dentro) * (.84 + .16 * geral) + lz + var, .61, 1); s = np.clip(suave(h, -.2, .8) * .75 + geral * .3 + claro, 0, 1)[:, None]
         return k[:, None] * (A(.74, .95, .55) * (1 - s) + A(1, 1, .6) * s)
     def ven(V): return np.c_[u0 + (1 - u0) * suave(np.linalg.norm((V - c) / r, axis=1), .1, 1.25), np.full(len(V), fase)]
     cartoes(p, C, N, T, Nl, cor, ven)
@@ -173,7 +173,8 @@ def tronco(p, eixo, zs, R, cristas, E, alto, torce, afina=.62, raizes=(3., 6.), 
     for k in range(nb):  # as cristas seguem como raízes serpenteando no chão
         r0 = R * 1.1; Lr = g.uniform(*raizes); d = polar(ak[k]); l = polar(ak[k] + math.pi / 2); w = g.normal(0, .16) * Lr; q = rr * g.uniform(.75, 1.2); h = q * .35
         cr = lambda x: UP * (hk[k] * (1 - x ** .4) - q * .75); r1 = r0 + ek[k]  # a linha da raiz acompanha a crista por dentro e só aparece perto do chão
-        C = [d * R * .55 + cr(.12), d * (r0 + ek[k] * .35) + cr(.35), d * (r0 + ek[k] * .75) + cr(.75), d * r1 + UP * h * .5, d * (r1 + Lr * .3) + l * w * .7 + UP * h, d * (r1 + Lr * .6) - l * w * .4 + UP * h * .1, d * (r1 + Lr * .8) - l * w - UP * q * .8, d * (r1 + Lr) - l * w * 1.3 - UP * 1.05]
+        cr_ = lambda r, x: eixo(max(cr(x)[2], 0)) * A(1, 1, 0) + polar(ak[k] + max(cr(x)[2], 0) * torce, r) + cr(x)  # acompanha a inclinação e a torção
+        C = [cr_(R * .5, .12), cr_(r0 + ek[k] * .3, .35), cr_(r0 + ek[k] * .75, .75), d * r1 + UP * h * .5, d * (r1 + Lr * .3) + l * w * .7 + UP * h, d * (r1 + Lr * .6) - l * w * .4 + UP * h * .1, d * (r1 + Lr * .8) - l * w - UP * q * .8, d * (r1 + Lr) - l * w * 1.3 - UP * 1.05]
         C = curva(C, 12); tubo(p, C, q * np.interp(np.linspace(0, 1, 12), [0, .35, .6, .85, 1], [1., 1.05, .8, .45, .12]), 6, musgo=musgo, sulco=.22, pai=(P, np.array(RR).mean(1) * .6))
     return P, np.array(RR).mean(1)
 
@@ -346,23 +347,24 @@ def flor_azul():  # tapete de taças azuis com fundo aceso
 def capim(nome, seed, n, h, w, esp, cor2, fios):
     p = Peca(nome, seed); g = p.rng
     for k in range(n):
-        a = k * 2.39996; r = esp * math.sqrt(k / n); H = h * g.uniform(.75, 1.15) * (1 - .3 * k / n); d = polar(a + g.normal(0, .4)); u = CAPIM if g.random() < .5 else (CAPIM[1], CAPIM[0]) + CAPIM[2:]; f = g.random(); C = arco(polar(a, r, -.05), d, H, 88, 55 - 25 * g.random(), 4)
+        a = k * 2.39996; r = esp * math.sqrt(k / n); H = h * g.uniform(.75, 1.15) * (1 - .3 * k / n); d = polar(a + g.normal(0, .4)); u = CAPIM if g.random() < .5 else (CAPIM[1], CAPIM[0]) + CAPIM[2:]; f = g.random(); C = arco(polar(a, r, -.05), d, H, 88, 52 - 25 * g.random(), 3)
         fita(p, C, w * H / h, polar(a + 1.57 + g.normal(0, .5)), u, cor=A(.42, .55, .3), cor2=np.asarray(cor2) * g.uniform(.85, 1), vento=(0, 1, f), luz=UP * 1.6)
     for k in range(fios):  # hastes com espiga
-        a = g.random() * TAU; f = g.random(); C = arco(polar(a, esp * .5 * g.random(), -.05), polar(a), h * 1.35, 88, 42, 5); fita(p, C, A(.012, .011, .01, .009, .006), np.cross(polar(a), UP), m='petala', cor=lin('#5d8a40'), cor2=lin('#c9d880'), vento=(0, 1, f)); fita(p, passo(C, [.74, .87, 1.]), A(.012, .045, 0), np.cross(polar(a), UP), m='petala', cor=lin('#d8c27a'), cor2=lin('#fff0b8'), vento=(.7, 1, f), luz=UP)
+        a = g.random() * TAU; f = g.random(); C = arco(polar(a, esp * .5 * g.random(), -.05), polar(a), h * 1.35, 88, 42, 3); fita(p, C, A(.012, .01, .006), np.cross(polar(a), UP), m='petala', cor=lin('#5d8a40'), cor2=lin('#c9d880'), vento=(0, 1, f)); fita(p, passo(C, [.74, .87, 1.]), A(.012, .045, 0), np.cross(polar(a), UP), m='petala', cor=lin('#d8c27a'), cor2=lin('#fff0b8'), vento=(.7, 1, f), luz=UP)
     p.extra['altura'] = h; return p.fim()
-def capim_a(): return capim('capim_a', 2, 15, .5, .55, .3, (1, 1, .8), 0)
-def capim_b(): return capim('capim_b', 14, 14, .95, .62, .2, (.95, 1, .66), 7)
+def capim_a(): return capim('capim_a', 2, 11, .5, .66, .27, (1, 1, .8), 0)
+def capim_b(): return capim('capim_b', 14, 11, .95, .72, .18, (.95, 1, .66), 4)
 
 # ---------- caverna e pedra ----------
 def cogumelo(nome, seed, pes, chapeu):
     """Discretos: chapéu escuro azulado; só as lamelas (anel por baixo) e uns pingos no topo brilham."""
     p = Peca(nome, seed); g = p.rng; T1, T2 = lin('#0c2f3b'), lin('#237784')
     for i, (x, y, h, r) in enumerate(pes):
-        a = math.atan2(y, x) + g.normal(0, .4); inc = .16 * h; o = A(x, y, -.05); topo = A(x, y, h) + polar(a, inc); C = curva([o, A(x, y, h * .5) - polar(a, inc * .35), topo], 5); e = nz(topo - C[-2] + UP * h * .25); f = i / len(pes); big = r > .07; lad = 11 if i == 0 else 7 if big else 5; v = (.6, f)
+        a = math.atan2(y, x) + g.normal(0, .4); inc = .16 * h; o = A(x, y, -.05); topo = A(x, y, h) + polar(a, inc); C = curva([o, A(x, y, h * .5) - polar(a, inc * .35), topo], 5); e = nz(topo - C[-2] + UP * h * .25); f = i / len(pes); big = r > .07; lad = 16 if i == 0 else 14 if big else 8; v = (.6, f)
         tubo(p, C, r * .2 * A(1.5, 1.05, .85, .8, .9), 5 if big else 4, sulco=.05, m='petala', cor=lambda V, N: np.outer(np.clip(.35 + .65 * (V[:, 2] / h), .2, 1), lin('#6f9f98')), vento=(0, .6, f))
         cap = np.asarray(chapeu) * r; torno(p, topo, cap, lad, 'petala', lambda t, V: mist(lin('#58b9b4')[None] * .8, T1[None] * 1.1, suave(t, .0, .35)[:, None]) * (1 - .0 * t)[:, None] + (T2 - T1)[None] * suave(t, .3, 1.)[:, None] * .75, v, e, .16)
-        b = cap[0]; torno(p, topo, [(r * .16, b[1] + r * .2), (b[0], b[1])], lad, 'cristal', lambda t, V: np.tile(lin(BRILHO['cristal']) * .3, (len(V), 1)), v, e, .16)
+        b = cap[0]; torno(p, topo, [(r * .16, b[1] + r * .2), (b[0] * .84, b[1] + r * .07)], lad, 'cristal', lambda t, V: np.tile(lin(BRILHO['cristal']) * .3, (len(V), 1)), v, e, .16)
+        torno(p, topo, [(b[0] * .84, b[1] + r * .07), (b[0], b[1])], lad, 'petala', lambda t, V: np.tile(T1 * 1.3, (len(V), 1)), v, e, .16)  # a borda esconde o disco
         if big:
             z = nz(np.cross(e, A(.3, .9, .1))); q = np.cross(e, z); k = 1 + len(cap) // 2
             for j in range(3): w = j * 2.4 + i; c = mist(cap[k], cap[k - 1], .5 * (j % 2)); gota(p, topo + (z * math.cos(w) + q * math.sin(w)) * c[0] * .97 + e * (c[1] + r * .01), r * .055, 'cristal', .8, vento=v, n=4)
@@ -461,7 +463,7 @@ def ponte_cipo():
     p.extra.update(vao=VAO, barriga=BARRIGA, largura_piso=1.6, piso='z(x) = -4*3*x*(30-x)/30^2 = -x*(30-x)/75, 0<=x<=30, |y|<=0.8 (Blender Z para cima; no jogo y(x), z = -y)', corrimao='z_piso(x) + 1.02 + 0.22*|2x/30-1|^3, y = +-0.98'); return p.fim()
 
 PECAS = dict(arvore_mae=14000, arvore_a=5000, arvore_b=5000, arvore_c=5000, palmeira_a=2500, palmeira_b=2500, arvore_mae_longe=400, arvore_a_longe=400, arvore_b_longe=400, arvore_c_longe=400, palmeira_a_longe=400, palmeira_b_longe=400,
-             arbusto_a=700, arbusto_b=700, samambaia=400, planta_azul=400, flor_magenta=400, flor_laranja=400, flor_azul=400, capim_a=200, capim_b=200, cogumelo_luz_a=700, cogumelo_luz_b=700, musgo_a=400, raiz_teto_a=900,
+             arbusto_a=700, arbusto_b=700, samambaia=400, planta_azul=400, flor_magenta=400, flor_laranja=400, flor_azul=400, capim_a=200, capim_b=200, cogumelo_luz_a=1100, cogumelo_luz_b=1100, musgo_a=400, raiz_teto_a=900,
              hera_a=900, hera_b=900, hera_c=900, cipo_a=900, cipo_b=900, cipo_c=900, ponte_cipo=5000, raizes_a=900)
 def faz(n): return longe(n[:-6]) if n.endswith('_longe') else globals()[n]()
 

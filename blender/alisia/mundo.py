@@ -1,7 +1,8 @@
 """Monta Alísia inteira: chão, morros ocos, ilhas, água, pontes, mata, flores, pedras, cristais, nuvens e bichos voando.
 Uso: mundo.py  -> mundo.blend, mundo.json   |   mundo.py foto <nome...>"""
-import sys, time
+import re, sys, time
 from mapa import *
+import bmesh
 import plano, chao as CH
 from chao import GAL, MORROS, gpiso
 from vida import mat_cristal, mat_queda, mat_espuma, mat_nuvem
@@ -12,7 +13,7 @@ def mat_certo(nome):
     n = nome.split('.')[0]
     f = {'M_cristal': mat_cristal, 'M_queda': mat_queda, 'M_espuma': mat_espuma, 'M_nuvem': mat_nuvem, 'M_agua': CH.agua_mat}
     if n in f: return f[n]()
-    if n[2:] in ('rocha', 'grama', 'casca', 'folha'): return M(n[2:])
+    if n[2:] in ('rocha', 'grama', 'casca', 'folha', 'areia'): return M(n[2:])
     return None
 
 def arruma_materiais():
@@ -78,9 +79,9 @@ class Grade:
     def marca(s, p, r): s.d.setdefault((int(p[0] // s.c), int(p[1] // s.c)), []).append((p[0], p[1], r))
 
 def monta():
-    limpa(); bpy.context.scene.render.fps = 24; [mat_certo(n) for n in ('M_rocha', 'M_grama', 'M_casca', 'M_folha', 'M_cristal', 'M_queda', 'M_espuma', 'M_nuvem', 'M_agua')]; carrega_glb('plantas.glb'); carrega_glb('vida.glb')
+    limpa(); bpy.context.scene.render.fps = 24; [mat_certo(n) for n in ('M_rocha', 'M_grama', 'M_casca', 'M_folha', 'M_cristal', 'M_queda', 'M_espuma', 'M_nuvem', 'M_agua', 'M_areia')]; carrega_glb('plantas.glb'); carrega_glb('vida.glb')
     if os.path.exists(os.path.join(SAIDA, 'ilhas.glb')): pass
-    I, PONTES = plano.monta(); diz('peças', len(PR), 'ilhas', len(I))
+    I, PONTES = plano.monta(); assert not (e := plano.confere(I, PONTES)), e; diz('peças', len(PR), 'ilhas', len(I))
     # malhas grandes
     for arq in ('chao', 'morro_a', 'morro_b', 'morro_c'):
         with bpy.data.libraries.load(os.path.join(SAIDA, arq + '.blend')) as (de, pa): pa.objects = [o for o in de.objects if o.startswith(('chao', 'horizonte', 'agua', 'morro'))]
@@ -131,16 +132,20 @@ def monta():
         return z, onde
     gira2 = plano.gira
     for i, p, d, w in plano.quedas(I):
-        z, onde = cai(p + d * 1.6, i); H = p[2] - z; H = min(H, 190) if i[0] == 'F' else H; nm = 'queda_a' if w < 4 else 'queda_b' if w < 7.5 else 'queda_c'; larg = {'queda_a': 3, 'queda_b': 6, 'queda_c': 9}[nm]
-        me = PR[nm].copy(); v = verts(me); hm = -v[:, 2].min(); k = H / hm; perto = v[:, 2] > -1.5; v[:, 2] = np.where(perto, v[:, 2], -1.5 + (v[:, 2] + 1.5) * (H - 1.5) / (hm - 1.5)); v[:, 0] *= w * 1.06 / larg; me.vertices.foreach_set('co', v.ravel()); uv = me.uv_layers['UV'].data; a = np.empty(len(uv) * 2, np.float32); uv.foreach_get('uv', a); a[1::2] *= max(1, k * .75); uv.foreach_set('uv', a); ca = me.color_attributes['Col']; tipo = len(ca.data); a = np.empty(tipo * 4, np.float32); ca.data.foreach_get('color', a); a[3::4] = np.where(a[3::4] > .02, .5 + .5 * a[3::4], .3); ca.data.foreach_set('color', a); me.update(); me.name = f'queda_{i}'
+        z, onde = cai(p + d * 1.6, i); H = p[2] - z; nm = 'queda_a' if w < 4 else 'queda_b' if w < 7.5 else 'queda_c'; larg = {'queda_a': 3, 'queda_b': 6, 'queda_c': 9}[nm]
+        me = PR[nm].copy(); v = verts(me); hm = -v[:, 2].min(); k = H / hm; perto = v[:, 2] > -1.5; v[:, 2] = np.where(perto, v[:, 2], -1.5 + (v[:, 2] + 1.5) * (H - 1.5) / (hm - 1.5)); v[:, 0] *= w * 1.06 / larg * (1 + max(1., .13 * H / w - 1) * suave(-v[:, 2] / H, .01, .75)); me.vertices.foreach_set('co', v.ravel()); uv = me.uv_layers['UV'].data; a = np.empty(len(uv) * 2, np.float32); uv.foreach_get('uv', a); a[1::2] *= max(1, k * .75); uv.foreach_set('uv', a); ca = me.color_attributes['Col']; tipo = len(ca.data); a = np.empty(tipo * 4, np.float32); ca.data.foreach_get('color', a); a[3::4] = np.where(a[3::4] > .02, .5 + .5 * a[3::4], .3); ca.data.foreach_set('color', a); me.update(); me.name = f'queda_{i}'
+        if i[0] != 'F':   # segundo véu, cruzado: a queda tem corpo também de lado
+            m2 = me.copy(); w2 = verts(m2); yc = float(np.median(w2[w2[:, 2] < -H * .3, 1])); nv = np.c_[-(w2[:, 1] - yc), yc + w2[:, 0] * .8, w2[:, 2]]; m2.vertices.foreach_set('co', nv.ravel()); c2 = m2.color_attributes['Col']; k2 = np.empty(len(c2.data) * 4, np.float32); c2.data.foreach_get('color', k2); k2 = k2.reshape(-1, 4)
+            zc = w2[:, 2] if c2.domain == 'POINT' else w2[np.array([l.vertex_index for l in m2.loops]), 2]; k2[:, 3] *= suave(-zc, 1.5, 9) * .85; c2.data.foreach_set('color', k2.ravel()); b_ = bmesh.new(); b_.from_mesh(me); b_.from_mesh(m2); b_.to_mesh(me); b_.free()
         o = bpy.data.objects.new(f'queda_{i}', me); bpy.context.collection.objects.link(o); o.location = p + np.array([0, 0, .12]); o.rotation_euler.z = math.atan2(d[1], d[0]) - math.pi / 2; info['quedas'].append(dict(ilha=i, pos=[*map(float, p)], dir=[*map(float, d)], largura=float(w), altura=float(H), cai_em=onde))
-        if 'espuma_a' in PR and i[0] != 'F': poe('espuma_a', (*(p + d * 2.4)[:2], z + .05), esc=max(.6, w / 4.), grupo='nevoa')
+        if 'espuma_a' in PR and i[0] != 'F': poe('espuma_a', (*(p + d * 2.4)[:2], z + .05), esc=max(1.3, w / 2.2), grupo='nevoa')
+    seco = [q['ilha'] for q in info['quedas'] if q['cai_em'] == 'chao' and q['ilha'][0] != 'F']; assert not seco, ('cachoeira fora da água, rode pocos.py e chao.py', seco)
     diz('quedas', [(q['ilha'], q['cai_em'], round(q['altura'])) for q in info['quedas']])
     # ---- pontes de cipó: tábua a tábua entre as âncoras
     for a, b, x, y in PONTES:
         v = y - x; n = np.linalg.norm(v[:2]); me = PR['ponte_cipo']
         if n > 50: diz('ponte longa demais, fora', a, b, round(n)); continue
-        me = me.copy(); c = verts(me); t = c[:, 0] / 30; barr = 1.1 + n * .02; c[:, 2] += c[:, 0] * (30 - c[:, 0]) / 75 - 4 * barr * t * (1 - t) + v[2] * t + .1; c[:, 0] *= n / 30; me.vertices.foreach_set('co', c.ravel()); me.update(); me.name = f'ponte_{a}_{b}'
+        me = me.copy(); c = verts(me); t = c[:, 0] / 30; barr = 1.1 + n * .02; c[:, 2] += c[:, 0] * (30 - c[:, 0]) / 75 - barr * np.sin(math.pi * t) ** 2 + v[2] * t + .16; c[:, 0] *= n / 30; me.vertices.foreach_set('co', c.ravel()); me.update(); me.name = f'ponte_{a}_{b}'
         o = bpy.data.objects.new(me.name, me); bpy.context.collection.objects.link(o); o.location = x; o.rotation_euler.z = math.atan2(v[1], v[0]); info['pontes'].append(dict(de=a, para=b, a=[*map(float, x)], b=[*map(float, y)], barriga=barr))
     # ---- mata, flores e pedras nas ilhas
     for i, s in I.items():
@@ -152,7 +157,7 @@ def monta():
             elif r > 2.2 and g.livre(p, 3.4): nm = sorteia(ARV); R = 2.7
             elif r > 1.4 and g.livre(p, 1.3): nm = sorteia(MOITA + PEDRAS); R = 1.2
             else: continue
-            g.marca(p, R); nm = nm + '_longe' if longe and nm + '_longe' in PR else nm; e = rng.uniform(.75, 1.15) * (.62 if s.raio < 12 and nm.startswith(('arv', 'pal')) else 1); poe(nm, s.ponto(p) - np.array([0, 0, .12]), esc=e * s.esc)
+            g.marca(p, R); nm = nm + '_longe' if longe and nm + '_longe' in PR else nm; e = rng.uniform(.75, 1.15) * (.62 if s.raio < 12 and nm.startswith(('arv', 'pal')) else 1); poe(nm, s.ponto(p) - np.array([0, 0, .75 if nm.startswith('arvore_mae') else .12]), esc=e * s.esc)
         if longe: continue
         # rasteiras
         area = s.raio ** 2 * 3; m = int(area * .24)
@@ -215,14 +220,30 @@ def monta():
     mata = lambda p: suave(fbm(np.c_[p, p[:, 0] * 0] / 120, 300, 3), -.18, .2) * suave(np.linalg.norm(p, axis=1), 34, 95)
     clar = lambda p: suave(-fbm(np.c_[p, p[:, 0] * 0] / 46, 310, 2), -.12, .22)
     rel = {}
+    for a, d, nm, e in ((-20, 37, 'arvore_mae', .85), (172, 39, 'arvore_mae', .9), (258, 42, 'arvore_mae', .8), (22, 41, 'lasca_a', 1.1), (205, 40, 'lasca_b', 1.), (300, 38, 'pedra_a', 1.8), (62, 40, 'pedra_b', 1.7)):
+        q = np.array([math.cos(math.radians(a)), math.sin(math.radians(a))]) * d
+        if bom(q[None], 1.)[0]: poe(nm, (*q, pisa(*q)[0].z - .4), esc=e); g.marca(q, 5)
+        for _ in range(26):
+            u = q + rng.normal(0, 3.4, 2); h = pisa(*u)
+            if bom(u[None], .5)[0] and np.linalg.norm(u - q) > 1.8: poe(sorteia([('samambaia', 3), ('planta_azul', 1), ('arbusto_a', 1)] + FLORES + MATO), (*u, h[0].z - .05), esc=rng.uniform(.8, 1.5), normal=h[1], incl=.4, grupo='chao')
     rel['agulhas'] = espalha(140, 440, (.8, 1.5), [('lasca_a', 1), ('lasca_b', 1), ('lasca_c', 1), ('arco_a', .25)], 9, zmin=.7, fundo=.6)
     rel['maes'] = espalha(150, 430, (.8, 1.15), [('arvore_mae', 1)], 11, mata, longe=230)
     rel['arvores'] = espalha(5200, 480, (.75, 1.3), ARV, 3.7, mata, longe=170)
+    for bx, by, br in ((330, 25, 34), (395, -70, 30), (290, -175, 32), (-285, -300, 34), (-345, -190, 30), (365, 120, 28)):   # bosques nos vazios do leste e do sudoeste
+        for q in np.array([bx, by]) + rng.normal(0, .5, (90, 2)) * br:
+            if bom(q[None])[0] and g.livre(q, 3.4) and (h := pisa(*q)) and h[1].z > .75: g.marca(q, 3.4); poe(sorteia(ARV), (*q, h[0].z - .15), esc=rng.uniform(.8, 1.45))
+        for q in np.array([bx, by]) + rng.normal(0, .75, (110, 2)) * br:
+            if bom(q[None])[0] and g.livre(q, .9) and (h := pisa(*q)) and h[1].z > .7: g.marca(q, .9); poe(sorteia(MOITA), (*q, h[0].z - .1), esc=rng.uniform(.8, 1.6), normal=h[1], incl=.4)
+        a = rng.uniform(0, 6.283); q0 = np.array([bx, by]) + np.array([math.cos(a), math.sin(a)]) * br * 1.1
+        for j in range(rng.integers(4, 8)):
+            q = q0 + rng.normal(0, 3.2, 2)
+            if bom(q[None])[0] and (h := pisa(*q)): poe(sorteia(PEDRAS), (*q, h[0].z - .3), esc=rng.uniform(1.6, 2.8) if j < 2 else rng.uniform(.6, 1.3), normal=h[1], incl=.6)
     rel['pedras'] = espalha(1900, 470, (.7, 1.8), PEDRAS, 1.6, zmin=.55, incl=.6, fundo=.25)
     rel['cascalho'] = espalha(500, 430, (.8, 1.4), [('cascalho_a', 1), ('cascalho_b', 1)], 0, incl=.9, fundo=.05)
-    rel['moitas'] = espalha(4200, 440, (.8, 1.5), MOITA, .9, lambda p: .22 + .6 * mata(p), incl=.4)
-    rel['flores'] = espalha(11000, 400, (.9, 1.8), FLORES, 0, lambda p: .75 * clar(p) ** 2, 'chao', .4, fundo=.04)
+    rel['moitas'] = espalha(4200, 440, (.8, 1.5), MOITA, .9, lambda p: .1 + .85 * mata(p), incl=.4)
+    rel['flores'] = espalha(11000, 400, (.9, 1.8), FLORES, 0, lambda p: 1.0 * suave(fbm(np.c_[p, p[:, 0] * 0] / 17, 333, 2), .12, .3), 'chao', .4, fundo=.04)
     rel['capim'] = espalha(46000, 420, (.9, 2.), MATO, 0, lambda p: (.12 + .75 * suave(fbm(np.c_[p, p[:, 0] * 0] / 13, 320, 2), -.12, .22)) * (1.15 - .45 * suave(np.linalg.norm(p, axis=1), 180, 400)), 'chao', .5, fundo=.05)
+    rel['capim_perto'] = espalha(9000, 150, (.8, 1.7), MATO + [('samambaia', .5)], 0, lambda p: .15 + .8 * suave(fbm(np.c_[p, p[:, 0] * 0] / 11, 341, 2), -.1, .2), 'chao', .5, fundo=.05)
     rel['cristais'] = espalha(90, 420, (.6, 1.4), [('cristal_chao', 1)], 2.5, grupo='cristal', incl=.7)
     # margem do rio e dos lagos
     L = RIOC; c = 0
@@ -236,19 +257,22 @@ def monta():
             p = np.array([x, y]) + np.array([math.cos(a), math.sin(a)]) * R * rng.uniform(1.0, 1.22); h = pisa(*p)
             if h and h[0].z > z - .12: nm = sorteia([('capim_b', 3), ('samambaia', 2), ('planta_azul', 1.4), ('flor_azul', 1)] + [(p, w * .22) for p, w in PEDRAS[:4]]); c += poe(nm, (*p, h[0].z - .12), esc=rng.uniform(.8, 1.5), normal=h[1], incl=.4, grupo='chao') is not None
     rel['margens'] = c; diz('planície', rel)
+    # fendas das encostas onde o jogador entalava: tapadas com pedra
+    for x, y, z in ((228.1, 137, 17.2), (-132.2, -138.4, 25.8), (-169.1, -73.1, 29.3), (133, 240.2, 27.1)): poe('pedra_b', (x, y, z - 1.2), esc=1.15)
     # ---- morros: em cima, mata; dentro, cristais, estalactites, cogumelos
     for k, m in MORROS.items():
-        bv = MOR[k]; c = Vector((*m['c'], m['n'])); g2 = Grade(3.); n = 0
+        bv = MOR[k]; c = Vector((*m['c'], m['n'])); g2 = Grade(3.); n = 0; EIXO = [((e := curva(np.array(gl, float), 5))[:, :3], e[:, 3]) for gl in GAL[k]]
         for x, y in rng.uniform(-1, 1, (1500, 2)) * np.array(m['r']):
             h = bv.ray_cast(Vector((x, y, 120)), Vector((0, 0, -1)))
             if not h[0] or h[1].z < .74 or h[0].z < 6: continue
+            if any(np.min(np.linalg.norm(G_ - np.array(h[0]), axis=1) - R_ * .8) < 2 for G_, R_ in EIXO): continue
             nm = sorteia(ARV) if n < 26 and g2.livre((x, y), 3) else sorteia(MOITA + PEDRAS) if rng.random() < .25 and g2.livre((x, y), 1) else sorteia(MATO + FLORES); r = 2.8 if nm[:3] in ('arv', 'pal') else .9; n += r > 2; g2.marca((x, y), r if r > 1 else .2)
             poe(nm, c + h[0] - Vector((0, 0, .15)), esc=rng.uniform(.7, 1.1), normal=h[1], incl=0 if r > 2 else .5)
         for x in np.arange(0, 6.283, .16):
             for zz in rng.uniform(8, m['h'], 2):
                 u = Vector((math.cos(x), math.sin(x), 0)); h = bv.ray_cast(u * 130 + Vector((0, 0, zz)), -u)
                 if h[0] and rng.random() < .45: h2 = bv.ray_cast(h[0] - u * .6 + Vector((0, 0, 9)), Vector((0, 0, -1))); q = h2[0] if h2[0] and h2[0].z > zz - 1 else h[0]; poe(sorteia([('hera_a', 1), ('hera_b', 1), ('hera_c', 1), ('cipo_b', .5)]), c + q, giro=x + math.pi / 2, esc=rng.uniform(.8, 1.3))
-        cont = 0; gc = Grade(2.)
+        cont = 0; gc = Grade(2.); bocas = [np.array(q[:2]) for gl in GAL[k] for q in (gl[0], gl[-1])]
         for gl in GAL[k]:
             gl = curva(np.array(gl, float), 5)
             for a, b in zip(gl[:-1], gl[1:]):
@@ -257,25 +281,44 @@ def monta():
                     if (np.array(q[:2]) / np.array(m['r']) @ (np.array(q[:2]) / np.array(m['r']))) > .8: continue
                     ch, te = bv.ray_cast(q, Vector((0, 0, -1))), bv.ray_cast(q, Vector((0, 0, 1))); eixo = np.min(np.linalg.norm(gl[:, :2] - np.array(q[:2]), axis=1))
                     if te[0] and te[1].z < -.4 and te[0].z - (ch[0].z if ch[0] else 0) > 3.4 and rng.random() < .55: poe(sorteia([('estalactite_a', 2), ('estalactite_b', 2), ('estalactite_c', 1.5), ('raiz_teto_a', 1), ('cristal_c', .8)]), c + te[0] + Vector((0, 0, .15)), esc=rng.uniform(.6, 1.2) * min(1.3, (te[0].z - ch[0].z) / 7 if ch[0] else 1), grupo='caverna'); cont += 1
-                    if ch[0] and ch[1].z > .7 and eixo > r * .5 and gc.livre(q, 1.1): gc.marca(q, 1.); poe(sorteia([('cogumelo_luz_a', 2.4), ('cogumelo_luz_b', 2.4), ('estalagmite_a', 1.5), ('estalagmite_b', 1.5), ('cristal_chao', 1.3), ('musgo_a', 1.5)] + [(p, w * .4) for p, w in PEDRAS]), c + ch[0] - Vector((0, 0, .1)), esc=rng.uniform(.7, 1.4), normal=ch[1], incl=.6, grupo='caverna'); cont += 1
+                    if min(np.linalg.norm(np.array(q[:2]) - b) for b in bocas) < 9 and r < 6: continue
+                    if ch[0] and ch[1].z > .7 and eixo > r * .68 and all(np.min(np.linalg.norm(G_ - np.array(q), axis=1) - R_ * .75) > 0 for G_, R_ in EIXO if not (R_.max() > 11 and np.min(np.linalg.norm(G_ - np.array(q), axis=1)) > 6)) and gc.livre(q, 1.7): gc.marca(q, 1.7); poe(sorteia([('cogumelo_luz_a', 2.4), ('cogumelo_luz_b', 2.4), ('estalagmite_a', 1.5), ('estalagmite_b', 1.5), ('cristal_chao', 1.3), ('musgo_a', 1.5)] + [(p, w * .3) for p, w in PEDRAS]), c + ch[0] - Vector((0, 0, .3)), esc=rng.uniform(.45, .8) * (1 + min(.6, max(0, r - 6) * .12)), normal=ch[1], incl=.6, grupo='caverna'); cont += 1
                     if rng.random() < .16:
-                        d = Vector((math.cos(an), math.sin(an), .15)); h = bv.ray_cast(q, d, r * 2)
-                        if h[0]: poe(sorteia([('cristal_a', 1), ('cristal_b', 1), ('cristal_c', 1)]), c + h[0], normal=-h[1], incl=1., esc=rng.uniform(.5, 1.1), grupo='cristal'); cont += 1
+                        d = Vector((math.cos(an), math.sin(an), .15)); alt = (te[0].z - ch[0].z) if te[0] and ch[0] else r; q2 = Vector((q.x, q.y, (ch[0].z if ch[0] else q.z) + alt * rng.uniform(.08, .8)))
+                        for j in range(rng.integers(1, 5)):   # cachos de alturas e tamanhos variados
+                            h = bv.ray_cast(q2 + Vector((0, 0, rng.normal(0, .5) * (j > 0))), (d + Vector((*rng.normal(0, .1, 2), 0)) * (j > 0)).normalized(), r * 2)
+                            if h[0]: poe(sorteia([('cristal_a', 1), ('cristal_b', 1), ('cristal_c', 1)]), c + h[0], normal=-h[1], incl=1., esc=rng.uniform(.8, 1.35) if j == 0 else rng.uniform(.3, .65), grupo='cristal'); cont += 1
             z = max(gl, key=lambda q: q[3])
             if z[3] > 15:
-                h = bv.ray_cast(Vector((z[0], z[1], z[2] + 4)), Vector((0, 0, -1)))
+                h = bv.ray_cast(Vector((z[0] - z[3] * .42, z[1] + z[3] * .3, z[2] + 4)), Vector((0, 0, -1)))   # ao lado do eixo: o caminho fica livre
                 if h[0]: poe('cristal_gigante', c + h[0] - Vector((0, 0, .3)), esc=1.5, grupo='caverna')
-        info['morros'].append(dict(id=k, centro=[*map(float, c)], galerias=[[[float(q[0] + c.x), float(q[1] + c.y), float(q[2] + c.z), q[3]] for q in gl] for gl in GAL[k]])); diz(k, 'caverna com', cont, 'peças')
+        GI = [[list(q) for q in gl] for gl in GAL[k]]
+        if k == 'morro_c': GI[1][-1][:3] = (plano.SAIDA_MORRO - np.array(c)).tolist()   # a galeria alta termina no patamar da primeira ponte
+        info['morros'].append(dict(id=k, centro=[*map(float, c)], galerias=[[[float(q[0] + c.x), float(q[1] + c.y), float(q[2] + c.z), q[3]] for q in gl] for gl in GI])); diz(k, 'caverna com', cont, 'peças')
+    # saída alta do morro_c: nada no caminho entre a boca e a ponte
+    pt = np.array([[119, 254, 34], [119, 251, 34], [121.5, 247, 34], [124, 242.5, 34.3], [122, 238.5, 35]])
+    for o in list(bpy.data.objects):
+        if o.type == 'MESH' and re.match(r'(pedra|arvore|palmeira|lasca|arbusto|estalag|cristal)', o.data.name) and o.parent:
+            t = np.array(o.location)
+            if np.min(np.linalg.norm(pt - t, axis=1)) < 4.2: NUM[o.data.name] = NUM.get(o.data.name, 1) - 1; bpy.data.objects.remove(o)
     # ---- horizonte: mata ao pé das montanhas
+    # campo de pouso: rasteira sem colisão entre 9 e 30 m (a nave desce no meio)
+    for q in rng.uniform(-30, 30, (1500, 2)):
+        r = np.linalg.norm(q)
+        if not 9 < r < 30 or rng.random() > (.25 + .75 * suave(fbm(np.array([[*q, 0.]]) / 7, 351, 2), -.15, .2))[0] * suave(np.array([r]), 7, 18)[0] * .75: continue
+        h = pisa(*q); c = h and poe(sorteia([('capim_a', 5), ('capim_b', .6), ('flor_azul', 1.3), ('flor_magenta', .25)]), (*q, h[0].z - .04), esc=rng.uniform(.5, 1.05), normal=h[1], incl=.5, grupo='chao')
     p = rng.uniform(-900, 900, (3600, 2)); r = np.linalg.norm(p, axis=1); p = p[(r > 470) & (r < 900) & (mata(p) > .3)]; n = 0
     for q in p:
         h = pisa(*q)
         if h and h[1].z > .8: poe(sorteia([('arvore_a_longe', 1), ('arvore_b_longe', 1.4), ('arvore_c_longe', 1)]), (*q, h[0].z - .4), esc=rng.uniform(1., 1.9), grupo='longe'); n += 1
     # ---- nuvens
-    for k in range(70):
-        a, d = rng.uniform(0, 6.283), rng.uniform(150, 2300); z = rng.uniform(150, 420) if k > 16 else rng.uniform(30, 75)
-        if k <= 16: d = rng.uniform(330, 700)
-        e = rng.uniform(1.6, 3.4) * (1 + d / 900); poe(sorteia([('nuvem_a', 1), ('nuvem_b', 1), ('nuvem_c', 1)]), (math.cos(a) * d, math.sin(a) * d, z), esc=(e * 1.3, e, e * .8), grupo='nuvem')
+    for k in range(13):   # massas grandes e baixas no horizonte
+        a0, d0 = k / 13 * 6.283 + rng.uniform(-.15, .15), rng.uniform(1500, 2100); z0 = rng.uniform(210, 330)
+        for j in range(rng.integers(4, 7)):
+            a, d = a0 + rng.normal(0, .075), d0 + rng.normal(0, 60); e = rng.uniform(7, 12); poe(sorteia([('nuvem_a', 2), ('nuvem_b', 1), ('nuvem_c', 1)]), (math.cos(a) * d, math.sin(a) * d, z0 + rng.uniform(-10, 45)), esc=(e * 1.35, e, e), grupo='nuvem')
+    for k in range(26):
+        a, d = rng.uniform(0, 6.283), rng.uniform(260, 1300); z = rng.uniform(230, 420)
+        e = rng.uniform(3., 5.) * (1 + d / 1400); poe(sorteia([('nuvem_a', 1), ('nuvem_b', 1), ('nuvem_c', 1)]), (math.cos(a) * d, math.sin(a) * d, z), esc=(e * 1.3, e, e * .8), grupo='nuvem')
     bichos(info); diz('horizonte', n, 'total', sum(NUM.values()))
     t = {k: v * sum(len(p.vertices) - 2 for p in PR[k].polygons) for k, v in NUM.items()}; diz('triângulos das cópias', sum(t.values()), sorted(t.items(), key=lambda q: -q[1])[:8]); info['contagem'] = NUM
     info['rio'] = RIOC.tolist(); info['lagos'] = [list(map(float, q)) for q in LAGOS]; json.dump(info, open(os.path.join(SAIDA, 'mundo.json'), 'w'))

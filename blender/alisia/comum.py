@@ -10,8 +10,8 @@ TEX = os.path.join(SAIDA, 'tex')
 os.makedirs(TEX, exist_ok=True)
 
 # cores em sRGB (as das imagens de referência)
-COR = dict(rocha='#8f7560', rocha_clara='#b89a7c', rocha_escura='#5a4a42', grama='#6c9440', grama_clara='#a4b95c',
-           grama_escura='#456b33', folha='#4f8f34', folha_clara='#93bf4a', folha_escura='#2c5a28', casca='#6e5138',
+COR = dict(rocha='#8f7560', rocha_clara='#b89a7c', rocha_escura='#5a4a42', grama='#738a4c', grama_clara='#a6b070',
+           grama_escura='#4d6538', folha='#5a8a44', folha_clara='#97b662', folha_escura='#3a6334', casca='#6e5138',
            cipo='#4c7030', cristal='#35e0e6', azul='#1f8fa0', magenta='#c2408f', laranja='#f08a35', agua='#5fd0d8')
 
 def lin(h):
@@ -129,6 +129,7 @@ def M(n):
     return {
         'rocha': lambda: material('M_rocha', 'rocha.jpg', normal='rocha_n.jpg', rug=.92),
         'grama': lambda: material('M_grama', 'grama.jpg', normal='grama_n.jpg', rug=.95),
+        'areia': lambda: material('M_areia', 'areia.jpg', normal='areia_n.jpg', rug=.95),
         'casca': lambda: material('M_casca', 'casca.jpg', normal='casca_n.jpg', rug=.9),
         'folha': lambda: material('M_folha', 'folhas.png', rug=.7, recorte=True, dupla=True),
         'cristal': lambda: material('M_cristal', cor=COR['cristal'], rug=.12, brilho=COR['cristal'], forca=1.6),

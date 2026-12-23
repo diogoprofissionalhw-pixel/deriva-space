@@ -45,7 +45,12 @@ def altura(p):
         dl = np.linalg.norm(p - (x, y), axis=1) / (R * (1 + .16 * ruido(np.c_[(p - (x, y)) / R, r * 0] * 1.5, 80))); k = suave(dl, 1.02, 1.8); h = h * k + (z + .9 + .5 * (dl - 1)) * (1 - k)
     for m in MORROS.values():
         k = suave(borda_morro(m, p), 1.12, 1.75); h = h * k + m['n'] * (1 - k)
-    h = np.where(d < w * .95, h * (1 - (c := 1 - suave(d, w * .3, w * .78))) + (nv - 1.7) * c, h)
+    # corredor até a boca oeste do morro_a (o terreno tapava a entrada)
+    a, b = np.array([140., 89.]), np.array([102., 86.]); t = np.clip((p - a) @ (b - a) / ((b - a) @ (b - a)), 0, 1); k = suave(np.linalg.norm(p - a - t[:, None] * (b - a), axis=1), 5, 17); h = np.where(h > 11, h * k + 11 * (1 - k), h)
+    # a margem dos lagos nunca fica abaixo da água
+    for x, y, R, z, f in LAGOS:
+        dl = np.linalg.norm(p - (x, y), axis=1) / R; h = np.where((dl < 1.9) & (d > w * .95), np.maximum(h, z + .4 - 9 * suave(dl, 1.4, 1.9)), h)
+    h = np.where(d < w * .95, h * (1 - (c := 1 - suave(d, w * .3, w * .78))) + (nv - 1.05) * c, h)
     for x, y, R, z, f in LAGOS:
         dl = np.linalg.norm(p - (x, y), axis=1) / (R * (1 + .16 * ruido(np.c_[(p - (x, y)) / R, r * 0] * 1.5, 80))); c = 1 - suave(dl, .45, 1.04); h = h * (1 - c) + np.minimum(h, z - f) * c
     k = suave(r, POUSO_R, POUSO_R + 38); return h * k + 9.5 * (1 - k)

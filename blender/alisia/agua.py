@@ -6,9 +6,10 @@ def tex_ondas(N=1024):
     """Soma de ondas com frequência inteira (repete sem emenda), cristas finas, mais ondinhas cruzadas."""
     from PIL import Image
     r = np.random.default_rng(5); y, x = np.mgrid[0:N, 0:N] / N * 2 * np.pi; h = np.zeros((N, N))
+    wx, wy = [sum(r.normal(0, .3 / q) * np.sin(i * x + j * y + r.uniform(0, 6.283)) for i, j in ((1, 2), (2, -1), (3, 2), (-2, 3)) for q in (1,)) for _ in (0, 1)]; x, y = x + wx, y + wy
     for k in range(120):
-        f = 1.6 * 1.028 ** k + r.uniform(0, 1); a = r.normal(1.1, .85); i, j = round(f * math.cos(a)), round(f * math.sin(a))
-        if i or j: q = math.hypot(i, j); s = np.sin(i * x + j * y + r.uniform(0, 6.283) + .6 * np.sin(x * round(r.uniform(1, 3)) + r.uniform(0, 6)) ); h += (1 - np.abs(s)) ** 1.6 / q ** 1.15 if k % 3 == 0 else .5 * s / q ** 1.15
+        f = 1.6 * 1.028 ** k + r.uniform(0, 1); a = r.normal(1.1, 1.4); i, j = round(f * math.cos(a)), round(f * math.sin(a))
+        if i and j: q = math.hypot(i, j); s = np.sin(i * x + j * y + r.uniform(0, 6.283) + .6 * np.sin(x * round(r.uniform(1, 3)) + r.uniform(0, 6)) ); h += (1 - np.abs(s)) ** 1.6 / q ** 1.15 if k % 3 == 0 and k < 40 else .5 * s / q ** 1.15
     h = (h - h.mean()) / h.std(); dx, dy = (np.roll(h, -1, 1) - np.roll(h, 1, 1)) * 6.5, (np.roll(h, -1, 0) - np.roll(h, 1, 0)) * 6.5; v = np.stack([-dx, dy, np.ones_like(h)], -1); v /= np.linalg.norm(v, axis=-1, keepdims=True); Image.fromarray(((v * .5 + .5) * 255).astype('uint8')).save(f'{TEX}/agua_n.jpg', quality=90)
 def agua_mat():
     if bpy.data.materials.get('M_agua'): return bpy.data.materials['M_agua']

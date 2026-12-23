@@ -60,7 +60,7 @@ def mat_queda():
 def mat_espuma():
     if bpy.data.materials.get('M_espuma'): return bpy.data.materials['M_espuma']
     return alfa_col(material('M_espuma', rug=1., dupla=True, brilho='#dff4f6', forca=.35))
-def mat_nuvem(): return material('M_nuvem', rug=1., brilho='#cfe0f5', forca=.2)
+def mat_nuvem(): return material('M_nuvem', rug=1., brilho='#cfe0f5', forca=.45)
 
 class Peca:
     """Junta pedaços numa malha só: cor por canto (facetas nítidas com vértices compartilhados), UV e pesos."""
@@ -177,22 +177,22 @@ def queda(nome, larg, seed, camadas, H=40.):
     for (x0, x1, col, lin_, fora, alfa, solta, fim) in camadas:
         X = np.linspace(x0, x1, col + 1); X[1:-1] += rng.uniform(-.25, .25, col - 1) * (x1 - x0) / col; q = np.r_[np.linspace(0, .1, 7)[:-1], .1 + .9 * (np.arange(lin_ - 5) / (lin_ - 6)) ** 1.1]
         for i in range(col):
-            cai = H * fim * rng.uniform(.88, 1.); s0 = solta * rng.uniform(.55, 1.35); fio = rng.uniform(.12, .34); esc = rng.uniform(-.12, .12); V, C, UVs = [], [], []; arco = q * (cai + 1.9)
+            cai = H * fim * rng.uniform(.88, 1.); s0 = solta * rng.uniform(.55, 1.35); fio = rng.uniform(.9, 1.3); esc = rng.uniform(-.12, .12); V, C, UVs = [], [], []; arco = q * (cai + 1.9)
             # sai rente à água, dobra e cai em parábola que se fecha na vertical
             k = np.maximum(arco - .75, 0); e = 1 - np.exp(-k / .8); y = np.where(k > 0, .8 * e + .5 * suave(k, 2, 26), arco - .75); z = np.where(k > 0, .05 - (k - .8 * e), .05); prof = np.maximum(-z / H, 0); ff = np.arange(len(q)) / (len(q) - 1); O = arco * 0
             for lado in (0, 1):
                 x = X[i + lado] * larg / 2; c = (X[i] + X[i + 1]) / 2 * larg / 2; borda = i + lado in (0, col); g = suave(prof, s0, min(1, s0 + .5))
                 xx = x + ruido(np.c_[O + x * .8 + seed, arco * .13, O], seed) * larg * .035 * suave(prof, .02, .2) + borda * np.sign(x) * larg * .05 * ruido(np.c_[arco * .35, O + i, O], seed + 3) * suave(prof, 0, .1)
-                xx = xx * (1 + .08 * np.exp(-prof * 26) - .07 * suave(prof, .02, .3)); cc = c * (.93 + esc * g * .6); xx = xx * (1 - g) + (cc + (x - c) * (1 - g * (1 - fio))) * g
+                xx = xx * (1 + .08 * np.exp(-prof * 26) + .3 * suave(prof, .1, 1.)); cc = c * (.93 + esc * g * .6); xx = xx * (1 - g) + (cc + (x - c) * (1 - g * (1 - fio))) * g
                 yy = y + (fora + .16 * larg ** .7 * (1 - (x / (larg / 2)) ** 2) + .22 * ruido(np.c_[O + x * 1.1 + 7, arco * .1, O], seed + 5)) * suave(arco, .7, 2.6)
-                a = alfa * (1 - .3 * suave(prof, .05, .6)) * (1 - suave(ff, .74, 1.)) * (1 - .5 * borda * suave(prof, .03, .15)) * (.88 + .22 * ruido(np.c_[O + i * 3.7 + lado, arco * .16, O], seed + 9)); a[0] = 0
+                a = alfa * (1 - .3 * suave(prof, .05, .6)) * (1 - suave(ff, .93, 1.)) * (1 - .5 * borda * suave(prof, .03, .15)) * (.88 + .22 * ruido(np.c_[O + i * 3.7 + lado, arco * .16, O], seed + 9)); a[0] = 0
                 b = 1 - .25 * suave(prof, .03, .35) + .12 * ruido(np.c_[O + i * 2.3 + lado, arco * .25, O], seed + 8); rgb = mix(np.array([[.45, .86, .9]]), np.array([[1., 1, 1]]), np.clip(suave(arco, .3, 1.8) * b, 0, 1)); V.append(np.c_[xx, yy, z]); C.append(np.c_[rgb, np.clip(a, 0, 1)]); UVs.append(np.c_[(xx / larg + .5).clip(0, 1), 1 - arco])
             n = len(q); P.poe(np.concatenate(V), [[j, j + 1, n + j + 1, n + j] for j in range(n - 1)], 0, np.concatenate(C), True, np.concatenate(UVs))
     o = P.fim(nome, [mat_queda()]); bm = bmesh.new(); bm.from_mesh(o.data); bmesh.ops.remove_doubles(bm, verts=bm.verts, dist=.002); bm.to_mesh(o.data); bm.free(); return o
 #              x0    x1  fitas linhas à frente alfa solta comprimento
-def queda_a(): return queda('queda_a', 3, 3, [(-1, 1, 7, 26, 0, 1, .34, 1), (-.62, .5, 4, 24, .3, .9, .16, .8), (.1, .85, 3, 22, .5, .8, .1, .62)])
-def queda_b(): return queda('queda_b', 6, 14, [(-1, 1, 10, 28, 0, 1, .38, 1), (-.8, .55, 7, 24, .38, .9, .18, .82), (-.1, .9, 5, 20, .65, .8, .1, .6)])
-def queda_c(): return queda('queda_c', 9, 27, [(-1, 1, 13, 28, 0, 1, .4, 1), (-.86, .7, 9, 24, .45, .9, .2, .84), (-.45, .92, 6, 19, .8, .8, .1, .6)])
+def queda_a(): return queda('queda_a', 3, 3, [(-1, 1, 7, 26, 0, 1, .8, 1), (-.62, .5, 4, 24, .3, .9, .6, .9), (.1, .85, 3, 22, .5, .8, .5, .75)])
+def queda_b(): return queda('queda_b', 6, 14, [(-1, 1, 10, 28, 0, 1, .8, 1), (-.8, .55, 7, 24, .38, .9, .6, .9), (-.1, .9, 5, 20, .65, .8, .5, .75)])
+def queda_c(): return queda('queda_c', 9, 27, [(-1, 1, 13, 28, 0, 1, .8, 1), (-.86, .7, 9, 24, .45, .9, .6, .9), (-.45, .92, 6, 19, .8, .8, .5, .75)])
 def espuma_a():
     """Anel de névoa e respingo (raio ~4 m, pé em z = 0): tufos de borda transparente e uma saia baixa."""
     rng = np.random.default_rng(4); P = Peca(); n = 18; g = np.arange(n) / n * 2 * np.pi; V, C = [], []
@@ -222,7 +222,7 @@ def nuvem(nome, seed, bolas, tri=1190):
     o.name = o.data.name = nome; o.data.polygons.foreach_set('use_smooth', np.ones(len(o.data.polygons), bool)); o.data.materials.append(mat_nuvem()); o.data.update()
     v, n = verts(o.data), normais(o.data); h = (v[:, 2] - v[:, 2].min()) / np.ptp(v[:, 2]); k = suave(n[:, 2] * .55 + h * .75, -.25, .75)
     d = np.sort(np.linalg.norm(v[:, None] - B[None, :, :3], axis=2) - B[None, :, 3], 1); vinco = 1 - suave(d[:, 1] - d[:, 0], 0, e * .4)  # dobra entre dois gomos
-    poe_cor(o.data, mix(degrade(k, (0, '#8fa3cf'), (.35, '#b9c6e6'), (.7, '#eef2fb'), (1, '#ffffff')), lin('#93a8d8'), vinco * .5)); o.data.update(); ao(o, e * 1.6, .5, 16); uv_caixa(o, e * 2); return o
+    poe_cor(o.data, mix(degrade(k, (0, '#c3d1ea'), (.35, '#b9c6e6'), (.7, '#eef2fb'), (1, '#ffffff')), lin('#93a8d8'), vinco * .5)); o.data.update(); ao(o, e * 1.6, .5, 16); uv_caixa(o, e * 2); return o
 def bolas(seed, rx, ry, n, rmax, torres):
     rng = np.random.default_rng(seed); L = []
     for i in range(n):
@@ -340,10 +340,10 @@ def planador():
     def corasa(S, C, up, i):
         """Dorso azul-petróleo, membrana violeta -> coral, nervuras escuras; por baixo, mais claro."""
         dd = np.min(np.abs(S[:, None] - np.array(co.asas[i]['dedos'])[None]), 1); q = np.clip(C * .8 + S * .28, 0, 1)
-        t = degrade(q, (0, '#0f3f58'), (.2, '#14667a'), (.45, '#3b4fa0'), (.68, '#9a3f9e'), (.86, '#ef6a6a'), (1, '#ffbf6a')); b = degrade(q, (0, '#d8e4d2'), (.2, '#7fc4c0'), (.45, '#7a6cc4'), (.7, '#d85fa0'), (.88, '#ff8f6a'), (1, '#ffd58a')); c = np.where(up[:, None] > 0, t, b)
-        nerv = np.exp(-(dd / .014) ** 2) * (C > .04) * (1 - suave(C, .75, 1)); c = mix(c, lin('#0c2f49'), nerv * .75 * (S > .1)); return c * (.9 + .14 * ruido(np.c_[S * 14, C * 5, S * 0 + i], 5))[:, None]
-    y = A; h = np.sin(B) * up; dor = degrade(-y, (-1.56, '#f2c878'), (-1.5, '#e79a6a'), (-1.42, '#2fa6b0'), (-1.32, '#14607a'), (-.6, '#0f4460'), (.6, '#14506e'), (2., '#3b4fa0'), (2.45, '#6a45a0'), (2.8, '#c04f98'), (3.12, '#ffb070')); ven = degrade(-y, (-1.56, '#f6dc9a'), (-1.45, '#f2e4c0'), (0, '#efe6cc'), (1.2, '#a9cfc4'), (2.2, '#6a6fb8'), (2.8, '#d86a9a'), (3.12, '#ffb070'))
-    C = mix(ven, dor, suave(h + .12 * ruido(np.c_[y * 4, B * 2, y * 0], 7), -.28, .12)); faixa = suave(np.sin(y * 15 + np.abs(np.cos(B)) * 2.2), .45, .9) * suave(h, .15, .5) * suave(y, -2.2, -1) * (1 - suave(y, .75, 1.)); C = mix(C, lin('#2f93a0'), faixa * .55)
+        t = degrade(q, (0, '#8a3a34'), (.2, '#c25a48'), (.45, '#e8876a'), (.68, '#f0b48c'), (.86, '#5fc9c4'), (1, '#d8fff0')); b = degrade(q, (0, '#d8e4d2'), (.2, '#f0cdb0'), (.45, '#f3b79a'), (.7, '#9fdccf'), (.88, '#6fd6cc'), (1, '#e4fff4')); c = np.where(up[:, None] > 0, t, b)
+        nerv = np.exp(-(dd / .014) ** 2) * (C > .04) * (1 - suave(C, .75, 1)); c = mix(c, lin('#5a231f'), nerv * .75 * (S > .1)); return c * (.9 + .14 * ruido(np.c_[S * 14, C * 5, S * 0 + i], 5))[:, None]
+    y = A; h = np.sin(B) * up; dor = degrade(-y, (-1.56, '#f2c878'), (-1.5, '#e79a6a'), (-1.42, '#d9705a'), (-1.32, '#b04c40'), (-.6, '#9c4238'), (.6, '#a8483c'), (2., '#e8876a'), (2.45, '#f0a886'), (2.8, '#7fd0c6'), (3.12, '#d8fff0')); ven = degrade(-y, (-1.56, '#f6dc9a'), (-1.45, '#f2e4c0'), (0, '#efe6cc'), (1.2, '#f4d8bc'), (2.2, '#f0b89c'), (2.8, '#9fdccf'), (3.12, '#d8fff0'))
+    C = mix(ven, dor, suave(h + .12 * ruido(np.c_[y * 4, B * 2, y * 0], 7), -.28, .12)); faixa = suave(np.sin(y * 15 + np.abs(np.cos(B)) * 2.2), .45, .9) * suave(h, .15, .5) * suave(y, -2.2, -1) * (1 - suave(y, .75, 1.)); C = mix(C, lin('#f2d9b4'), faixa * .55)
     for i, w in enumerate(co.asas):
         m = tipo == i; C[m] = corasa(A[m], B[m], up[m], i); c = (w['y'][0] - y) / (w['y'][0] - w['y'][1]); k = suave(np.abs(np.cos(B)), .6, 1) * suave(c, -.1, .08) * (1 - suave(c, .92, 1.1)) * corpo; C = mix(C, corasa(y * 0, c.clip(0, 1), up, i), k)
     P = Peca(); P.poe(V, F, 0, C, True, w=W); um = lambda t, a, l, x, y: {k: v[0] for k, v in pesos(np.array([t]), np.array([a]), np.array([l]), np.array([x]), np.array([y])).items() if v[0] > 0}
@@ -366,12 +366,12 @@ def planador():
         P.poe(np.concatenate(V2), [[i * 8 + j, i * 8 + (j + 1) % 8, i * 8 + 8 + (j + 1) % 8, i * 8 + 8 + j] for i in range(4) for j in range(8)] + [[32 + j for j in range(8)]], 0, np.concatenate(C2), True, w={'pl_cabeca': np.ones(40)})
     # crista em leque de lâminas com ponta acesa; duas fitas longas saindo da face
     def wcr(p): k = suave(1.12 - p[:, 1], 0, .3); return {'pl_cabeca': 1 - k, 'pl_crista': k}
-    corcr = lambda t: degrade(t, (0, '#14506e'), (.35, '#5a49b0'), (.75, '#d8559a'), (1, '#ffc070'))
+    corcr = lambda t: degrade(t, (0, '#a8483c'), (.35, '#e8876a'), (.75, '#6fcfc6'), (1, '#d8fff0'))
     for sd, L, sob in ((0, .82, .34), (1, .66, .2), (-1, .66, .2), (2, .46, .06), (-2, .46, .06)):
         t = np.linspace(0, 1, 9); L *= 1.25; p = np.c_[sd * (.035 + .1 * t ** 1.2), 1.22 - L * t, .2 - abs(sd) * .018 + sob * .8 * np.sin(t * 2.3) * (1 - .2 * t)]; tubo(P, p, .058 * (1 - .14 * abs(sd)) * np.array([.3, .62, .85, 1, .98, .82, .56, .28, .04]), 0, corcr, 4, .22, (1, 0, 0) if sd == 0 else (-.8 * np.sign(sd), 0, 1), wcr)
     for sd in (1, -1):
         t = np.linspace(0, 1, 8); p = np.c_[sd * (.1 + .34 * t ** .8 - .12 * t ** 3), 1.2 - 1.35 * t, .03 - .31 * np.sin(t * 1.75)]; bo = 'pl_fita_' + ('d' if sd > 0 else 'e')
-        tubo(P, p, [.016, .02, .017, .014, .012, .02, .04, .004], 0, lambda t: degrade(t, (0, '#d9c79a'), (.3, '#3b4fa0'), (.8, '#d8559a'), (1, '#ffc070')), 4, .4, w=lambda q, b=bo: (lambda k, j: {'pl_cabeca': 1 - k, b + '1': k * (1 - j), b + '2': k * j})(suave(1.2 - q[:, 1], .02, .4), suave(1.2 - q[:, 1], .5, .95)))
+        tubo(P, p, [.016, .02, .017, .014, .012, .02, .04, .004], 0, lambda t: degrade(t, (0, '#d9c79a'), (.3, '#e8876a'), (.8, '#6fcfc6'), (1, '#d8fff0')), 4, .4, w=lambda q, b=bo: (lambda k, j: {'pl_cabeca': 1 - k, b + '1': k * (1 - j), b + '2': k * j})(suave(1.2 - q[:, 1], .02, .4), suave(1.2 - q[:, 1], .5, .95)))
         disco(P, p[6], [0, 0, 1], p[7] - p[6], .07, .024, 1, {bo + '2': 1}, h=.02)
     J = [('pl_raiz', None, (0, 0, 0), (0, .3, 0)), ('pl_corpo', 'pl_raiz', (0, -.3, 0), (0, .72, .02)), ('pl_pescoco', 'pl_corpo', (0, .72, .02), (0, 1.02, .08)), ('pl_cabeca', 'pl_pescoco', (0, 1.02, .08), (0, 1.6, .03)), ('pl_crista', 'pl_cabeca', (0, 1.08, .26), (0, .5, .5)), ('pl_cauda1', 'pl_corpo', (0, -1.22, 0), (0, -1.64, 0)), ('pl_cauda2', 'pl_cauda1', (0, -1.64, 0), (0, -2.02, 0)), ('pl_cauda3', 'pl_cauda2', (0, -2.02, 0), (0, -2.38, 0)), ('pl_leme', 'pl_cauda3', (0, -2.38, 0), (0, -3.1, 0))]
     for sd, sg in (('e', -1), ('d', 1)):

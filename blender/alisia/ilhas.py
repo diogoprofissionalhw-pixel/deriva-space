@@ -250,7 +250,7 @@ def constroi(nome, c):
     nn = alisa(nv(p, q), q, 1); mus = (suave(nn[:, 2], .3, .75) * .75 + suave(gr, -2.6, -.6) * .5 * (not c.get('sem_grama'))).clip(0, .8) * suave(ru(4 * es, 52) + .45, 0, .5) * c.get('musgo', 1); mus = np.where(mol < .6 * es, .12, mus * (1 - .6 * piso))[:, None]; mus = mus if H is None else mus * np.where(g.bi(H, v) - v[:, 2] < 1, .35, 1)[:, None]; rgb = rgb * (1 - mus) + np.array([.42, .66, .26]) * mus * (.8 + .3 * tom)[:, None]
     a = (1 - suave(mol, -.3, .5))[:, None]; rgb = rgb * (1 - a) + (.75 + .25 * tom)[:, None] * np.array([.95, .95, .9]) * a
     # grama: a mesma pele, estufada; some sob a rocha onde gr < 0
-    e2 = min(1, es * 1.1, R * .11); esp = np.where(gr > 0, np.minimum(gr * 1.8, 1) * .26, np.maximum(gr, -1) * .4) * e2 + (np.clip(1 - np.abs(gr - .8), 0, 1) * .16 + .05 * ru(1.6 * es, 67, 1) * (gr > .3)) * e2; pg = p + unit(alisa(nv(p, q), q, 3)) * esp[:, None]
+    e2 = min(1, es * 1.1, R * .11); fino = H is None and R < 2.5; e2 = R * .06 if fino else e2; esp = np.where(gr > 0, np.minimum(gr * 1.8, 1) * .26, np.maximum(gr, -1) * .4) * e2 + ((0 if fino else 1) * np.clip(1 - np.abs(gr - .8), 0, 1) * .16 + .05 * ru(1.6 * es, 67, 1) * (gr > .3)) * e2; pg = p + unit(alisa(nv(p, q), q, 3)) * esp[:, None]
     kg = .9 + .2 * ru(8 * es, 53, 3); s_ = suave(ru(13 * es, 54), -.1, .5)[:, None]; cg = kg[:, None] * (np.array([.92, 1., .8]) * (1 - s_) + np.array([1., .93, .62]) * s_); a = (suave(-gr, -1.2, .1) * .55)[:, None]; cg = cg * (1 - a) + np.array([.55, .62, .3]) * a; a = (1 - suave(mol, .2, 1.6 * es))[:, None] * .5; cg = cg * (1 - a) + np.array([.72, .62, .36]) * a
     for L, w in c.get('rampas', ()): D = pol_dist(v[:, 0], v[:, 1], [(x, y, 0) for x, y, _ in L])[0]; a = (1 - suave(D + 1.1 * es * ru(1.6 * es, 71), w * .2, w * .48))[:, None] * .8; cg = cg * (1 - a) + np.array([.8, .6, .36]) * a * kg[:, None]
     objs = []; mr = alisa((gr > .97).astype(float), q, 5) < .995; tr, tg = c['tri']
@@ -285,9 +285,25 @@ def junta_malha(nome, objs):
     if len(objs) > 1: bpy.ops.object.join()
     o = objs[0]; o.name = o.data.name = nome; return o
 
+def tira_agulhas(o, lim):
+    """Junta a aresta curta de cada triângulo-agulha (altura < lim e < 6% do lado) e apaga arestas sem face."""
+    b = bmesh.new(); b.from_mesh(o.data)
+    for _ in range(4):
+        E = []; G = []; usa = set()
+        for f in b.faces:
+            L = sorted(f.edges, key=lambda x: x.calc_length()); l = L[-1].calc_length(); h = 2 * f.calc_area() / max(l, 1e-9)
+            if h < lim and h < .06 * l:
+                if L[0].calc_length() < .25 * l and not usa & set(L[0].verts): E.append(L[0]); usa |= set(L[0].verts)
+                elif L[0].calc_length() >= .25 * l and len(L[-1].link_faces) == 2 and len({x.material_index for x in L[-1].link_faces}) == 1 and not usa & {v for x in L[-1].link_faces for v in x.verts}: G.append(L[-1]); usa |= {v for x in L[-1].link_faces for v in x.verts}
+        if G: bmesh.ops.rotate_edges(b, edges=G)        # agulha sem aresta curta: vira a diagonal
+        if not E and not G: break
+        bmesh.ops.collapse(b, edges=E, uvs=False); bmesh.ops.dissolve_degenerate(b, dist=lim * .1, edges=b.edges[:]); bmesh.ops.triangulate(b, faces=[f for f in b.faces if len(f.verts) > 3])
+    bmesh.ops.delete(b, geom=[x for x in b.edges if not x.link_faces], context='EDGES'); bmesh.ops.delete(b, geom=[x for x in b.verts if not x.link_faces], context='VERTS'); b.to_mesh(o.data); b.free(); o.data.update()
+
 def acaba(o, c, e):
     """Limpa triângulos degenerados, marca quinas da rocha, UV e sombra de contato."""
-    me = o.data; b = bmesh.new(); b.from_mesh(me); bmesh.ops.dissolve_degenerate(b, dist=.004 * max(.3, min(1, e * 2)), edges=b.edges[:]); bmesh.ops.triangulate(b, faces=[f for f in b.faces if len(f.verts) > 3]); bmesh.ops.delete(b, geom=[f for f in b.faces if f.calc_area() < 1e-7], context='FACES'); bmesh.ops.delete(b, geom=[x for x in b.verts if not x.link_faces], context='VERTS'); b.to_mesh(me); b.free()
+    me = o.data; b = bmesh.new(); b.from_mesh(me); bmesh.ops.dissolve_degenerate(b, dist=.004 * max(.3, min(1, e * 2)), edges=b.edges[:]); bmesh.ops.triangulate(b, faces=[f for f in b.faces if len(f.verts) > 3]); bmesh.ops.delete(b, geom=[f for f in b.faces if f.calc_area() < 1e-7], context='FACES'); bmesh.ops.delete(b, geom=[x for x in b.edges if not x.link_faces], context='EDGES'); bmesh.ops.delete(b, geom=[x for x in b.verts if not x.link_faces], context='VERTS'); b.to_mesh(me); b.free()
+    if c['R'] <= 18: tira_agulhas(o, .02 * min(1, c['R'] / 6))
     n = len(me.polygons); mi = np.empty(n, np.int32); me.polygons.foreach_get('material_index', mi); eg = np.isin(mi, [i for i, m in enumerate(me.materials) if m.name == 'M_grama']); me.polygons.foreach_set('use_smooth', np.ones(n, bool)); me.set_sharp_from_angle(angle=math.radians(c.get('quina', 32)))
     ie = np.empty(len(me.loops), np.int32); me.loops.foreach_get('edge_index', ie); sh = np.empty(len(me.edges), bool); me.edges.foreach_get('use_edge_sharp', sh); L = np.repeat(eg, 3); sh[ie[L]] = False; me.edges.foreach_set('use_edge_sharp', sh)
     uv_caixa(o, 1); uv = me.uv_layers['UV'].data; a = np.empty(len(uv) * 2, np.float32); uv.foreach_get('uv', a); uv.foreach_set('uv', (a.reshape(-1, 2) / np.where(L, 5, max(3, min(9, 9 * (e * 2) ** .5)))[:, None]).astype(np.float32).ravel()); bpy.context.view_layer.update(); ao(o, max(.6, 8 * e ** .7), .6, 16)
@@ -433,9 +449,9 @@ PECAS = {
     'lasca_c': dict(seed=323, R=2.6, voxel=.1, tri=(1020, 0), caixa=([-3.6, -3.6, -1.1], [3.8, 3.6, 7]), campo=agulhas([(0, 0, -1, 6.2, 1.5, .9, .3), (-1.2, .5, -1, 3.6, 1.1, -.7, .2), (.5, -1.2, -1, 2.5, 1., .2, -.5)], seed=49, pot=.75), corte=9, laje=1.7),
     'cascalho_a': dict(seed=331, R=1.7, n=16, tam=.42, faz=cascalho, quina=40), 'cascalho_b': dict(seed=332, R=1.1, n=11, tam=.2, faz=cascalho, quina=40),
     # de caverna: estalactite presa em z = 0 e descendo; estalagmite em pé em z = 0
-    'estalactite_a': dict(seed=341, R=1.6, voxel=.075, tri=(850, 0), caixa=([-2.2, -2.2, -5.4], [2.2, 2.2, .6]), campo=agulhas([(0, 0, .35, -4.9, .75, .2, .1), (.95, .3, .35, -2.9, .5, .1, 0), (-.7, .75, .35, -2.1, .5, -.1, .1), (-.4, -.9, .35, -1.5, .42, 0, 0)], seed=51, n=.2, pot=.8, base=(1.7, .45)), corte=9, laje=.6, musgo=.4, quina=50),
-    'estalactite_b': dict(seed=342, R=1, voxel=.05, tri=(550, 0), caixa=([-1.4, -1.4, -3.3], [1.4, 1.4, .5]), campo=agulhas([(0, 0, .3, -2.9, .46, -.1, .1), (.55, -.35, .3, -1.5, .32, 0, 0)], seed=55, n=.2, base=(1., .35)), corte=9, laje=.45, musgo=.4, quina=50),
-    'estalactite_c': dict(seed=343, R=2.4, voxel=.085, tri=(1000, 0), caixa=([-3.1, -2, -3.1], [3.1, 2, .6]), campo=agulhas([(-1.8, 0, .35, -2.6, .5, 0, 0), (-.8, .3, .35, -1.7, .42, 0, 0), (.1, -.1, .35, -2.3, .5, 0, .1), (1.1, .2, .35, -1.4, .42, 0, 0), (1.9, -.1, .35, -2, .44, .1, 0)], seed=59, n=.2, base=(2.3, .3)), corte=9, laje=.6, musgo=.4, quina=50),
+    'estalactite_a': dict(seed=341, R=1.6, voxel=.075, tri=(850, 0), caixa=([-2.2, -2.2, -5.4], [2.2, 2.2, .6]), campo=agulhas([(0, 0, .35, -4.9, .75, .2, .1), (.95, .3, .35, -2.9, .5, .1, 0), (-.7, .75, .35, -2.1, .5, -.1, .1), (-.4, -.9, .35, -1.5, .42, 0, 0)], seed=51, n=.2, pot=.8, base=(1.2, .75)), corte=9, laje=.6, musgo=.4, quina=50),
+    'estalactite_b': dict(seed=342, R=1, voxel=.05, tri=(550, 0), caixa=([-1.4, -1.4, -3.3], [1.4, 1.4, .5]), campo=agulhas([(0, 0, .3, -2.9, .46, -.1, .1), (.55, -.35, .3, -1.5, .32, 0, 0)], seed=55, n=.2, base=(.75, .5)), corte=9, laje=.45, musgo=.4, quina=50),
+    'estalactite_c': dict(seed=343, R=2.4, voxel=.085, tri=(1000, 0), caixa=([-3.1, -2, -3.1], [3.1, 2, .6]), campo=agulhas([(-1.8, 0, .35, -2.6, .5, 0, 0), (-.8, .3, .35, -1.7, .42, 0, 0), (.1, -.1, .35, -2.3, .5, 0, .1), (1.1, .2, .35, -1.4, .42, 0, 0), (1.9, -.1, .35, -2, .44, .1, 0)], seed=59, n=.2, base=(1.95, .6)), corte=9, laje=.6, musgo=.4, quina=50),
     'estalagmite_a': dict(seed=351, R=1.5, voxel=.07, tri=(750, 0), caixa=([-2.1, -2.1, -.6], [2.1, 2.1, 3.9]), campo=agulhas([(0, 0, -.35, 3.3, .8, .1, 0), (.9, .4, -.35, 1.8, .55, .1, .1), (-.7, .7, -.35, 1.1, .5, 0, 0)], seed=61, n=.2, base=(1.6, .5)), corte=9, laje=.7, musgo=.6, quina=50),
     'estalagmite_b': dict(seed=352, R=.9, voxel=.045, tri=(420, 0), caixa=([-1.3, -1.3, -.4], [1.3, 1.3, 1.9]), campo=agulhas([(0, 0, -.25, 1.6, .5, 0, 0), (.5, -.3, -.25, .8, .35, 0, 0)], seed=65, n=.2, base=(1., .32)), corte=9, laje=.5, musgo=.6, quina=50),
 }

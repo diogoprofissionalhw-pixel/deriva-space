@@ -4,27 +4,47 @@ from mapa import *
 from agua import agua_mat, malha_agua
 from skimage.measure import marching_cubes
 
+def poe_peso(o, w):
+    """Segundo UV `Peso`: (areia, rocha) por vértice; o shader mistura os três materiais do chão com isto."""
+    me = o.data; li = np.empty(len(me.loops), np.int32); me.loops.foreach_get('vertex_index', li); me.uv_layers.new(name='Peso').data.foreach_set('uv', w[li].astype(np.float32).ravel()); me.uv_layers.active = me.uv_layers[0]
 def chao():
     n = 500; a = np.linspace(-LADO / 2, LADO / 2, n + 1); X, Y = np.meshgrid(a, a); p = np.c_[X.ravel(), Y.ravel()]; h = altura(p)
+    # nas bocas das cavernas o chão acompanha a descida e mergulha por baixo do piso delas (sem degrau)
+    for nome, m in MORROS.items():
+        bo = borda_morro(m, p); L = np.nonzero(bo < 1.04)[0]; pl = p[L] - np.array(m['c'][:2], float); alvo = np.full(len(L), 9e9)
+        for g in GAL[nome]:
+            g = curva(np.array(g, float), 5)
+            for u, w in zip(g[:-1], g[1:]):
+                d = w[:2] - u[:2]; t = np.clip(((pl - u[:2]) @ d) / (d @ d + 1e-9), 0, 1); r = u[3] + (w[3] - u[3]) * t; e = np.linalg.norm(pl - u[:2] - t[:, None] * d, axis=1); pi = m['n'] + u[2] + (w[2] - u[2]) * t
+                alvo = np.where((e < r + 2.5) & (pi < h[L] + 1.5), np.minimum(alvo, pi), alvo)
+        h[L] = np.where(alvo < 9e8, np.minimum(h[L], alvo - .5 * (1 - suave(bo[L], .9, 1.0))), h[L])
     i = np.arange(n * (n + 1)).reshape(n, n + 1)[:, :-1].ravel(); F = np.c_[i, i + 1, i + n + 2, i + n + 1]
     # some por dentro dos morros (lá o chão é o da caverna)
     ins = np.zeros(len(p), bool)
     for m in MORROS.values(): ins |= borda_morro(m, p) < .84
     F = F[~ins[F].all(1)]; F = np.concatenate([F[:, [0, 1, 2]], F[:, [0, 2, 3]]])
     o = malha('chao', np.c_[p, h], F, [M('grama'), M('rocha')]); bpy.context.view_layer.objects.active = o
-    d = o.modifiers.new('d', 'DECIMATE'); d.ratio = .34; bpy.ops.object.modifier_apply(modifier='d'); me = o.data
+    d = o.modifiers.new('d', 'DECIMATE'); d.ratio = .4
+    v = verts(o.data); q, nq, wq = rio_em(v[:, :2]); mg = np.abs(q - wq) < 7
+    for x, y, R, z, f in LAGOS: mg |= np.abs(np.linalg.norm(v[:, :2] - (x, y), axis=1) - R * 1.05) < 8
+    vg = o.vertex_groups.new(name='longe'); vg.add(np.nonzero(~mg)[0].tolist(), 1., 'REPLACE'); vg.add(np.nonzero(mg)[0].tolist(), .15, 'REPLACE'); d.vertex_group = 'longe'
+    bpy.ops.object.modifier_apply(modifier='d'); me = o.data
     v, no = verts(me), normais(me); d, nv, w = rio_em(v[:, :2]); q = v / 38
     k = .82 + .2 * fbm(q, 90, 3) + .16 * fbm(v / 11, 92, 3); c = k[:, None] * np.array([1., 1., .93]); seco = suave(fbm(v / 70, 91, 2), .1, .5)[:, None] * .35; c = c * (1 - seco) + c * np.array([1.0, .86, .55]) * seco
     esc = suave(-no[:, 2], -.84, -.68)[:, None]; c = c * (1 - esc) + np.array([.74, .7, .62]) * esc
     lam = suave(-(v[:, 2] - nv), -.9, .3) * (d < w * 1.4)
     for x, y, R, z, f in LAGOS: lam = np.maximum(lam, suave(-(v[:, 2] - z), -.7, .3) * (np.linalg.norm(v[:, :2] - (x, y), axis=1) < R * 1.35))
-    lam = lam[:, None]; c = c * (1 - lam) + np.array([.95, .84, .64]) * lam; poe_cor(me, c)
+    # praia: peso linear na altura sobre a água (sem dentes de triângulo); .5 = 40 cm acima
+    pra = np.clip(.5 - (v[:, 2] - nv - .4) / 3, 0, 1) * (1 - suave(d, w * 1.0, w * 1.5))
+    for x, y, R, z, f in LAGOS: pra = np.maximum(pra, np.clip(.5 - (v[:, 2] - z - .4) / 3, 0, 1) * (1 - suave(np.linalg.norm(v[:, :2] - (x, y), axis=1), R * 1.08, R * 1.24)))
+    lam = lam[:, None]; c = c * (1 - lam) + np.array([1., .98, .93]) * lam; poe_cor(me, c)
+    bm_ = np.min([borda_morro(m, v[:, :2]) for m in MORROS.values()], 0); peso = np.c_[pra, np.maximum(esc[:, 0], suave(-bm_, -1.1, -.98))]; peso[:, 0] *= 1 - suave(-bm_, -1.1, -.98)
     fn = np.empty(len(me.polygons) * 3); me.polygons.foreach_get('normal', fn); fz = fn.reshape(-1, 3)[:, 2]; fv = np.empty(len(me.polygons) * 3, np.int32); me.polygons.foreach_get('vertices', fv); fv = fv.reshape(-1, 3)
-    mi = ((fz < .76) | (lam[fv].mean(1)[:, 0] > .5)).astype(np.int32); me.polygons.foreach_set('material_index', mi); uv_caixa(o, 8)
+    mi = np.where(peso[fv, 0].mean(1) > .5, 2, np.where((fz < .76) | (peso[fv, 1].mean(1) > .5), 1, 0)).astype(np.int32); me.polygons.foreach_set('material_index', mi); uv_caixa(o, 8)
     # ladrilhos (o jogo só desenha os que aparecem)
     T = 5; ce = v[fv].mean(1); t = np.clip(((ce[:, :2] + LADO / 2) / LADO * T).astype(int), 0, T - 1); t = t[:, 1] * T + t[:, 0]; col = np.clip(c, 0, 1)
     for j in range(T * T):
-        s = t == j; u, inv = np.unique(fv[s], return_inverse=True); b = malha(f'chao_{j:02d}', v[u], inv.reshape(-1, 3), [M('grama'), M('rocha')], mi[s], cor=col[u]); b.data.normals_split_custom_set_from_vertices([tuple(x) for x in no[u]]); uv_caixa(b, 8)
+        s = t == j; u, inv = np.unique(fv[s], return_inverse=True); b = malha(f'chao_{j:02d}', v[u], inv.reshape(-1, 3), [M('grama'), M('rocha'), M('areia')], mi[s], cor=col[u]); b.data.normals_split_custom_set_from_vertices([tuple(x) for x in no[u]]); uv_caixa(b, 8); poe_peso(b, peso[u])
     print('chao', tris(o)); bpy.data.objects.remove(o)
     # horizonte: anel de montanhas
     ns, nr = 260, 52; th = np.arange(ns) / ns * 2 * np.pi; R = 640 * (3600 / 640) ** (np.arange(nr) / (nr - 1)); P = np.concatenate([np.c_[np.cos(th) * r, np.sin(th) * r] for r in R]); z = altura(P)
@@ -32,7 +52,7 @@ def chao():
     ang = np.maximum(np.abs(np.cos(th)), np.abs(np.sin(th))); P[:ns] = np.c_[np.cos(th), np.sin(th)] * (LADO / 2 - 3) / ang[:, None]; z[:ns] = altura(P[:ns]) - 1.2; P[ns:2 * ns] = np.where((np.linalg.norm(P[ns:2 * ns], axis=1) < (LADO / 2 + 25) / ang)[:, None], np.c_[np.cos(th), np.sin(th)] * (LADO / 2 + 25) / ang[:, None], P[ns:2 * ns]); z[ns:2 * ns] = altura(P[ns:2 * ns])
     i = np.arange(ns); F = np.concatenate([np.c_[k * ns + i, (k + 1) * ns + i, (k + 1) * ns + (i + 1) % ns, k * ns + (i + 1) % ns] for k in range(nr - 1)]); P3 = np.c_[P, z]; o = malha('horizonte', P3, F, [M('grama'), M('rocha')]); no = normais(o.data)
     if no[:, 2].mean() < 0: o.data.flip_normals(); no = normais(o.data)
-    fn = np.empty(len(o.data.polygons) * 3); o.data.polygons.foreach_get('normal', fn); o.data.polygons.foreach_set('material_index', (fn.reshape(-1, 3)[:, 2] < .8).astype(np.int32)); r = suave(np.linalg.norm(P, axis=1), 600, 3400)[:, None]; poe_cor(o.data, (.78 + .25 * fbm(P3 / 120, 95, 3))[:, None] * (1 - r) + np.array([.5, .74, .95]) * r); uv_caixa(o, 46)
+    fn = np.empty(len(o.data.polygons) * 3); o.data.polygons.foreach_get('normal', fn); o.data.polygons.foreach_set('material_index', (fn.reshape(-1, 3)[:, 2] < .8).astype(np.int32)); r = suave(np.linalg.norm(P, axis=1), 600, 3400)[:, None]; poe_cor(o.data, (.78 + .25 * fbm(P3 / 120, 95, 3))[:, None] * (1 - r) + np.array([.5, .74, .95]) * r); uv_caixa(o, 46); poe_peso(o, np.c_[r[:, 0] * 0, suave(-no[:, 2], -.86, -.72)])
     # água: superfície única, com espuma onde as cachoeiras batem
     import plano; I, _ = plano.monta(); malha_agua([(*(p + d * 2.2)[:2], w) for i, p, d, w in plano.quedas(I) if i[0] != 'F'])
 
@@ -84,10 +104,15 @@ def morro(nome):
     d = o.modifiers.new('s', 'SMOOTH'); d.factor = .35; d.iterations = 2; bpy.ops.object.modifier_apply(modifier='s'); d = o.modifiers.new('d', 'DECIMATE'); d.ratio = min(1, 52000 / tris(o)); bpy.ops.object.modifier_apply(modifier='d')
     me = o.data; me.polygons.foreach_set('use_smooth', np.ones(len(me.polygons), bool)); me.set_sharp_from_angle(angle=math.radians(32)); v, no = verts(me), normais(me)
     bvh = BVHTree.FromObject(o, bpy.context.evaluated_depsgraph_get()); cob = np.array([bvh.ray_cast(Vector(a + n * .1 + np.array([0, 0, .1])), Vector((0, 0, 1)))[0] is not None for a, n in zip(v, no)]); dentro = cob & (borda_morro(m, v[:, :2] + c) < .97)
+    for g in GAL[nome]:   # piso e paredes das galerias são rocha, também na boca (sem retalho de grama)
+        g = curva(np.array(g, float), 5)
+        for u, w in zip(g[:-1], g[1:]):
+            d = w[:2] - u[:2]; t = np.clip(((v[:, :2] - u[:2]) @ d) / (d @ d + 1e-9), 0, 1); r = u[3] + (w[3] - u[3]) * t; pi = u[2] + (w[2] - u[2]) * t
+            dentro |= (np.linalg.norm(v[:, :2] - u[:2] - t[:, None] * d, axis=1) < r + 1.2) & (v[:, 2] < pi + r * 1.1) & (v[:, 2] > pi - 1.5) & (borda_morro(m, v[:, :2] + c) < 1.02)
     k = np.clip(.8 + .34 * fbm(v / 19, s + 50, 3) + .08 * np.sin(v[:, 2] / 1.9 + 3 * ruido(v / 15, s + 51)), .4, 1)[:, None]; cor = k * np.array([1, .97, .93]); D = dentro[:, None]; cor = np.where(D, k * np.array([.62, .74, .86]), cor)
-    mus = (suave(no[:, 2], .3, .75) * ~dentro * .9)[:, None]; cor = cor * (1 - mus) + np.array([.6, .82, .4]) * mus
+    mus = (suave(no[:, 2] + .25 * fbm(v / 5, s + 52, 2), .45, .85) * ~dentro)[:, None]; cor = cor * (1 - mus) + (k + .12) * np.array([.96, 1., .88]) * mus
     fn = np.empty(len(me.polygons) * 3); me.polygons.foreach_get('normal', fn); fz = fn.reshape(-1, 3)[:, 2]; fv = np.empty(len(me.polygons) * 3, np.int32); me.polygons.foreach_get('vertices', fv); fv = fv.reshape(-1, 3); me.polygons.foreach_set('material_index', ((fz > .74) & ~dentro[fv].any(1)).astype(np.int32))
-    poe_cor(me, cor); uv_caixa(o, 10); ao(o, 9, .72, 14); o.location = (*c, m['n']); return o
+    poe_cor(me, cor); uv_caixa(o, 10); ao(o, 9, .72, 14); poe_peso(o, np.c_[mus * 0, 1 - mus]); o.location = (*c, m['n']); return o
 
 def gpiso(nome, p):
     b = np.full(len(p), 9e9); z = np.zeros(len(p))
