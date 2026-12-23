@@ -269,6 +269,9 @@ export class Relics {
   kindOf(id: string): ChestKind { return this.chests.find((c) => c.id === id)?.kind ?? 'nave'; }
 
   /** Baú-cofre ainda preso pela trava do guardião? */
+  /** Centro de cada nave por onde se anda (Hydra): destinos do laboratório de teste. */
+  shipSpots() { return this.ships.map((s) => s.at.clone()); }
+
   locked(c: WreckChest) { return c.kind !== 'nave' && !this.vaultOpen; }
 
   /** Abre o baú e põe os itens no inventário de quem abriu (quem hospeda decide). */

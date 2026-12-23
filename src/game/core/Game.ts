@@ -139,7 +139,8 @@ export class Game {
   /** Os outros planetas no céu, quando a plataforma está num planeta. */
   readonly skyPlanets: ReturnType<typeof buildSkyPlanets>;
   private fade = document.createElement('div');
-  private transitioning = false;
+  /** Fade de transição ligado (decolagem etc.); o laboratório de teste espera ele acabar. */
+  transitioning = false;
   /** Célula da plataforma sob a mira (até 5 m). */
   aimedCell: Cell | null = null;
   time = 0;
