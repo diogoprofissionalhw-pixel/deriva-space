@@ -52,3 +52,6 @@ marketing/**/*.png
 
 # permissões pessoais do Claude Code
 .claude/settings.local.json
+
+# Blender (Alísia): cache do Python
+blender/**/__pycache__/
