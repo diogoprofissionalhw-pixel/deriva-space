@@ -44,7 +44,7 @@ export const PLANETS: PlanetDef[] = [
     id: 'cinza', nome: 'Cinza', tipo: 'Lua rochosa', descricao: 'Poeira cinza, crateras e gravidade baixíssima. Rica em metais.',
     pos: new THREE.Vector3(-3400, -940, 4800), raio: 900, cores: ['#8a8d93', '#5d6067', '#b5b8bd'], atmosfera: null, halo: 0xa9b8d4, haloAltura: 55,
     gravidade: 3.2, consumoO2: 1, temperatura: -40, ceu: 0x05060a, neblina: 0x05060a, neblinaDensidade: 0.0006, verEstrelas: true,
-    chao: [0x66676e, 0x80818a, 0x4a4b52], relevo: 9,
+    chao: [0x95969b, 0xb6b6b8, 0x6c6d72], relevo: 9,
     minerios: [['ferro', 5], ['niquel', 3], ['cristal', 2]],
     cavernas: [['ferro', 5], ['niquel', 3], ['cristal', 2]],
   },

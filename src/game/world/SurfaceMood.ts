@@ -29,12 +29,13 @@ export interface Look {
 }
 
 export const LOOKS: Record<PlanetId, Look> = {
-  // lua sem ar: céu preto, sol rasante e duro, sombras quase pretas, poeira que flutua rente ao chão
+  // lua sem ar: céu preto, sol baixo branco-quente que desenha as crateras, sombra cinza (neutra, sem
+  // azul nem roxo: o jogador via o chão roxo e escuro) e poeira rente ao chão
   cinza: {
-    zenith: 0x000000, horizon: 0x262a36, zAlpha: 0, hAlpha: 0.55,
-    fog: 0x0d0f15, density: 0.001, mist: 0.14, mistFall: 4, mistBase: -2,
-    sun: [205, 7], sunColor: 0xe4ebff, sunI: 3.6, sunSize: 0.8,
-    hemiSky: 0x56668c, hemiGround: 0x2a2c36, hemiI: 2.5, fillColor: 0x7a62e0, fillI: 0.9, ring: 1,
+    zenith: 0x000000, horizon: 0x34353a, zAlpha: 0, hAlpha: 0.55,
+    fog: 0x1b1b1e, density: 0.001, mist: 0.14, mistFall: 4, mistBase: -2,
+    sun: [224, 18], sunColor: 0xfff4e6, sunI: 4.1, sunSize: 0.8,
+    hemiSky: 0xa6aebb, hemiGround: 0x5f6167, hemiI: 1.9, fillColor: 0x9c94c4, fillI: 0.45, ring: 1,
   },
   // céu de aurora (o `ceu_aurora.blend` do jogador, ver `AuroraSky`) com o sol baixo branco-dourado
   // do plano Hydra 2.0: azul só na sombra, neve quase branca, mapa de ambiente 360° para luz e

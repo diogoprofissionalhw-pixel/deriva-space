@@ -90,8 +90,10 @@ const VINE_MAT = new THREE.MeshStandardMaterial({ color: 0x3a2346, roughness: 0.
 /** Montanhas no horizonte (m), por planeta. */
 const MOUNT: Record<string, number> = { cinza: 70, hydra: 150, vesper: 110 };
 /** Rocha nas encostas íngremes e detalhes do chão, por planeta. */
-const ROCK: Record<string, number> = { cinza: 0x2b2d32, hydra: 0x5f8aa8, vesper: 0x22192f };
+const ROCK: Record<string, number> = { cinza: 0x505156, hydra: 0x5f8aa8, vesper: 0x22192f };
 const ss = THREE.MathUtils.smoothstep;
+/** Cinza: rocha escura (fundo das crateras e planícies de lava) e poeira clara (bordas e raios). */
+const BASALT = new THREE.Color(0x45464b), DUST = new THREE.Color(0xe0dedb);
 /** Relevo miúdo (m): montinhos e ondulações de poucos metros que a malha fina mostra. */
 const MICRO: Record<string, number> = { cinza: 0.5, hydra: 0.4, vesper: 0.45 };
 /** Casas da malha detalhada (lado `SIZE`) conforme a qualidade gráfica. */
@@ -374,21 +376,83 @@ export class Surface implements TargetSource {
     return this.groundY + h;
   }
 
-  /** Crateras de impacto (bacia + borda), presas a uma grade de 140 m. */
-  private craters(dx: number, dz: number) {
+  /**
+   * Crateras de impacto perto de (u, v) no mapa: uma por casa de 140 m, no máximo.
+   * `d` é a distância ao centro em raios (1 = borda).
+   */
+  private eachCrater(u: number, v: number, max: number, fn: (d: number, rad: number, i: number, j: number, du: number, dv: number) => void) {
     const CELL = 140;
-    const ci = Math.floor(dx / CELL), cj = Math.floor(dz / CELL);
-    let h = 0;
+    const ci = Math.floor(u / CELL), cj = Math.floor(v / CELL);
     for (let i = ci - 1; i <= ci + 1; i++) for (let j = cj - 1; j <= cj + 1; j++) {
       const r = (k: number) => hash3(i, j, this.seed * 13 + k);
       if (r(0) > 0.6) continue;
       const rad = 12 + r(3) * 26;
-      const d = Math.hypot(dx - (i + 0.15 + r(1) * 0.7) * CELL, dz - (j + 0.15 + r(2) * 0.7) * CELL) / rad;
-      if (d > 2.2) continue;
+      const du = u - (i + 0.15 + r(1) * 0.7) * CELL, dv = v - (j + 0.15 + r(2) * 0.7) * CELL;
+      const d = Math.hypot(du, dv) / rad;
+      if (d <= max) fn(d, rad, i, j, du, dv);
+    }
+  }
+
+  /** Relevo das crateras: bacia + borda. */
+  private craters(u: number, v: number) {
+    let h = 0;
+    this.eachCrater(u, v, 2.2, (d, rad) => {
       const depth = rad * 0.26, rim = depth * 0.38;
       h += d < 1 ? depth * (d * d - 1) + rim * d * d * d * d : rim * Math.exp(-(((d - 1) / 0.38) ** 2));
-    }
+    });
     return h;
+  }
+
+  /**
+   * Cinza: pinta as crateras (só cor; o relevo continua o mesmo, então os jogos
+   * salvos não mudam): fundo escuro, borda clara e, nas mais novas, raios de poeira
+   * clara jogados para fora.
+   */
+  private paintCraters(u: number, v: number, out: THREE.Color) {
+    this.eachCrater(u, v, 3.2, (d, _rad, i, j, du, dv) => {
+      const fresh = hash3(i, j, this.seed * 13 + 9);
+      if (d < 0.8) out.lerp(BASALT, 0.55 * (1 - ss(d, 0.35, 0.8)));
+      const rim = Math.exp(-(((d - 1) / 0.17) ** 2)) * (0.3 + 0.35 * fresh);
+      let ray = 0;
+      if (fresh > 0.45 && d > 0.9) {
+        const a = Math.atan2(dv, du), n = 5 + Math.floor(fresh * 7);
+        const beam = Math.max(0, Math.cos(a * n + fresh * 40)) ** 3 * 0.7 + Math.max(0, Math.cos(a * (n + 3) - fresh * 17)) ** 5 * 0.6;
+        ray = beam * (1 - ss(d, 1.1, 3.1)) * 0.6;
+      }
+      out.lerp(DUST, Math.min(0.75, rim + ray));
+    });
+  }
+
+  /** Cinza: blocos arrancados pelo impacto, caídos em volta da borda das crateras. */
+  private craterRocks(mat: THREE.Material, minR: number) {
+    const R = 320, C = 140, m = new THREE.Matrix4(), q = new THREE.Quaternion(), col = new THREE.Color();
+    const ox = this.origin.x - this.anchor.x, oz = this.origin.z - this.anchor.z;
+    const list: THREE.Matrix4[] = [];
+    const i0 = Math.floor((this.center.x - ox - R) / C), i1 = Math.floor((this.center.x - ox + R) / C);
+    const j0 = Math.floor((this.center.z - oz - R) / C), j1 = Math.floor((this.center.z - oz + R) / C);
+    for (let i = i0; i <= i1; i++) for (let j = j0; j <= j1; j++) {
+      const r = (k: number) => hash3(i, j, this.seed * 13 + k);
+      if (r(0) > 0.6) continue;
+      const rad = 12 + r(3) * 26, x0 = (i + 0.15 + r(1) * 0.7) * C + ox, z0 = (j + 0.15 + r(2) * 0.7) * C + oz;
+      const n = Math.round((8 + rad * 0.45) * (config.quality === 'baixa' ? 0.6 : 1));
+      for (let k = 0; k < n; k++) {
+        const e = (s: number) => r(100 + k * 8 + s);
+        const a = e(0) * Math.PI * 2, d = rad * (0.92 + e(1) * e(1) * 0.8);
+        const x = x0 + Math.cos(a) * d, z = z0 + Math.sin(a) * d;
+        if (Math.hypot(x - this.center.x, z - this.center.z) > R || (this.pad && Math.hypot(x - this.pad.x, z - this.pad.z) < minR + 2)) continue;
+        const cs = this.caveAt(x, z);
+        if ((cs && (cs.m > 0.003 || cs.hm > 0.05)) || this.relics.blocked(x, z, 2) || this.holes.inside(x, z, 2)) continue;
+        const s = 0.5 + e(2) ** 3 * 3.6, sy = s * (0.8 + e(3) * 0.5), y = this.topAt(x, z) - s * 0.25;
+        list.push(m.clone().compose(new THREE.Vector3(x, y, z), q.setFromEuler(new THREE.Euler((e(4) - 0.5) * 0.7, e(5) * 6.28, (e(6) - 0.5) * 0.7)), new THREE.Vector3(s, sy, s)));
+        if (s >= 0.7) this.addSolid({ x, y, z, ax: 0.85 * s, ay: 0.68 * sy, az: 0.85 * s, cyl: false });
+      }
+    }
+    if (!list.length) return;
+    const inst = new THREE.InstancedMesh(boulder(12, 2, 8), mat, list.length);
+    list.forEach((x, k) => { inst.setMatrixAt(k, x); inst.setColorAt(k, col.setScalar(0.85 + hash3(k, 5, 3) * 0.4)); });
+    inst.castShadow = inst.receiveShadow = true;
+    this.group.add(inst);
+    this.decor.push(inst);
   }
 
   /** Alguma caixa de caverna a menos de `r` m de (x, z)? (lá a malha do chão é da caverna) */
@@ -1113,9 +1177,11 @@ export class Surface implements TargetSource {
     } else if (p.id === 'vesper' && patch > 0.22) {
       // musgo azul-esverdeado
       out.lerp(new THREE.Color(0x1f5a54), Math.min(0.55, (patch - 0.22) * 2.2));
-    } else if (p.id === 'cinza' && patch < -0.3) {
-      // poeira mais clara
-      out.lerp(new THREE.Color(0x9a9ca3), Math.min(0.4, (-0.3 - patch) * 1.6));
+    } else if (p.id === 'cinza') {
+      // planícies escuras de lava antiga, manchas de poeira clara e as crateras
+      if (patch > 0.12) out.lerp(BASALT, Math.min(0.6, (patch - 0.12) * 2.4));
+      else if (patch < -0.3) out.lerp(DUST, Math.min(0.35, (-0.3 - patch) * 1.4));
+      this.paintCraters(ox + this.anchor.x, oz + this.anchor.z, out);
     }
     return out;
   }
@@ -1291,11 +1357,16 @@ export class Surface implements TargetSource {
     /** Pedra com o mesmo detalhe (grão, pedrinhas, musgo) do chão do planeta. */
     const stone = (color: number, roughness = 0.92, fineScale = 0.55) => withDetail(new THREE.MeshStandardMaterial({ color, roughness, metalness: 0 }), p.id, fineScale);
     if (p.id === 'cinza') {
-      this.scatter([[boulder(1, 2, 5), stone(0x74777e)]], { count: 230, scale: [0.5, 3.2], minR, tilt: 0.5, sink: 0.3, salt: 1, stretch: true, solid: 'rock' });
-      this.scatter([[boulder(2, 2, 7), stone(0x5c5f66)]], { count: 45, scale: [3.5, 8], minR: minR + 10, tilt: 0.3, sink: 0.35, salt: 8, stretch: true, solid: 'rock' });
+      this.scatter([[boulder(1, 2, 5), stone(0x7b7c82)]], { count: 420, scale: [0.5, 3.2], minR, tilt: 0.5, sink: 0.3, salt: 1, stretch: true, solid: 'rock' });
+      this.scatter([[boulder(2, 2, 7), stone(0x5d5e64)]], { count: 45, scale: [3.5, 8], minR: minR + 10, tilt: 0.3, sink: 0.35, salt: 8, stretch: true, solid: 'rock' });
       // lajes meio enterradas (rocha que aflora)
-      this.scatter([[boulder(3, 2, 4), stone(0x66696f)]], { count: 70, scale: [1.5, 4.5], minR, tilt: 0.25, sink: 0.55, salt: 2, stretch: true, solid: 'rock' });
-      this.scatter([[boulder(4, 0, 3), stone(0x8a8d94, 0.95, 0.35)]], { count: 2600, scale: [0.08, 0.38], minR: minR - 3, tilt: 1.5, sink: 0.3, salt: 9, stretch: true, shadow: false, vary: 0.6 });
+      this.scatter([[boulder(3, 2, 4), stone(0x6d6e74)]], { count: 70, scale: [1.5, 4.5], minR, tilt: 0.25, sink: 0.55, salt: 2, stretch: true, solid: 'rock' });
+      this.scatter([[boulder(4, 0, 3), stone(0x9fa0a5, 0.95, 0.35)]], { count: 2600, scale: [0.08, 0.38], minR: minR - 3, tilt: 1.5, sink: 0.3, salt: 9, stretch: true, shadow: false, vary: 0.6 });
+      // quebradas de pouco: faces planas, mais escuras que a poeira
+      const broken = (color: number) => { const m = stone(color); m.flatShading = true; return m; };
+      this.craterRocks(broken(0x6a6b71), minR);
+      // agulhas de rocha: marcos altos para se orientar no deserto
+      this.scatter([[boulder(13, 2, 6).scale(0.55, 1.9, 0.6), broken(0x55565c)]], { count: 34, scale: [2.5, 7], minR: minR + 20, tilt: 0.35, sink: 0.35, salt: 40, stretch: true, solid: { r: 0.42, h: 1.1 } });
     } else if (p.id === 'hydra') {
       const ice = mat({ color: 0xcdeeff, roughness: 0.1, emissive: 0x2a6a9a, emissiveIntensity: 0.25, transparent: true, opacity: 0.88 });
       this.scatter([[shard(5, 6, 0.8), ice]], { count: 130, scale: [0.4, 2.2], minR, tilt: 0.5, salt: 3, solid: { r: 0.55, h: 5 }, mark: 0.8 });
