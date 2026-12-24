@@ -22,7 +22,7 @@ interface Look {
 }
 
 const LOOKS: Record<string, Look> = {
-  cinza: { fine: 4.5, coarse: 19, macro: 170, albedo: 0.17, bump: 0.16, rough: [0.95, 1.05], tint: 0x000000, tintK: 0 },
+  cinza: { fine: 4.5, coarse: 19, macro: 170, albedo: 0.24, bump: 0.22, rough: [0.95, 1.05], tint: 0x000000, tintK: 0 },
   hydra: { fine: 5, coarse: 28, macro: 210, albedo: 0.15, bump: 0.12, rough: [0.75, 1.5], tint: 0x2f6fae, tintK: 0.2 },
   vesper: { fine: 4, coarse: 17, macro: 150, albedo: 0.2, bump: 0.18, rough: [0.9, 1.05], tint: 0x1d6a5c, tintK: 0.32 },
 };

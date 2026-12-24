@@ -75,7 +75,7 @@ export function oneItem(loot: Record<string, number>): Record<string, number> {
  */
 /** Atmosfera de cada planeta (ver `AtmospherePass`). */
 const ATMOSPHERE: Record<string, AtmosphereLook> = {
-  cinza: { sun: 0xffd2a0, scatter: 1.0, rays: 0.85, density: 0.0035, shadow: 0x2a4a6a, saturation: 1.12 },
+  cinza: { sun: 0xffe2c0, scatter: 0.5, rays: 0.8, density: 0.0035, shadow: 0x3e444c, saturation: 1.04 },
   hydra: { sun: 0xfff1d6, scatter: 0.8, rays: 1.3, density: 0.003, shadow: 0x1f5a7a, saturation: 1.08 },
   vesper: { sun: 0xff5a8a, scatter: 1.3, rays: 0.9, density: 0.004, shadow: 0x3a1a5a, saturation: 1.15 },
 };
