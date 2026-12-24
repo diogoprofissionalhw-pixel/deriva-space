@@ -94,7 +94,7 @@ function buildDests(): Dest[] {
     });
   }
   const vistas: Record<string, { id: string; titulo: string; dica: string; ang: number; dist: number; pitch: number; face: 'fora' | 'nave' }> = {
-    cinza: { id: 'crateras', titulo: 'Crateras', dica: 'O deserto cinza e as crateras ao longe', ang: 300, dist: 40, pitch: -4, face: 'fora' },
+    cinza: { id: 'dunas', titulo: 'Dunas e montanhas', dica: 'O deserto de areia cinza e as montanhas na neblina', ang: 300, dist: 40, pitch: -4, face: 'fora' },
     hydra: { id: 'destroco', titulo: 'Destroços no horizonte', dica: 'O campo de gelo com naves caídas', ang: 120, dist: 60, pitch: -3, face: 'fora' },
     vesper: { id: 'bosque', titulo: 'Bosque de cogumelos', dica: 'A floresta de Vesper', ang: 200, dist: 30, pitch: -8, face: 'fora' },
   };

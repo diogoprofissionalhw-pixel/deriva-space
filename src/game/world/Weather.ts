@@ -1,5 +1,6 @@
 import * as THREE from 'three';
 import type { Game } from '../core/Game';
+import { WIND_DIR } from './greyDesert';
 
 /**
  * Tempestades na superfície: areia em Cinza, nevasca em Hydra e esporos em Vesper.
@@ -28,7 +29,7 @@ interface StormDef {
 }
 
 const STORMS: Record<string, StormDef> = {
-  cinza: { nome: 'Tempestade de areia', cor: 0x75644f, densidade: 0.05, pcor: 0xa8916c, tam: 0.11, qtd: 3000, brilho: false, queda: 0.6, risco: 0.45, vento: 11, dano: 1.6, aviso: 'a areia corta o traje' },
+  cinza: { nome: 'Tempestade de areia', cor: 0x77787c, densidade: 0.05, pcor: 0xc2c3c6, tam: 0.11, qtd: 3000, brilho: false, queda: 0.6, risco: 0.45, vento: 11, dano: 1.6, aviso: 'a areia corta o traje' },
   hydra: { nome: 'Nevasca', cor: 0xd6e6f2, densidade: 0.045, pcor: 0xffffff, tam: 0.16, qtd: 2600, brilho: false, queda: 2.2, risco: 0, vento: 8, dano: 1.4, aviso: 'o frio atravessa o traje' },
   vesper: { nome: 'Tempestade de esporos', cor: 0x4a2260, densidade: 0.032, pcor: 0xff7ae6, tam: 0.2, qtd: 1600, brilho: true, queda: -0.2, risco: 0, vento: 4.5, dano: 1.2, aviso: 'os esporos entopem o filtro' },
 };
@@ -135,6 +136,8 @@ export class Weather {
     this.game.scene.add(this.points);
     const a = Math.random() * Math.PI * 2;
     this.wind.set(Math.cos(a), 0, Math.sin(a));
+    // em Cinza a tempestade vem de onde o vento já sopra (dunas, nuvens e areia no chão)
+    if (id === 'cinza') this.wind.set(WIND_DIR.x, 0, WIND_DIR.z);
   }
 
   /** Quem hospeda (e o jogo solo): avança o relógio do tempo. */
@@ -157,7 +160,7 @@ export class Weather {
       this.timer = STORM_TIME;
       g.hud.banner(this.def.nome.toUpperCase(), 'Abrigue-se numa caverna ou dentro da película');
       // o vento muda um pouco a cada tempestade
-      this.wind.applyAxisAngle(new THREE.Vector3(0, 1, 0), rand(-0.8, 0.8));
+      if (this.planetId !== 'cinza') this.wind.applyAxisAngle(new THREE.Vector3(0, 1, 0), rand(-0.8, 0.8));
     } else if (this.phase === 'storm' && this.timer <= 0) {
       this.phase = 'calm';
       this.timer = rand(...AFTER_STORM);

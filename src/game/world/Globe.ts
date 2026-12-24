@@ -5,7 +5,7 @@ import { PLANETS, type PlanetDef } from './planets';
 import { hullPanel, wreckMat, WRECK_COLORS } from './wrecks';
 
 /**
- * Planetas vistos do espaço: globos com relevo de verdade (crateras, gelo,
+ * Planetas vistos do espaço: globos com relevo de verdade (dunas, gelo,
  * morros) pintados com as cores do chão, brilho de atmosfera e, quando a
  * plataforma chega perto, uma área detalhada embaixo dela com pedras, espinhos
  * de gelo ou árvores — o chão do planeta, só que redondo.
@@ -36,29 +36,15 @@ function makeNoise3(seed: number) {
   };
 }
 
-interface Crater { x: number; y: number; z: number; r: number; depth: number; cos: number }
-interface Terrain { n: ReturnType<typeof makeNoise3>; craters: Crater[]; pal: THREE.Color[] }
+interface Terrain { n: ReturnType<typeof makeNoise3>; pal: THREE.Color[] }
 const terrains = new Map<string, Terrain>();
 
 function terrain(p: PlanetDef): Terrain {
   let t = terrains.get(p.id);
   if (t) return t;
   const seed = p.id === 'cinza' ? 11 : p.id === 'hydra' ? 23 : 37;
-  const craters: Crater[] = [];
-  if (p.id === 'cinza') {
-    let s = 4242;
-    const R = () => { s = (s * 16807) % 2147483647; return s / 2147483647; };
-    while (craters.length < 110) {
-      const v = new THREE.Vector3(R() * 2 - 1, R() * 2 - 1, R() * 2 - 1);
-      if (v.lengthSq() < 0.05 || v.lengthSq() > 1) continue;
-      v.normalize();
-      const r = 22 + Math.pow(R(), 2.4) * 240;
-      // além de 1,6 raio a cratera não mexe no chão: descarta rápido pelo cosseno
-      craters.push({ x: v.x, y: v.y, z: v.z, r, depth: Math.min(34, r * 0.22), cos: Math.cos(Math.min(Math.PI, (r * 1.7) / p.raio)) });
-    }
-  }
   const extra = p.id === 'hydra' ? [0x6fa8cc] : p.id === 'vesper' ? [0x1fb8a8, 0xff6ae6] : [];
-  t = { n: makeNoise3(seed), craters, pal: [...p.chao, ...extra].map((c) => new THREE.Color(c)) };
+  t = { n: makeNoise3(seed), pal: [...p.chao, ...extra].map((c) => new THREE.Color(c)) };
   terrains.set(p.id, t);
   return t;
 }
@@ -73,21 +59,19 @@ export function planetHeight(p: PlanetDef, d: THREE.Vector3, fine = 0): number {
   const x = d.x * R, y = d.y * R, z = d.z * R;
   let h: number;
   if (p.id === 'cinza') {
-    h = n(x / 230, y / 230, z / 230) * rel * 2.2 + n(x / 70 + 9, y / 70, z / 70) * rel * 0.9;
-    for (const c of t.craters) {
-      const dot = d.x * c.x + d.y * c.y + d.z * c.z;
-      if (dot < c.cos) continue;
-      const k = (Math.sqrt(Math.max(0, 2 - 2 * dot)) * R) / c.r;
-      if (k < 1) h -= c.depth * (1 - k * k);
-      h += c.depth * 0.35 * Math.exp(-(((k - 1) / 0.22) ** 2));
-    }
+    // dunas: cristas compridas, de través no vento, e serras baixas de vez em quando
+    const w = n(x / 260 + 4, y / 260, z / 260, 2);
+    const crest = 1 - Math.abs(n(x / 80 + w * 1.5, y / 150, z / 210, 2));
+    const serra = Math.max(0, n(x / 330 - 20, y / 330, z / 330) - 0.12);
+    h = w * rel * 1.5 + crest ** 3 * rel * 0.9 + serra * (1 - Math.abs(n(x / 90, y / 90, z / 90))) * rel * 5 - rel * 0.4;
   } else if (p.id === 'hydra') {
     const ridge = 1 - Math.abs(n(x / 180, y / 180, z / 180));
     h = n(x / 320 + 4, y / 320, z / 320) * rel * 1.6 + ridge ** 4 * rel * 2.2 - rel * 0.6;
   } else {
     h = n(x / 260, y / 260, z / 260) * rel * 2.6 + n(x / 85 + 7, y / 85, z / 85) * rel;
   }
-  if (fine > 0) h += (n(x / 30 + 31, y / 30, z / 30, 2) * 0.55 + n(x / 11 + 57, y / 11, z / 11, 2) * 0.2) * rel * fine;
+  if (fine > 0 && p.id === 'cinza') h += n(x / 30 + 31, y / 30, z / 60, 2) * 0.2 * rel * fine;
+  else if (fine > 0) h += (n(x / 30 + 31, y / 30, z / 30, 2) * 0.55 + n(x / 11 + 57, y / 11, z / 11, 2) * 0.2) * rel * fine;
   return h;
 }
 
@@ -201,10 +185,7 @@ function kinds(p: PlanetDef): DecorKind[] {
   if (k) return k;
   const mat = (o: THREE.MeshStandardMaterialParameters) => new THREE.MeshStandardMaterial({ flatShading: true, roughness: 0.85, ...o });
   if (p.id === 'cinza') {
-    k = [
-      { parts: [[new THREE.DodecahedronGeometry(1, 0), mat({ color: 0x7a7d84, roughness: 0.95 })]], spacing: 16, scale: [1, 5], sink: 0.35, tilt: 1.5 },
-      { parts: [[new THREE.ConeGeometry(0.5, 3, 5), mat({ color: 0x9a9da6 })]], spacing: 40, scale: [1, 3], sink: 0.2, tilt: 0.8 },
-    ];
+    k = []; // só areia
   } else if (p.id === 'hydra') {
     const fuselage = new THREE.CylinderGeometry(2, 2.3, 10, 10, 1, true, 0.5, 5.2);
     fuselage.rotateZ(Math.PI / 2);
@@ -433,7 +414,8 @@ export function buildSkyPlanets(scene: THREE.Scene) {
       group.visible = !!home && home.id !== 'hydra' && !(home.id === 'vesper' && vesperPack.sky);
       if (!home) return;
       const others = items.filter((i) => i.p !== home).sort((a, b) => a.p.pos.distanceTo(home.pos) - b.p.pos.distanceTo(home.pos));
-      for (const i of items) i.g.visible = i.p !== home;
+      // em Cinza as nuvens deixam passar só Hydra, a mais perto, como uma lua pálida
+      for (const i of items) i.g.visible = i.p !== home && !(home.id === 'cinza' && i.p.id !== 'hydra');
       others.forEach((i, n) => {
         const d = i.p.pos.clone().sub(home.pos);
         const az = Math.atan2(d.x, d.z);
@@ -444,7 +426,11 @@ export function buildSkyPlanets(scene: THREE.Scene) {
         i.g.scale.setScalar(SKY_R * Math.tan(ang));
         const pale = home.atmosfera !== null;
         i.mat.transparent = pale;
-        i.mat.opacity = pale ? 0.55 : 1;
+        i.mat.opacity = home.id === 'cinza' ? 0.3 : pale ? 0.55 : 1;
+        // atrás das nuvens: só o disco claro, sem halo nem cinturão
+        const veiled = home.id === 'cinza';
+        i.mat.emissive.setHex(veiled ? 0x9a9ba0 : 0x2a2c30);
+        i.g.children.forEach((c, k) => { c.visible = k === 0 || !veiled; });
         i.mat.needsUpdate = true;
       });
     },

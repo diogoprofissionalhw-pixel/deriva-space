@@ -6,6 +6,7 @@ import type { PlanetDef, PlanetId } from './planets';
 import { REGIONS } from './regions';
 import { Space, glowTexture } from './Space';
 import { vesperPack } from '../resources/vesperPack';
+import { WIND_DIR, WIND_T, softTexture } from './greyDesert';
 
 /**
  * Clima visual de cada planeta: luz (sol baixo, céu escuro), cúpula do céu com
@@ -26,16 +27,19 @@ export interface Look {
   ring: number;
   /** Força do mapa de ambiente 360° (`scene.environment`); só Hydra tem um. */
   envI?: number;
+  /** Céu nublado: nuvens que andam com o vento e o sol como um disco pálido atrás delas. */
+  clouds?: boolean;
 }
 
 export const LOOKS: Record<PlanetId, Look> = {
-  // lua sem ar: céu preto, sol baixo branco-quente que desenha as crateras, sombra cinza (neutra, sem
-  // azul nem roxo: o jogador via o chão roxo e escuro) e poeira rente ao chão
+  // deserto de areia cinza, nublado (o jogador pediu atmosfera, neblina e vento): céu claro da cor da
+  // neblina no horizonte, nuvens andando e um sol pálido atrás delas, baixo o bastante para desenhar
+  // as dunas e as ondinhas da areia
   cinza: {
-    zenith: 0x000000, horizon: 0x34353a, zAlpha: 0, hAlpha: 0.55,
-    fog: 0x1b1b1e, density: 0.001, mist: 0.14, mistFall: 4, mistBase: -2,
-    sun: [224, 18], sunColor: 0xfff4e6, sunI: 4.1, sunSize: 0.8,
-    hemiSky: 0xa6aebb, hemiGround: 0x5f6167, hemiI: 1.9, fillColor: 0x9c94c4, fillI: 0.45, ring: 1,
+    zenith: 0x7c7e83, horizon: 0xa9abaf, zAlpha: 1, hAlpha: 1,
+    fog: 0xa9abaf, density: 0.00125, mist: 0.08, mistFall: 6, mistBase: -6,
+    sun: [224, 24], sunColor: 0xfff5e8, sunI: 3.5, sunSize: 0,
+    hemiSky: 0xc4c8d0, hemiGround: 0x85868a, hemiI: 1.55, fillColor: 0xb4b8c2, fillI: 0.3, ring: 0, clouds: true,
   },
   // céu de aurora (o `ceu_aurora.blend` do jogador, ver `AuroraSky`) com o sol baixo branco-dourado
   // do plano Hydra 2.0: azul só na sombra, neve quase branca, mapa de ambiente 360° para luz e
@@ -94,11 +98,12 @@ export class SurfaceMood {
       uZenith: { value: new THREE.Color() }, uHorizon: { value: new THREE.Color() }, uSun: { value: new THREE.Color() },
       uSunDir: { value: new THREE.Vector3() }, uZA: { value: 0 }, uHA: { value: 1 },
       uMap: { value: null as THREE.Texture | null }, uUseMap: { value: 0 }, uTint: { value: new THREE.Color() }, uTintK: { value: 0 },
+      uClouds: { value: 0 }, uNoise: { value: null as THREE.Texture | null }, uT: WIND_T, uWind: { value: new THREE.Vector2(WIND_DIR.x, WIND_DIR.z) },
     },
     vertexShader: 'varying vec3 vDir; void main(){ vDir = position; gl_Position = projectionMatrix * modelViewMatrix * vec4(position, 1.0); }',
     fragmentShader: `
-      uniform vec3 uZenith, uHorizon, uSun, uSunDir, uTint; uniform float uZA, uHA, uUseMap, uTintK; varying vec3 vDir;
-      uniform sampler2D uMap;
+      uniform vec3 uZenith, uHorizon, uSun, uSunDir, uTint; uniform float uZA, uHA, uUseMap, uTintK, uClouds, uT; uniform vec2 uWind; varying vec3 vDir;
+      uniform sampler2D uMap, uNoise;
       void main(){
         vec3 d = normalize(vDir);
         if (uUseMap > 0.5) {
@@ -112,7 +117,20 @@ export class SurfaceMood {
         float a = mix(uZA, uHA, t);
         float s = max(dot(d, uSunDir), 0.0);
         col += uSun * (pow(s, 6.0) * 0.35 * t + pow(s, 90.0) * 0.4);
-        if (d.y < 0.0) { col = uHorizon; a = uHA; }
+        if (uClouds > 0.5) {
+          // nuvens: duas camadas do mesmo ruído andando em velocidades diferentes, que se
+          // dissolvem na neblina do horizonte; atrás delas, o sol é um disco pálido
+          vec2 p = d.xz / (max(d.y, 0.0) + 0.14);
+          float n1 = texture2D(uNoise, p * 0.085 - uWind * uT * 0.0035).r;
+          float n2 = texture2D(uNoise, p * 0.21 - uWind * uT * 0.009 + n1 * 0.12).r;
+          float c = smoothstep(0.36, 0.66, n1 * 0.62 + n2 * 0.38);
+          vec3 cl = mix(uZenith * 0.8, uHorizon * 1.22, c);
+          col = mix(uHorizon, cl, smoothstep(0.02, 0.32, d.y) * 0.9);
+          float veil = 1.0 - c * 0.45;
+          col += uSun * (smoothstep(0.9974, 0.9984, s) * 0.55 * veil + pow(s, 60.0) * 0.16 + pow(s, 8.0) * 0.07);
+          col = mix(col, uTint, uTintK);
+        }
+        if (d.y < 0.0) { col = uClouds > 0.5 ? mix(uHorizon, uTint, uTintK) : uHorizon; a = uHA; }
         gl_FragColor = vec4(col, a);
       }`,
   });
@@ -204,6 +222,8 @@ export class SurfaceMood {
       this.belt = buildHydraBeltArc(THREE.MathUtils.degToRad(L.sun[0]) + Math.PI * 0.85);
       this.group.add(this.belt.mesh);
     }
+    u.uClouds.value = L.clouds ? 1 : 0;
+    if (L.clouds) { u.uNoise.value = softTexture(); sp.nebula.visible = false; }
     u.uUseMap.value = painted ? 1 : 0;
     u.uMap.value = painted ? vesperPack.sky : null;
     this.ring.visible = !painted;

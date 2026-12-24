@@ -26,10 +26,14 @@ interface Feel {
   printColor?: number; printLife?: number; glow?: boolean;
   /** Queda em cima de musgo: tira vida só acima desta velocidade, e o musgo quica um pouco. */
   softHurtAt?: number; softBounce?: number;
+  /** Só as pegadas: o pulo, a queda e o passo continuam os de sempre. */
+  printsOnly?: boolean;
 }
 
 const FEEL: Partial<Record<PlanetId, Feel>> = {
   hydra: { jump: 1.5, deep: 0.85, slide: 32, hurtAt: 11, prints: true },
+  // areia: só deixa pegadas, que o vento apaga
+  cinza: { jump: 0, deep: 1, slide: 90, hurtAt: Infinity, prints: true, printColor: 0x3f4044, printLife: 30, printsOnly: true },
 };
 
 /**
@@ -106,7 +110,7 @@ export class SurfaceFeel {
     const f = (this.feel = (p.id === 'vesper' && vesperPack.kit.size ? VESPER2 : FEEL[p.id]) ?? null);
     if (!f) return;
     const pl = this.game.player;
-    pl.jumpSpeed = Math.sqrt(2 * pl.gravity * f.jump);
+    if (!f.printsOnly) pl.jumpSpeed = Math.sqrt(2 * pl.gravity * f.jump);
     const m = this.prints.material as THREE.ShaderMaterial;
     m.uniforms.uColor.value.setHex(f.printColor ?? 0x52677f);
     m.uniforms.uLife.value = f.printLife ?? LIFE;
@@ -142,7 +146,7 @@ export class SurfaceFeel {
     // o chapéu-mola devolveu o pulo: nada de pouso pesado
     if (s.takeSpring()) pl.impact = 0;
     // pouso pesado: a câmera afunda e treme; acima de `hurtAt` machuca (no musgo, bem depois)
-    if (pl.impact > THUD) {
+    if (pl.impact > THUD && !f.printsOnly) {
       const v = pl.impact;
       const soft = f.softHurtAt !== undefined && s.mossAt(pl.feet.x, pl.feet.z);
       pl.kick(Math.min(0.5, (v - THUD) * (soft ? 0.03 : 0.07)));

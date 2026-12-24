@@ -1,16 +1,17 @@
 import * as THREE from 'three';
+import { WIND_DIR } from './greyDesert';
 
 /**
  * Partículas paradas no ar em volta da câmera (o "ar vivo" dos mundos de
- * jogos de sobrevivência como Subnautica): esporos acesos em Vesper, pó dourado em
- * Cinza, cristais de gelo cintilando em Hydra. Todo o movimento e a volta da caixa
+ * jogos de sobrevivência como Subnautica): esporos acesos em Vesper, grãos de areia
+ * levados pelo vento em Cinza, cristais de gelo cintilando em Hydra. Todo o movimento e a volta da caixa
  * ficam no shader (nenhum custo de CPU por partícula).
  */
-export interface MotesLook { a: number; b: number; size: number; speed: number; glow: number; rise: number }
+export interface MotesLook { a: number; b: number; size: number; speed: number; glow: number; rise: number; wind?: [number, number] }
 
 const LOOKS: Record<string, MotesLook> = {
   vesper: { a: 0x3fffd8, b: 0xff6ae6, size: 0.13, speed: 0.25, glow: 2.4, rise: 0.06 },
-  cinza: { a: 0xffd9a8, b: 0xbfa98a, size: 0.08, speed: 0.6, glow: 1.1, rise: -0.02 },
+  cinza: { a: 0xc4c5c8, b: 0x8e8f94, size: 0.035, speed: 1.4, glow: 0.4, rise: -0.15, wind: [WIND_DIR.x * 6.5, WIND_DIR.z * 6.5] },
   hydra: { a: 0xe8f6ff, b: 0x9fdcff, size: 0.07, speed: 0.4, glow: 1.8, rise: -0.12 },
 };
 
@@ -32,17 +33,18 @@ export class AirMotes {
     this.mat = new THREE.ShaderMaterial({
       uniforms: {
         uCam: { value: new THREE.Vector3() }, uTime: { value: 0 }, uA: { value: new THREE.Color() }, uB: { value: new THREE.Color() },
-        uSize: { value: 0.06 }, uSpeed: { value: 0.3 }, uGlow: { value: 1 }, uRise: { value: 0 }, uK: { value: 1 }, uScale: { value: 400 },
+        uSize: { value: 0.06 }, uSpeed: { value: 0.3 }, uGlow: { value: 1 }, uRise: { value: 0 }, uK: { value: 1 }, uScale: { value: 400 }, uWind: { value: new THREE.Vector2() },
       },
       vertexShader: /* glsl */ `
         attribute float aSeed;
-        uniform vec3 uCam; uniform float uTime, uSize, uSpeed, uRise, uScale;
+        uniform vec3 uCam; uniform float uTime, uSize, uSpeed, uRise, uScale; uniform vec2 uWind;
         varying float vSeed; varying float vFade;
         const vec3 BOX = vec3(${BOX.toFixed(1)}, ${(BOX * 0.5).toFixed(1)}, ${BOX.toFixed(1)});
         void main() {
           float t = uTime * uSpeed;
           vec3 drift = vec3(sin(t * 0.7 + aSeed * 40.0), 0.0, cos(t * 0.6 + aSeed * 23.0)) * 0.8
-                     + vec3(t * 0.35, uRise * uTime + sin(t + aSeed * 9.0) * 0.4, t * 0.15);
+                     + vec3(t * 0.35, uRise * uTime + sin(t + aSeed * 9.0) * 0.4, t * 0.15)
+                     + vec3(uWind.x, 0.0, uWind.y) * uTime * (0.7 + aSeed * 0.6);
           vec3 p = position + drift;
           // volta da caixa em volta da câmera
           p = uCam + mod(p - uCam + BOX * 0.5, BOX) - BOX * 0.5;
@@ -80,6 +82,7 @@ export class AirMotes {
     const u = this.mat.uniforms;
     u.uA.value.setHex(L.a); u.uB.value.setHex(L.b);
     u.uSize.value = L.size; u.uSpeed.value = L.speed; u.uGlow.value = L.glow; u.uRise.value = L.rise;
+    u.uWind.value.set(L.wind?.[0] ?? 0, L.wind?.[1] ?? 0);
   }
 
   /** `k` = força (0 some; tempestade e subida apagam). `scale` = altura da tela em pixels. */
