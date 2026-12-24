@@ -2,7 +2,7 @@ import * as THREE from 'three';
 import { clone as cloneSkinned } from 'three/examples/jsm/utils/SkeletonUtils.js';
 import { vesperPack, type FaunaId } from '../resources/vesperPack';
 import { collectMats, type Rig, type RigState } from './creatureModels';
-import { detailFauna } from './vesperSkin';
+import { detailFauna, skinTime } from './vesperSkin';
 
 /**
  * Bichos de Vesper 2.0 feitos no Blender (`vesper_<bicho>.glb`): malha com
@@ -79,6 +79,7 @@ export function faunaRig(id: FaunaId): Rig | null {
       else if (s.speed > 0.15) { a = play('andar'); if (a) a.timeScale = THREE.MathUtils.clamp(s.speed / gait.walk, 0.5, 2.5); }
       else { a = play('parado'); if (a) a.timeScale = 1; }
       wasAtk = atk;
+      skinTime.value = performance.now() / 1000;
       mixer.update(dt);
     },
   };
