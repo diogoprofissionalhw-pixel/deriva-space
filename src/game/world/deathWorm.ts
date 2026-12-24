@@ -2,6 +2,7 @@ import * as THREE from 'three';
 import { mergeGeometries } from 'three/examples/jsm/utils/BufferGeometryUtils.js';
 import { mulberry } from './relicKit';
 import { glbRei, vcolMat, type GlbWormParts } from './wormGlb';
+import { MORPHS, scaleMat, scaleWorm } from './scaleWorm';
 
 /**
  * Minhocas da Morte de Cinza (modelo 3D, procedural): um verme gigante de anéis
@@ -464,6 +465,8 @@ export class DeathWormModel {
   private web: THREE.BufferGeometry | null = null;
   private petalM: THREE.Matrix4[] = [];
   private fleshMat!: THREE.MeshStandardMaterial;
+  /** Placas e boca da minhoca de escamas (abrem por morph). */
+  private jaws: THREE.Mesh[] = [];
 
   constructor(readonly kind: WormKind) {
     // a rei usa o modelo do usuário (minhoca.glb) quando ele carregou
@@ -478,6 +481,7 @@ export class DeathWormModel {
       this.bones.push(b);
     }
     if (glb) { this.fromGlb(glb); return; }
+    if (kind === 'normal') { this.fromScales(); return; }
     const sh = shared(kind);
     const R = L.R;
     const bodyMat = new THREE.MeshStandardMaterial({ vertexColors: true, roughness: 0.78, metalness: 0.04 });
@@ -587,6 +591,31 @@ export class DeathWormModel {
     this.mats.push(armor, petalMat, lipMat);
   }
 
+  /** Monta a minhoca de escamas (ver `scaleWorm.ts`). */
+  private fromScales() {
+    const L = this.look, geo = scaleWorm(L);
+    const armor = scaleMat();
+    this.glowMat = new THREE.MeshStandardMaterial({ color: 0x120604, emissive: L.glow, emissiveIntensity: 1, roughness: 0.5 });
+    const body = (this.body = new THREE.SkinnedMesh(geo.body, armor));
+    const glow = new THREE.SkinnedMesh(geo.pores, this.glowMat);
+    this.root.updateMatrixWorld(true);
+    const skeleton = new THREE.Skeleton(this.bones);
+    for (const m of [body, glow]) { m.bind(skeleton); m.frustumCulled = false; this.root.add(m); }
+    body.castShadow = true;
+    body.receiveShadow = true;
+    const head = (this.head = new THREE.Group());
+    this.bones[0].add(head);
+    const plates = new THREE.Mesh(geo.plates, armor);
+    this.fleshMat = new THREE.MeshStandardMaterial({ vertexColors: true, roughness: 0.5, emissive: 0x3a0804, emissiveIntensity: 0.4, side: THREE.DoubleSide });
+    const mouth = new THREE.Mesh(geo.mouth, this.fleshMat);
+    this.gulletBase = new THREE.Color(0x4a1206);
+    this.gullet = new THREE.MeshBasicMaterial({ color: this.gulletBase.clone() });
+    head.add(plates, mouth, new THREE.Mesh(geo.gullet, this.gullet));
+    plates.castShadow = plates.receiveShadow = mouth.receiveShadow = true;
+    this.jaws.push(plates, mouth);
+    this.mats.push(armor);
+  }
+
   /** Monta a rei com as peças do `minhoca.glb` (ver `wormGlb.ts`). */
   private fromGlb(glb: GlbWormParts) {
     const skeleton = new THREE.Skeleton(this.bones);
@@ -677,6 +706,15 @@ export class DeathWormModel {
       p.rotation.x = 0.55 - open * 0.95 + jitter + s.dead * 0.3;
     });
     this.updateWeb(open);
+    for (const j of this.jaws) {
+      const m = j.morphTargetInfluences!;
+      // a borda ondula sem parar e a garganta torce (engolindo)
+      const w = s.time * 2.3, live = (0.35 + open * 0.65) * (1 - s.dead);
+      m[MORPHS.close] = Math.max(0, 1 - open - s.dead * 0.35);
+      m[MORPHS.waveA] = Math.cos(w) * live;
+      m[MORPHS.waveB] = Math.sin(w) * live;
+      if (m.length > MORPHS.twist) m[MORPHS.twist] = Math.sin(s.time * 1.3) * live;
+    }
     this.tendrils.forEach((t, i) => {
       const w = s.time * (2.2 + i * 0.37);
       t.rotation.x = Math.sin(w) * 0.35 * open - 0.1;
