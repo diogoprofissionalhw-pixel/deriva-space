@@ -57,6 +57,8 @@ Para ver o mundo antes de mexer no jogo, abra `ver_alisia.html` no computador co
 
 Pouso → caverna do `morro_c` (entrada ao sul) → a galeria sobe por dentro → patamar alto → 6 pontes → ilha B → 5 pontes → ilha C, que é oca → 8 pontes → ilha A. O gancho do jogo puxa objetos, não o jogador: por isso a subida é toda a pé.
 
+O céu tem 183 ilhas. As `N…` (95, em arquipélagos perto do pouso) são sólidas, mas não têm caminho a pé: os cipós `ponte_ceu_…` entre elas são enfeite. As `F…` são paisagem distante, sem colisão, juntas em `ilha_Fbloco…`.
+
 ## Nomes dentro do GLB
 
 - `chao_NN` (25 ladrilhos), `horizonte`, `morro_a`, `morro_b`, `morro_c`, `agua`

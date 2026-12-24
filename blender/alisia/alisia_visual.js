@@ -126,7 +126,7 @@ export function aplicaAlisia(THREE, raiz, op = {}) {
   // ---- bruma: véus de névoa sob as ilhas e sobre o rio (viram para a câmera e somem de perto)
   if (mats.M_casca) liga(mats.M_casca, 'casca', false, () => {});
   if (op.dados) {
-    const D = op.dados, L = []; for (const i of D.ilhas) if (Math.hypot(i.pos[0], i.pos[1]) < 420) L.push([i.pos[0], i.pos[1], Math.max(30, i.pos[2] * 0.42), 95]); D.rio.forEach((q, i) => { if (i % 9 === 4 && Math.hypot(q[0], q[1]) < 450) L.push([q[0], q[1], q[2] + 13, 85]); });
+    const D = op.dados, L = []; for (const i of D.ilhas) if (!/^[NF]/.test(i.id) && Math.hypot(i.pos[0], i.pos[1]) < 420) L.push([i.pos[0], i.pos[1], Math.max(30, i.pos[2] * 0.42), 95]); D.rio.forEach((q, i) => { if (i % 9 === 4 && Math.hypot(q[0], q[1]) < 450) L.push([q[0], q[1], q[2] + 13, 85]); });
     const mb = new THREE.MeshBasicMaterial({ color: 0xe3f2fa, transparent: true, depthWrite: false, fog: false }); mb.name = 'M_bruma';
     liga(mb, 'bruma', false, (s) => {
       s.vertexShader = s.vertexShader.replace('#include <common>', '#include <common>\nvarying vec2 vB; varying vec3 vC;').replace('#include <project_vertex>', `vB = position.xy; vC = instanceMatrix[3].xyz; vec3 lB = normalize(vec3(cameraPosition.z - vC.z, .001, vC.x - cameraPosition.x)); float eB = length(instanceMatrix[0].xyz);
@@ -136,7 +136,7 @@ export function aplicaAlisia(THREE, raiz, op = {}) {
     const n = new THREE.InstancedMesh(new THREE.PlaneGeometry(1, 1), mb, L.length), M = new THREE.Matrix4(); L.forEach((l, i) => n.setMatrixAt(i, M.makeScale(l[3], l[3], l[3]).setPosition(l[0], l[2], -l[1]))); n.name = 'bruma'; n.frustumCulled = false; n.renderOrder = 3; raiz.add(n);
   }
   // ---- peso: setores de 125 m. Miudeza some longe; árvores e moitas trocam para a peça `_longe`
-  const ALCANCE = Object.assign({ chao: 95, cristal: 330, caverna: 170, nevoa: 600, mata: 1e9, troca: 105, moita: 210 }, op.alcance), setores = [], leves = {}, cam = new THREE.Vector3(), cx = new THREE.Vector3();
+  const ALCANCE = Object.assign({ chao: 95, cristal: 330, caverna: 170, nevoa: 600, mata: 1e9, troca: 105, moita: 210, pendente: 230 }, op.alcance), setores = [], leves = {}, cam = new THREE.Vector3(), cx = new THREE.Vector3();
   raiz.updateMatrixWorld(true);
   const partes = (o) => (o.isInstancedMesh ? [o] : o.children.filter((q) => q.isInstancedMesh)), nos = [];
   raiz.traverse((o) => { const k = /^(chao|mata|cristal|caverna|nevoa|longe|nuvem)_.*__(.+?)(_\d+)?$/.exec(o.name); if (k && partes(o).length && !nos.some((n) => n.o === o.parent)) nos.push({ o, grupo: k[1], peca: k[2] }); });
@@ -144,6 +144,7 @@ export function aplicaAlisia(THREE, raiz, op = {}) {
   for (const n of nos) {
     const ps = partes(n.o), caixa = new THREE.Box3(); ps.forEach((q) => { q.computeBoundingBox(); q.computeBoundingSphere(); caixa.union(q.boundingBox.clone().applyMatrix4(q.matrixWorld)); });
     const st = { o: n.o, ps, caixa, max: ALCANCE[n.grupo] ?? 1e9, leve: null }; if (/^(arbusto|samambaia|planta|pedra|cascalho)/.test(n.peca) && n.grupo === 'mata') st.max = ALCANCE.moita * (/^pedra/.test(n.peca) ? 1.7 : 1);
+    if (/^(hera|cipo|raizes)/.test(n.peca) && n.grupo === 'mata') st.max = ALCANCE.pendente;
     if (leves[n.peca] && !n.o.isInstancedMesh) { const g = new THREE.Group(); for (const [geo, mat] of leves[n.peca]) { const q = new THREE.InstancedMesh(geo, mat, ps[0].count); q.instanceMatrix = ps[0].instanceMatrix; q.boundingSphere = ps[0].boundingSphere; q.boundingBox = ps[0].boundingBox; q.name = 'leve'; g.add(q); } g.visible = false; n.o.add(g); st.leve = g; }
     setores.push(st);
   }

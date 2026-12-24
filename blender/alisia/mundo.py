@@ -47,7 +47,7 @@ def junta_peca(nome, ms):
 
 SET = {}  # setores de 125 m: o jogo descarta o que não aparece
 def setor(p, grupo='mata'):
-    k = f'{grupo}_{int(p[0] // 125):+d}_{int(p[1] // 125):+d}'
+    T = 700 if grupo in ('longe', 'nuvem') else 125; k = f'{grupo}_{int(p[0] // T):+d}_{int(p[1] // T):+d}'   # o que é distante vai em setores grandes
     if k not in SET: e = bpy.data.objects.new(k, None); bpy.context.collection.objects.link(e); SET[k] = e
     return SET[k]
 NUM = {}
@@ -111,11 +111,18 @@ def monta():
     def pisa(x, y):
         h = CHAO.ray_cast(Vector((x, y, 900)), Vector((0, 0, -1))); return h if h[0] else None
     # ---- ilhas no céu
-    TOPO = {}
+    TOPO = {}; LEVE = {}; CT = bpy.data.scenes.new('t')
+    def leve(me, alvo=2600):   # malha reduzida das ilhas distantes, uma por peça
+        ch = (me.name, alvo)
+        if ch not in LEVE:
+            o = bpy.data.objects.new('t', me); CT.collection.objects.link(o); d = o.modifiers.new('d', 'DECIMATE'); d.ratio = min(1, alvo / tris(o))
+            with bpy.context.temp_override(scene=CT, view_layer=CT.view_layers[0]): LEVE[ch] = bpy.data.meshes.new_from_object(o.evaluated_get(bpy.context.evaluated_depsgraph_get()))
+            LEVE[ch].name = f'{me.name}_leve{alvo}'; bpy.data.objects.remove(o)
+        return LEVE[ch]
     for i, s in I.items():
-        e = bpy.data.objects.new(f'ilha_{i}', None); bpy.context.collection.objects.link(e); e.location = s.pos; e.rotation_euler.z = math.radians(s.giro); e.scale = (s.esc,) * 3
+        e = bpy.data.objects.new(f'ilha_{i}', None); bpy.context.collection.objects.link(e); e.location = s.pos; e.rotation_euler.z = math.radians(s.giro); e.scale = (s.esc, s.esc, s.esc * s.alt); alvo = {'p': 2000, 'm': 6500}.get(s.peca[0]) if i[0] == 'N' else {'p': 1200, 'm': 2600, 'g': 5000}[s.peca[0]] if i[0] == 'F' and int(i[1:]) > 6 else 0
         for o in ilh[s.peca]:
-            if o.type == 'MESH': c = bpy.data.objects.new(f'ilha_{i}' + o.name[len(s.peca):] + '_m', o.data); bpy.context.collection.objects.link(c); c.parent = e
+            if o.type == 'MESH': c = bpy.data.objects.new(f'ilha_{i}' + o.name[len(s.peca):] + '_m', leve(o.data, alvo) if alvo and not o.name.endswith('_agua') else o.data); bpy.context.collection.objects.link(c); c.parent = e
             if o.name == s.peca and s.peca not in TOPO: bpy.context.collection.objects.link(o); bpy.context.view_layer.update(); TOPO[s.peca] = BVHTree.FromObject(o, dg()); bpy.context.collection.objects.unlink(o)
     # ---- cachoeiras: caem até a primeira coisa embaixo
     info = dict(pouso=[0, 0, float(pisa(0, 0)[0].z)], ilhas=[], quedas=[], pontes=[], morros=[], bichos=[])
@@ -147,6 +154,9 @@ def monta():
         if n > 50: diz('ponte longa demais, fora', a, b, round(n)); continue
         me = me.copy(); c = verts(me); t = c[:, 0] / 30; barr = 1.1 + n * .02; c[:, 2] += c[:, 0] * (30 - c[:, 0]) / 75 - barr * np.sin(math.pi * t) ** 2 + v[2] * t + .16; c[:, 0] *= n / 30; me.vertices.foreach_set('co', c.ravel()); me.update(); me.name = f'ponte_{a}_{b}'
         o = bpy.data.objects.new(me.name, me); bpy.context.collection.objects.link(o); o.location = x; o.rotation_euler.z = math.atan2(v[1], v[0]); info['pontes'].append(dict(de=a, para=b, a=[*map(float, x)], b=[*map(float, y)], barriga=barr))
+    for a, b, x, y in plano.CIPOS:   # cipós dos arquipélagos: só enfeite, a mesma malha esticada
+        v = y - x; n = np.linalg.norm(v[:2]); o = bpy.data.objects.new(f'ponte_ceu_{a}_{b}', leve(PR['ponte_cipo'], 1100)); bpy.context.collection.objects.link(o); o.location = x; o.rotation_euler = (0, -math.atan2(v[2], n), math.atan2(v[1], v[0])); o.scale = (np.linalg.norm(v) / 30, 1, 1)
+    diz('arquipélagos', sum(i[0] == 'N' for i in I), 'longe', sum(i[0] == 'F' for i in I), 'cipós', len(plano.CIPOS))
     # ---- mata, flores e pedras nas ilhas
     for i, s in I.items():
         longe = i[0] == 'F'; bv = TOPO[s.peca]; g = Grade(3.); rios = [np.array(r['linha'], float) for r in s.d.get('rios', [])]; anc = [np.array(q['pos'][:2]) for q in s.d.get('ancoras', []) if q['tipo'] == 'ponte']; mae = 0; pl = s.d.get('plantio', [])
@@ -157,10 +167,10 @@ def monta():
             elif r > 2.2 and g.livre(p, 3.4): nm = sorteia(ARV); R = 2.7
             elif r > 1.4 and g.livre(p, 1.3): nm = sorteia(MOITA + PEDRAS); R = 1.2
             else: continue
-            g.marca(p, R); nm = nm + '_longe' if longe and nm + '_longe' in PR else nm; e = rng.uniform(.75, 1.15) * (.62 if s.raio < 12 and nm.startswith(('arv', 'pal')) else 1); poe(nm, s.ponto(p) - np.array([0, 0, .75 if nm.startswith('arvore_mae') else .12]), esc=e * s.esc)
+            g.marca(p, R); nm = nm + '_longe' if longe and nm + '_longe' in PR else nm; e = rng.uniform(.75, 1.15) * (.62 if s.raio < 12 and nm.startswith(('arv', 'pal')) else 1); poe(nm, s.ponto(p) - np.array([0, 0, .75 if nm.startswith('arvore_mae') else .12]), esc=e * s.esc, grupo='longe' if longe else 'mata')
         if longe: continue
         # rasteiras
-        area = s.raio ** 2 * 3; m = int(area * .24)
+        area = s.raio ** 2 * 3; m = 0 if i[0] == 'N' else int(area * .24)
         for x, y in rng.uniform(-s.raio * 1.15, s.raio * 1.15, (m, 2)):
             h = bv.ray_cast(Vector((x, y, 60)), Vector((0, 0, -1)))
             if not h[0] or h[1].z < .72 or any(np.min(np.linalg.norm(L[:, :2] - (x, y), axis=1) - L[:, 3] * .6) < .3 for L in rios) or any(np.linalg.norm(a - (x, y)) < 2.2 for a in anc) or not g.livre((x, y), .3): continue
@@ -301,6 +311,16 @@ def monta():
         if o.type == 'MESH' and re.match(r'(pedra|arvore|palmeira|lasca|arbusto|estalag|cristal)', o.data.name) and o.parent:
             t = np.array(o.location)
             if np.min(np.linalg.norm(pt - t, axis=1)) < 4.2: NUM[o.data.name] = NUM.get(o.data.name, 1) - 1; bpy.data.objects.remove(o)
+    # ilhas e cachoeiras distantes: um bloco por fatia do horizonte (menos chamadas de desenho)
+    bpy.context.view_layer.update(); FAT = {}
+    for o in list(bpy.data.objects):
+        r_ = re.match(r'(ilha|queda)_F(\d+)', o.name)
+        if r_ and o.type == 'MESH' and not o.name.endswith('_agua_m') and (r_[1] == 'queda' or int(r_[2]) > 6): t = o.matrix_world.translation; FAT.setdefault((r_[1], int((math.atan2(t.y, t.x) + math.pi) / 6.2832 * 8) % 8), []).append(o)
+    for (tp, f), obs in FAT.items():
+        for o in obs: m_ = o.matrix_world.copy(); o.parent = None; o.data = o.data.copy(); o.matrix_world = m_
+        with bpy.context.temp_override(active_object=obs[0], object=obs[0], selected_objects=obs, selected_editable_objects=obs): bpy.ops.object.join()
+        obs[0].name = f'{tp}_Fbloco{f}'; obs[0].data.name = obs[0].name
+    diz('blocos distantes', len(FAT))
     # ---- horizonte: mata ao pé das montanhas
     # campo de pouso: rasteira sem colisão entre 9 e 30 m (a nave desce no meio)
     for q in rng.uniform(-30, 30, (1500, 2)):
