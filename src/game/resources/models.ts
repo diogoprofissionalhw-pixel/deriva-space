@@ -12,15 +12,7 @@ const motorUrl = motorAsset.url;
  * altura ou maior medida = 1; 'base' = apoiado em y=0, 'centro' = na origem.
  * Créditos e licenças no README.
  */
-/**
- * Minhoca-rei de Cinza (modelo do usuário, feito no Blender: `minhoca.glb`).
- * Opcional: enquanto o arquivo não estiver hospedado no Lovable, a rei usa o
- * modelo procedural (`deathWorm.ts`).
- */
-const optional = import.meta.glob<{ url: string }>('/src/assets/minhoca.glb.asset.json', { eager: true, import: 'default' });
-const minhocaUrl = Object.values(optional)[0]?.url ?? null;
-
-const URLS: Record<'ouro' | 'iceberg' | 'motor' | 'minhoca', string | null> = { ouro: ouroUrl, iceberg: icebergUrl, motor: motorUrl, minhoca: minhocaUrl };
+const URLS: Record<'ouro' | 'iceberg' | 'motor', string | null> = { ouro: ouroUrl, iceberg: icebergUrl, motor: motorUrl };
 export type ModelId = keyof typeof URLS;
 
 const cache = new Map<ModelId, THREE.Object3D>();

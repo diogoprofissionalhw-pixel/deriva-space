@@ -4,7 +4,7 @@ import { config } from '../core/Settings';
 import { bodyRadius, wormLength, type WormLook } from './deathWorm';
 
 /**
- * Minhoca de escamas (as duas `normal` de Cinza), modelada a partir do vídeo que
+ * Minhoca de escamas (as duas menores e a gigante de Cinza), modelada a partir do vídeo que
  * o usuário mandou como referência (verme de deserto): só código, nas cores que
  * a minhoca já tinha.
  *  - Corpo: centenas de escamas em forma de escudo, em fileiras alternadas que se
@@ -23,6 +23,8 @@ export interface ScaleWormGeo {
   plates: THREE.BufferGeometry;
   mouth: THREE.BufferGeometry;
   gullet: THREE.BufferGeometry;
+  /** Só na gigante: o V vermelho em cima da cabeça. */
+  mark: THREE.BufferGeometry | null;
 }
 /** Ordem dos morphs da cabeça: fechar, onda da borda (cos/sen) e torcer a garganta. */
 export const MORPHS = { close: 0, waveA: 1, waveB: 2, twist: 3 } as const;
@@ -335,6 +337,50 @@ function mouthGeometry(L: WormLook, D: Detail) {
   return withMorphs(b.build(), R, true);
 }
 
+/**
+ * O V vermelho da gigante: duas cristas em relevo que saem juntas da borda da
+ * boca e se abrem para trás, deitadas sobre as placas (a altura vem de raios
+ * contra a malha delas).
+ */
+function markGeometry(L: WormLook, plates: THREE.BufferGeometry) {
+  const R = L.R, b = new Builder(L, false), rand = mulberry(L.seed + 77);
+  // miolo aceso, borda escura: uma cicatriz em relevo
+  const hot = new THREE.Color(1, 0.05, 0.03), mid = new THREE.Color(0.6, 0.004, 0.004), edge = new THREE.Color(0.09, 0.004, 0.004);
+  const target = new THREE.Mesh(plates, new THREE.MeshBasicMaterial({ side: THREE.DoubleSide }));
+  const ray = new THREE.Raycaster(), from = new THREE.Vector3(), dir = new THREE.Vector3();
+  const height = (a: number, z: number) => {
+    from.set(Math.sin(a) * R * 3, Math.cos(a) * R * 3, z);
+    ray.set(from, dir.set(-Math.sin(a), -Math.cos(a), 0));
+    const hit = ray.intersectObject(target, false)[0];
+    return hit ? R * 3 - hit.distance : R;
+  };
+  const N = 26;
+  for (const side of [-1, 1]) {
+    const rows: { a: number; z: number; w: number; h: number }[] = [];
+    for (let i = 0; i <= N; i++) {
+      const t = i / N, a = side * (0.015 + 0.98 * t), z = R * (1.1 - 1.55 * t);
+      const w = 0.085 * (1 - 0.75 * ss(t, 0.6, 1)) * (0.88 + rand() * 0.24);
+      // na ponta os dois braços ficam na mesma altura (a da placa mais alta), senão o V parte ao meio
+      const own = Math.max(height(a, z), height(a - w * 0.8, z), height(a + w * 0.8, z));
+      const both = Math.max(own, height(-a, z), height(-a - w * 0.8, z), height(-a + w * 0.8, z));
+      rows.push({ a, z, w, h: lerp(both, own, ss(t, 0.12, 0.3)) });
+    }
+    const base = b.n;
+    rows.forEach((o, i) => {
+      // a crista acompanha os degraus das placas sem afundar neles
+      const h = Math.max(o.h, (o.h + (rows[i - 1]?.h ?? o.h) + (rows[i + 1]?.h ?? o.h)) / 3) + 0.02 * R;
+      for (const [k, d] of [[-1, 0], [-0.55, 0.01], [0, 0.04], [0.55, 0.01], [1, 0]]) {
+        // a beirada entra só um pouco na placa que está embaixo dela
+        const a = o.a + k * o.w, r = Math.abs(k) === 1 ? Math.max(h - 0.05 * R, Math.min(h, height(a, o.z)) - 0.025 * R) : h + d * R;
+        b.vert(Math.sin(a) * r, Math.cos(a) * r, o.z, k === 0 ? hot : Math.abs(k) === 1 ? edge : mid);
+      }
+    });
+    for (let i = 0; i < N; i++) for (let k = 0; k < 4; k++) { const p = base + i * 5 + k; b.quad(p, p + 5, p + 6, p + 1); }
+  }
+  (target.material as THREE.Material).dispose();
+  return withMorphs(b.build(), R, false);
+}
+
 /** Deforma a cabeça toda junta (placas, dentes e carne), então nada atravessa nada. */
 function withMorphs(g: THREE.BufferGeometry, R: number, twist: boolean) {
   const src = g.attributes.position as THREE.BufferAttribute;
@@ -430,10 +476,13 @@ export function scaleWorm(L: WormLook): ScaleWormGeo {
   const key = `${config.quality}:${L.seed}`;
   const have = CACHE.get(key);
   if (have) return have;
-  const D = DETAIL[config.quality];
+  const big = L.R > 4.5, base = DETAIL[config.quality];
+  // na gigante, mais escamas em volta: o tamanho dela aparece
+  const D: Detail = big ? { ...base, around: base.around + 4, pitch: base.pitch * 0.82 } : base;
   const gullet = new THREE.CircleGeometry(0.21 * L.R, 14);
   gullet.translate(0, 0, -0.88 * L.R);
-  const out: ScaleWormGeo = { body: bodyGeometry(L, D), pores: poreGeometry(L), plates: plateGeometry(L, D), mouth: mouthGeometry(L, D), gullet };
+  const plates = plateGeometry(L, D);
+  const out: ScaleWormGeo = { body: bodyGeometry(L, D), pores: poreGeometry(L), plates, mouth: mouthGeometry(L, D), gullet, mark: big ? markGeometry(L, plates) : null };
   CACHE.set(key, out);
   return out;
 }
