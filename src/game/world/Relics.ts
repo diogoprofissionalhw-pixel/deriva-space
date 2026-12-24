@@ -5,15 +5,13 @@ import type { PlanetDef } from './planets';
 import { Merge, rock, mulberry, segDist, std, type Piece } from './relicKit';
 import { buildFreighter, buildScrapPile, buildShuttle, buildVault, chestModel, rollLoot, rollTreasure, type ChestKind, type Lair, type ShipInfo, type WreckHost } from './shipwrecks';
 import { shadeObject } from './caveLight';
-import { Stalkers } from './Stalkers';
 import { SurfaceSound } from './SurfaceSound';
 import { glowTexture } from './Space';
 
 /**
- * Coisas que não deveriam estar ali: o esqueleto de um bicho colossal, colunas de basalto,
+ * Coisas que não deveriam estar ali: o esqueleto de um bicho colossal,
  * naves caídas do cinturão de Hydra e talos com olhos que seguem o jogador.
- * Tudo vem da semente e do ponto de pouso (igual para a dupla);
- * o colosso de Cinza (ver `Stalkers`) é só de cada jogador.
+ * Tudo vem da semente e do ponto de pouso (igual para a dupla).
  */
 /** Baú de nave (Hydra). */
 export interface WreckChest { id: string; lid: THREE.Object3D; lamp: THREE.MeshBasicMaterial; loot: [string, number][]; open: boolean; t: number; kind: ChestKind; scrub?: (k: number) => void }
@@ -48,7 +46,6 @@ export class Relics {
   private planetId = '';
   private time = 0;
   private dummy = new THREE.Object3D();
-  readonly stalkers: Stalkers;
   readonly sound = new SurfaceSound();
   /** Toca do Ermitão-Guardião, na frente do cofre do HX-2 (Hydra). */
   lair: Lair | null = null;
@@ -56,7 +53,6 @@ export class Relics {
   vaultOpen = false;
 
   constructor(private game: Game, private surface: Surface) {
-    this.stalkers = new Stalkers(game, surface, this.sound);
   }
 
   /** Monta as estruturas em volta do ponto de pouso. */
@@ -71,8 +67,7 @@ export class Relics {
     const at = (minD: number, maxD: number, fp: number) => this.spot(rand, minD, maxD, fp);
     let c: THREE.Vector3 | null;
     if (p.id === 'cinza') {
-      if ((c = at(80, 220, 42))) this.buildFossil(c, rand, 72, std({ color: 0xa59f8e, roughness: 0.95 }), null);
-      for (let i = 0; i < 4; i++) if ((c = at(55, 360, 14))) this.buildBasalt(c, rand);
+      if ((c = at(80, 220, 42))) this.buildFossil(c, rand, 72, std({ color: 0xb3b0a8, roughness: 0.95 }), null);
     } else if (p.id === 'hydra') {
       // Hydra é um cemitério de naves que caíram do cinturão
       const host = this.wreckHost();
@@ -87,7 +82,7 @@ export class Relics {
       if ((c = at(70, 210, 34))) this.buildFossil(c, rand, 58, std({ color: 0x3b2c3e, roughness: 0.9 }), new THREE.MeshBasicMaterial({ color: 0x3dffb4 }));
       for (let i = 0; i < 6; i++) if ((c = at(30, 320, 8))) this.buildStalks(c, rand);
     }
-    this.stalkers.start(p);
+    this.sound.start(p.id);
   }
 
   clear() {
@@ -109,7 +104,7 @@ export class Relics {
     this.lair = null;
     this.vaultOpen = false;
     this.metBodies.clear();
-    this.stalkers.stop();
+    this.sound.stop();
   }
 
   /** Lugar livre (sem caverna, longe do pouso e das outras peças); y = o chão mais baixo ali. */
@@ -199,24 +194,6 @@ export class Relics {
     g.add(b.mesh(bone));
     g.add(dark.mesh(new THREE.MeshBasicMaterial({ color: 0x000000 })));
     if (moss && !glow.empty) g.add(glow.mesh(moss));
-  }
-
-  // ─── Colunas de basalto (Cinza) ─────────────────────────────────────
-  private buildBasalt(at: THREE.Vector3, rand: () => number) {
-    const { g, p, ground } = this.piece(at, 14);
-    const m = new Merge();
-    const n = 14 + Math.floor(rand() * 14);
-    for (let i = 0; i < n; i++) {
-      const a = rand() * Math.PI * 2, d = Math.sqrt(rand()) * 11;
-      const x = Math.cos(a) * d, z = Math.sin(a) * d;
-      const r = 0.8 + rand() * 0.9, h = (4 + (1 - d / 11) * 17) * (0.6 + rand() * 0.6);
-      const geo = new THREE.CylinderGeometry(r, r * 1.06, h, 6);
-      geo.translate(0, h / 2, 0);
-      const y = ground(x, z) - 0.6;
-      m.add(geo, new THREE.Vector3(x, y, z), new THREE.Euler((rand() - 0.5) * 0.12, rand() * Math.PI, (rand() - 0.5) * 0.12));
-      p.cols.push({ x: at.x + x, z: at.z + z, r: r + 0.1, top: at.y + y + h });
-    }
-    g.add(m.mesh(std({ color: 0x25262c, roughness: 0.7, metalness: 0.15 })));
   }
 
   // ─── Naves caídas no gelo (Hydra), ver `shipwrecks.ts` ───────────────
@@ -453,7 +430,7 @@ export class Relics {
       e.pupil.scale.x = 1 + wide * 2.2;
     }
     if (this.ships.length) this.haunt(dt);
-    this.stalkers.update(dt);
+    if (this.surface.active) this.sound.update(dt);
   }
 
   /** -1 (esquerda) a 1 (direita): de que lado da câmera fica o ponto. */

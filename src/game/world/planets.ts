@@ -41,10 +41,10 @@ export interface PlanetDef {
 
 export const PLANETS: PlanetDef[] = [
   {
-    id: 'cinza', nome: 'Cinza', tipo: 'Lua rochosa', descricao: 'Poeira cinza, crateras e gravidade baixíssima. Rica em metais.',
-    pos: new THREE.Vector3(-3400, -940, 4800), raio: 900, cores: ['#8a8d93', '#5d6067', '#b5b8bd'], atmosfera: null, halo: 0xa9b8d4, haloAltura: 55,
-    gravidade: 3.2, consumoO2: 1, temperatura: -40, ceu: 0x05060a, neblina: 0x05060a, neblinaDensidade: 0.0006, verEstrelas: true,
-    chao: [0x95969b, 0xb6b6b8, 0x6c6d72], relevo: 9,
+    id: 'cinza', nome: 'Cinza', tipo: 'Deserto de areia cinza', descricao: 'Dunas de areia cinza, montanhas na neblina e vento que não para. O ar não dá para respirar. Rico em metais enterrados.',
+    pos: new THREE.Vector3(-3400, -940, 4800), raio: 900, cores: ['#a3a4a8', '#7d7e83', '#c4c5c8'], atmosfera: 0xb9bbc0, halo: 0xc9ccd2, haloAltura: 95,
+    gravidade: 3.2, consumoO2: 1, temperatura: -40, ceu: 0x9b9da2, neblina: 0xa9abaf, neblinaDensidade: 0.0012, verEstrelas: false,
+    chao: [0x99999c, 0xacacae, 0x858589], relevo: 9,
     minerios: [['ferro', 5], ['niquel', 3], ['cristal', 2]],
     cavernas: [['ferro', 5], ['niquel', 3], ['cristal', 2]],
   },

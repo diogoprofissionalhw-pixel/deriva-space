@@ -121,7 +121,7 @@ export interface WormMarks { h: number[]; t: number[] }
 const turn = (a: number, b: number, k: number) => a + Math.atan2(Math.sin(b - a), Math.cos(b - a)) * Math.min(1, k);
 const r2 = (v: number) => Math.round(v * 100) / 100;
 const ss = THREE.MathUtils.smoothstep;
-const DUST = 0x8d8478;
+const DUST = 0xa3a4a8;
 const ICHOR = 0xd9a04a;
 const RISE = 0.75;
 const MAX_TUNNEL = 2500;

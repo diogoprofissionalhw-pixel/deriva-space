@@ -21,6 +21,7 @@ import { GroundPatches } from './groundPatches';
 import { GroundDigs, DIG_STEP } from './groundDigs';
 import { OreVeins, VEIN_ID0, type Vein } from './oreVeins';
 import { detailOrigin, withDetail } from './groundDetail';
+import { SandWind, WIND_K, WIND_T, duneHeight, makeSoftNoise, mountainHeight, type SoftNoise } from './greyDesert';
 import { config } from '../core/Settings';
 import { vesperPack, packFruit, type KitPart } from '../resources/vesperPack';
 import { pickFruit } from '../resources/vesperFruits';
@@ -49,7 +50,7 @@ function makeNoise(seed: number) {
 }
 
 /** Chão montado: semente do planeta, origem, nível, ponto de pouso e ponto do mapa do planeta na origem (`a`). */
-export interface SurfaceGround { seed: number; o: [number, number]; gy: number; pad: [number, number, number]; a?: [number, number] }
+export interface SurfaceGround { seed: number; o: [number, number]; gy: number; pad: [number, number, number]; a?: [number, number]; d?: number }
 
 /** Semente de um lugar do planeta (mistura a do planeta e o ponto do mapa). */
 function siteSeed(seed: number, ax: number, az: number) {
@@ -88,15 +89,13 @@ const FRUIT_POINTS: [number, number, number][] = [[1.387, 4.44, -0.39], [0.66, 4
 const VINE_GEO = new THREE.CylinderGeometry(0.016, 0.03, 1, 5, 1).translate(0, 0.5, 0);
 const VINE_MAT = new THREE.MeshStandardMaterial({ color: 0x3a2346, roughness: 0.85, emissive: 0x12061a, emissiveIntensity: 0.6 });
 
-/** Montanhas no horizonte (m), por planeta. */
-const MOUNT: Record<string, number> = { cinza: 70, hydra: 150, vesper: 110 };
+/** Montanhas no horizonte (m), por planeta (as de Cinza são as de `mountainHeight`). */
+const MOUNT: Record<string, number> = { hydra: 150, vesper: 110 };
 /** Rocha nas encostas íngremes e detalhes do chão, por planeta. */
-const ROCK: Record<string, number> = { cinza: 0x505156, hydra: 0x5f8aa8, vesper: 0x22192f };
+const ROCK: Record<string, number> = { cinza: 0x5a5b60, hydra: 0x5f8aa8, vesper: 0x22192f };
 const ss = THREE.MathUtils.smoothstep;
-/** Cinza: rocha escura (fundo das crateras e planícies de lava) e poeira clara (bordas e raios). */
-const BASALT = new THREE.Color(0x45464b), DUST = new THREE.Color(0xe0dedb);
 /** Relevo miúdo (m): montinhos e ondulações de poucos metros que a malha fina mostra. */
-const MICRO: Record<string, number> = { cinza: 0.5, hydra: 0.4, vesper: 0.45 };
+const MICRO: Record<string, number> = { hydra: 0.4, vesper: 0.45 };
 /** Casas da malha detalhada (lado `SIZE`) conforme a qualidade gráfica. */
 const segsFor = () => (config.quality === 'alta' ? 300 : config.quality === 'media' ? 240 : 180);
 /** Quantas pedras/decorações (fração) conforme a qualidade gráfica. */
@@ -247,7 +246,7 @@ export class Surface implements TargetSource {
   private fog = new HeightFog();
   /** Luz, céu e névoa de cada planeta. */
   readonly mood: SurfaceMood;
-  /** Fósseis, naves caídas de Hydra e o colosso de Cinza (ver `Relics`). */
+  /** Fósseis, naves caídas de Hydra (ver `Relics`). */
   readonly relics: Relics;
   /** Física do chão do planeta (pulo, neve funda, escorregão, queda, pegadas). */
   readonly feel: SurfaceFeel;
@@ -259,6 +258,10 @@ export class Surface implements TargetSource {
   private caveRects: { x0: number; z0: number; x1: number; z1: number; coarse: number }[] = [];
   private palette: THREE.Color[] = [];
   private rockColor = new THREE.Color();
+  /** Ruído liso das dunas de Cinza. */
+  private soft: SoftNoise = makeSoftNoise(1);
+  /** Areia levada pelo vento (Cinza). */
+  private sand: SandWind | null = null;
   /** Colisões das pedras, troncos e colunas, numa grade de `SOLID_CELL` m. */
   private solids = new Map<number, Solid[]>();
   /** Destroços grandes já espalhados (para o `space` / `avoid` do `scatter`). */
@@ -323,8 +326,6 @@ export class Surface implements TargetSource {
       },
     });
     this.holes = new WormHoles({
-      get group() { return self.group; },
-      get rockColor() { return self.rockColor; },
       rawHeight: (x, z) => this.flatHeight(x, z) + this.digs.offset(x, z),
       patch: (areas, all) => { if (all) this.patches.refreshAll(areas); else this.patches.mark(areas); },
       changed: (x, z, r, before) => this.groundChanged(x, z, r, before),
@@ -359,13 +360,9 @@ export class Surface implements TargetSource {
     const dx = x - this.origin.x, dz = z - this.origin.z;
     // (u, v): o ponto no mapa do planeta
     const u = dx + this.anchor.x, v = dz + this.anchor.z;
+    if (p.id === 'cinza') return this.groundY + duneHeight(this.soft, u, v) + mountainHeight(this.soft, u, v, Math.hypot(dx, dz));
     let h = this.noise(u / 90, v / 90) * p.relevo + this.noise(u / 18 + 50, v / 18) * p.relevo * 0.18;
-    if (p.id === 'cinza') {
-      // crateras rasas do ruído e crateras de impacto com borda levantada
-      const cr = this.noise(u / 45 + 9, v / 45 - 4);
-      h -= Math.max(0, cr - 0.35) * 18;
-      h += this.craters(u, v);
-    } else if (p.id === 'hydra') {
+    if (p.id === 'hydra') {
       // cristas de pressão do gelo
       const r = 1 - Math.abs(this.noise(u / 140 + 7, v / 140 - 3));
       h += r * r * r * 9;
@@ -380,85 +377,6 @@ export class Surface implements TargetSource {
       h += ss(dist, 480, 1500) * n * n * (MOUNT[p.id] ?? 80);
     }
     return this.groundY + h;
-  }
-
-  /**
-   * Crateras de impacto perto de (u, v) no mapa: uma por casa de 140 m, no máximo.
-   * `d` é a distância ao centro em raios (1 = borda).
-   */
-  private eachCrater(u: number, v: number, max: number, fn: (d: number, rad: number, i: number, j: number, du: number, dv: number) => void) {
-    const CELL = 140;
-    const ci = Math.floor(u / CELL), cj = Math.floor(v / CELL);
-    for (let i = ci - 1; i <= ci + 1; i++) for (let j = cj - 1; j <= cj + 1; j++) {
-      const r = (k: number) => hash3(i, j, this.seed * 13 + k);
-      if (r(0) > 0.6) continue;
-      const rad = 12 + r(3) * 26;
-      const du = u - (i + 0.15 + r(1) * 0.7) * CELL, dv = v - (j + 0.15 + r(2) * 0.7) * CELL;
-      const d = Math.hypot(du, dv) / rad;
-      if (d <= max) fn(d, rad, i, j, du, dv);
-    }
-  }
-
-  /** Relevo das crateras: bacia + borda. */
-  private craters(u: number, v: number) {
-    let h = 0;
-    this.eachCrater(u, v, 2.2, (d, rad) => {
-      const depth = rad * 0.26, rim = depth * 0.38;
-      h += d < 1 ? depth * (d * d - 1) + rim * d * d * d * d : rim * Math.exp(-(((d - 1) / 0.38) ** 2));
-    });
-    return h;
-  }
-
-  /**
-   * Cinza: pinta as crateras (só cor; o relevo continua o mesmo, então os jogos
-   * salvos não mudam): fundo escuro, borda clara e, nas mais novas, raios de poeira
-   * clara jogados para fora.
-   */
-  private paintCraters(u: number, v: number, out: THREE.Color) {
-    this.eachCrater(u, v, 3.2, (d, _rad, i, j, du, dv) => {
-      const fresh = hash3(i, j, this.seed * 13 + 9);
-      if (d < 0.8) out.lerp(BASALT, 0.55 * (1 - ss(d, 0.35, 0.8)));
-      const rim = Math.exp(-(((d - 1) / 0.17) ** 2)) * (0.3 + 0.35 * fresh);
-      let ray = 0;
-      if (fresh > 0.45 && d > 0.9) {
-        const a = Math.atan2(dv, du), n = 5 + Math.floor(fresh * 7);
-        const beam = Math.max(0, Math.cos(a * n + fresh * 40)) ** 3 * 0.7 + Math.max(0, Math.cos(a * (n + 3) - fresh * 17)) ** 5 * 0.6;
-        ray = beam * (1 - ss(d, 1.1, 3.1)) * 0.6;
-      }
-      out.lerp(DUST, Math.min(0.75, rim + ray));
-    });
-  }
-
-  /** Cinza: blocos arrancados pelo impacto, caídos em volta da borda das crateras. */
-  private craterRocks(mat: THREE.Material, minR: number) {
-    const R = 320, C = 140, m = new THREE.Matrix4(), q = new THREE.Quaternion(), col = new THREE.Color();
-    const ox = this.origin.x - this.anchor.x, oz = this.origin.z - this.anchor.z;
-    const list: THREE.Matrix4[] = [];
-    const i0 = Math.floor((this.center.x - ox - R) / C), i1 = Math.floor((this.center.x - ox + R) / C);
-    const j0 = Math.floor((this.center.z - oz - R) / C), j1 = Math.floor((this.center.z - oz + R) / C);
-    for (let i = i0; i <= i1; i++) for (let j = j0; j <= j1; j++) {
-      const r = (k: number) => hash3(i, j, this.seed * 13 + k);
-      if (r(0) > 0.6) continue;
-      const rad = 12 + r(3) * 26, x0 = (i + 0.15 + r(1) * 0.7) * C + ox, z0 = (j + 0.15 + r(2) * 0.7) * C + oz;
-      const n = Math.round((8 + rad * 0.45) * (config.quality === 'baixa' ? 0.6 : 1));
-      for (let k = 0; k < n; k++) {
-        const e = (s: number) => r(100 + k * 8 + s);
-        const a = e(0) * Math.PI * 2, d = rad * (0.92 + e(1) * e(1) * 0.8);
-        const x = x0 + Math.cos(a) * d, z = z0 + Math.sin(a) * d;
-        if (Math.hypot(x - this.center.x, z - this.center.z) > R || (this.pad && Math.hypot(x - this.pad.x, z - this.pad.z) < minR + 2)) continue;
-        const cs = this.caveAt(x, z);
-        if ((cs && (cs.m > 0.003 || cs.hm > 0.05)) || this.relics.blocked(x, z, 2) || this.holes.inside(x, z, 2)) continue;
-        const s = 0.5 + e(2) ** 3 * 3.6, sy = s * (0.8 + e(3) * 0.5), y = this.topAt(x, z) - s * 0.25;
-        list.push(m.clone().compose(new THREE.Vector3(x, y, z), q.setFromEuler(new THREE.Euler((e(4) - 0.5) * 0.7, e(5) * 6.28, (e(6) - 0.5) * 0.7)), new THREE.Vector3(s, sy, s)));
-        if (s >= 0.7) this.addSolid({ x, y, z, ax: 0.85 * s, ay: 0.68 * sy, az: 0.85 * s, cyl: false });
-      }
-    }
-    if (!list.length) return;
-    const inst = new THREE.InstancedMesh(boulder(12, 2, 8), mat, list.length);
-    list.forEach((x, k) => { inst.setMatrixAt(k, x); inst.setColorAt(k, col.setScalar(0.85 + hash3(k, 5, 3) * 0.4)); });
-    inst.castShadow = inst.receiveShadow = true;
-    this.group.add(inst);
-    this.decor.push(inst);
   }
 
   /** Alguma caixa de caverna a menos de `r` m de (x, z)? (lá a malha do chão é da caverna) */
@@ -974,6 +892,7 @@ export class Surface implements TargetSource {
     this.anchor = { x: anchor?.[0] ?? 0, z: anchor?.[1] ?? 0 };
     this.rs = this.site;
     this.noise = makeNoise(seed);
+    this.soft = makeSoftNoise(seed);
     this.origin.set(origin.x, 0, origin.z);
     this.center.copy(this.origin);
     this.groundY = groundY;
@@ -1039,20 +958,24 @@ export class Surface implements TargetSource {
     this.mood.sky(k, w ? w.color : null, w?.k ?? 0);
   }
 
+  /** Altura média do relevo na área do pouso em volta de (x, z). */
+  private padLevel(x: number, z: number) {
+    const r = this.padRadius();
+    let sum = 0;
+    for (let i = 0; i < 9; i++) {
+      const a = (i / 8) * Math.PI * 2, rr = i === 8 ? 0 : r * 0.6;
+      sum += this.baseHeight(x + Math.cos(a) * rr, z + Math.sin(a) * rr);
+    }
+    return sum / 9;
+  }
+
   /**
    * Ponto de pouso escolhido: aplaina o chão em volta de (x, z) no nível do relevo
    * ali (ou em `level`), espalha os recursos e devolve o nível.
    */
   settle(x: number, z: number, level?: number): number {
     const r = this.padRadius();
-    if (level === undefined) {
-      let sum = 0, n = 0;
-      for (let i = 0; i < 9; i++) {
-        const a = (i / 8) * Math.PI * 2, rr = i === 8 ? 0 : r * 0.6;
-        sum += this.baseHeight(x + Math.cos(a) * rr, z + Math.sin(a) * rr); n++;
-      }
-      level = sum / n;
-    }
+    level ??= this.padLevel(x, z);
     this.pad = { x, z, level, r };
     this.center.set(x, 0, z);
     this.rs = this.site;
@@ -1088,12 +1011,24 @@ export class Surface implements TargetSource {
     this.feel.enter(this.planet!);
     g.eco.flags.add('landed');
     this.setAir(1);
+    if (this.planet!.id === 'cinza') { this.sand = new SandWind(); g.scene.add(this.sand.mesh); }
+  }
+
+  /** Vento de Cinza: relógio e rajadas dos shaders (nuvens, areia no chão) e os véus de areia. */
+  private updateWind(dt: number) {
+    if (this.def?.id !== 'cinza') return;
+    const t = WIND_T.value, storm = this.weatherFog?.k ?? 0;
+    // rajadas: o vento cresce e afrouxa sem se repetir de forma óbvia
+    const gust = 0.85 + 0.3 * Math.sin(t * 0.31) * Math.sin(t * 0.13 + 1) + storm * 0.7;
+    WIND_T.value = (t + dt * (1 + storm * 0.6)) % 100000;
+    WIND_K.value = gust;
+    this.sand?.update(dt, this.game.camera.position, this, gust, this.fog.color);
   }
 
   /** Chão montado (semente, origem do relevo, nível e ponto de pouso), para salvar e para a dupla. */
   groundState(): SurfaceGround | null {
     if (!this.def || !this.pad) return null;
-    return { seed: this.seed, o: [this.origin.x, this.origin.z], gy: this.groundY, pad: [this.pad.x, this.pad.z, this.pad.level], a: [this.anchor.x, this.anchor.z] };
+    return { seed: this.seed, o: [this.origin.x, this.origin.z], gy: this.groundY, pad: [this.pad.x, this.pad.z, this.pad.level], a: [this.anchor.x, this.anchor.z], d: 2 };
   }
 
   /**
@@ -1103,6 +1038,11 @@ export class Surface implements TargetSource {
   land(planet: PlanetDef, seed = Math.floor(this.rand() * 1e6) + 1, ground?: SurfaceGround | null) {
     if (ground) {
       this.prepare(planet, ground.seed, ground.gy, new THREE.Vector3(ground.o[0], 0, ground.o[1]), false, ground.a, false);
+      if (planet.id === 'cinza' && ground.d !== 2) {
+        // jogo salvo quando Cinza ainda tinha crateras: o relevo mudou, então o deserto sobe ou
+        // desce inteiro para a nave continuar pousada na altura em que estava
+        this.groundY += ground.pad[2] - this.padLevel(ground.pad[0], ground.pad[1]);
+      }
       this.settle(ground.pad[0], ground.pad[1], ground.pad[2]);
       this.activate();
       return;
@@ -1131,6 +1071,8 @@ export class Surface implements TargetSource {
     g.skyPlanets.show(null);
     g.player.gravity = 7.5;
     this.feel.leave();
+    this.sand?.dispose();
+    this.sand = null;
     this.planet = null;
     this.pad = null;
     this.holes.clear();
@@ -1183,9 +1125,8 @@ export class Surface implements TargetSource {
     near.castShadow = true;
     this.group.add(near);
     // buracos das minhocas e o que foi cavado aqui antes
-    this.holes.rebuild();
     this.patches.mark([...this.holes.areas(), ...this.digs.areas()]);
-    this.group.add(this.terrainMesh(FAR, 110, SIZE / 2 - 40, p.relevo * 0.5 + 2, ground));
+    this.group.add(p.id === 'cinza' ? this.ringMesh(ground) : this.terrainMesh(FAR, 110, SIZE / 2 - 40, p.relevo * 0.5 + 2, ground));
     const host = {
       planet: p,
       base: (x: number, z: number) => this.baseHeight(x, z),
@@ -1208,7 +1149,13 @@ export class Surface implements TargetSource {
     const ox = x - this.origin.x, oz = z - this.origin.z;
     out.copy(ca).lerp(rel > 0 ? cb : cd, Math.min(1, Math.abs(rel) / (p.relevo * 0.8)));
     const n = this.noise(ox / 25 + 300, oz / 25), patch = this.noise(ox / 70 - 120, oz / 70 + 40);
-    out.offsetHSL(0, 0, n * 0.04 + patch * 0.035);
+    const spots = p.id === 'cinza' ? 0.4 : 1;
+    out.offsetHSL(0, 0, (n * 0.04 + patch * 0.035) * spots);
+    if (p.id === 'cinza') {
+      // areia lisa; só as encostas das montanhas (longe) mostram a rocha
+      if (slope > 0.5) out.lerp(this.rockColor, Math.min(0.9, (slope - 0.5) * 2.2));
+      return out;
+    }
     if (slope > 0.3) out.lerp(this.rockColor, Math.min(0.8, (slope - 0.3) * 1.1));
     if (p.id === 'hydra') {
       // rachaduras azuis no gelo
@@ -1217,11 +1164,6 @@ export class Surface implements TargetSource {
     } else if (p.id === 'vesper' && patch > 0.22) {
       // musgo azul-esverdeado
       out.lerp(new THREE.Color(0x1f5a54), Math.min(0.55, (patch - 0.22) * 2.2));
-    } else if (p.id === 'cinza') {
-      // planícies escuras de lava antiga, manchas de poeira clara e as crateras
-      if (patch > 0.12) out.lerp(BASALT, Math.min(0.6, (patch - 0.12) * 2.4));
-      else if (patch < -0.3) out.lerp(DUST, Math.min(0.35, (-0.3 - patch) * 1.4));
-      this.paintCraters(ox + this.anchor.x, oz + this.anchor.z, out);
     }
     return out;
   }
@@ -1284,6 +1226,44 @@ export class Surface implements TargetSource {
     }
     const mesh = new THREE.Mesh(geo, mat);
     if (hole) mesh.position.set(cx, 0, cz);
+    mesh.receiveShadow = true;
+    return mesh;
+  }
+
+  /**
+   * Cinza: o chão distante em anéis (finos perto, largos longe). Com o mesmo número de
+   * triângulos da grade quadrada, as montanhas logo depois do limite saem bem mais nítidas.
+   */
+  private ringMesh(mat: THREE.Material) {
+    const A = config.quality === 'baixa' ? 200 : 288, RINGS = config.quality === 'baixa' ? 40 : 52;
+    const r0 = SIZE / 2 - 46, r1 = FAR / 2, cx = this.center.x, cz = this.center.z, W = A + 1;
+    const pos = new Float32Array(W * (RINGS + 1) * 3), cols = new Float32Array(pos.length), idx: number[] = [];
+    for (let j = 0; j <= RINGS; j++) {
+      // passo crescente: ~14 m no começo, centenas de metros no horizonte
+      const r = r0 * (r1 / r0) ** ((j / RINGS) ** 1.35);
+      // sob a malha detalhada (até a quina dela) fica um pouco mais baixo
+      const drop = 3.5 * (1 - ss(r, SIZE * 0.71, SIZE * 0.9));
+      for (let i = 0; i <= A; i++) {
+        const a = ((i % A) / A) * Math.PI * 2, x = Math.cos(a) * r, z = Math.sin(a) * r, k = (j * W + i) * 3;
+        pos[k] = x; pos[k + 1] = this.heightAt(cx + x, cz + z) - drop; pos[k + 2] = z;
+        if (i < A && j < RINGS) { const p = j * W + i; idx.push(p, p + 1, p + W, p + 1, p + W + 1, p + W); }
+      }
+    }
+    const geo = new THREE.BufferGeometry();
+    geo.setAttribute('position', new THREE.BufferAttribute(pos, 3));
+    geo.setIndex(idx);
+    geo.computeVertexNormals();
+    const n = geo.attributes.normal as THREE.BufferAttribute, col = new THREE.Color();
+    for (let j = 0; j <= RINGS; j++) for (let i = 0; i <= A; i++) {
+      const k = j * W + i;
+      // emenda da volta: a mesma normal dos dois lados
+      if (i === A) n.setXYZ(k, n.getX(j * W), n.getY(j * W), n.getZ(j * W));
+      this.groundColor(cx + pos[k * 3], cz + pos[k * 3 + 2], pos[k * 3 + 1], Math.hypot(n.getX(k), n.getZ(k)) / Math.max(0.05, n.getY(k)), col);
+      col.toArray(cols, k * 3);
+    }
+    geo.setAttribute('color', new THREE.BufferAttribute(cols, 3));
+    const mesh = new THREE.Mesh(geo, mat);
+    mesh.position.set(cx, 0, cz);
     mesh.receiveShadow = true;
     return mesh;
   }
@@ -1396,18 +1376,9 @@ export class Surface implements TargetSource {
     const mat = (o: THREE.MeshStandardMaterialParameters) => new THREE.MeshStandardMaterial({ flatShading: true, roughness: 0.85, ...o });
     /** Pedra com o mesmo detalhe (grão, pedrinhas, musgo) do chão do planeta. */
     const stone = (color: number, roughness = 0.92, fineScale = 0.55) => withDetail(new THREE.MeshStandardMaterial({ color, roughness, metalness: 0 }), p.id, fineScale);
-    if (p.id === 'cinza') {
-      this.scatter([[boulder(1, 2, 5), stone(0x7b7c82)]], { count: 420, scale: [0.5, 3.2], minR, tilt: 0.5, sink: 0.3, salt: 1, stretch: true, solid: 'rock' });
-      this.scatter([[boulder(2, 2, 7), stone(0x5d5e64)]], { count: 45, scale: [3.5, 8], minR: minR + 10, tilt: 0.3, sink: 0.35, salt: 8, stretch: true, solid: 'rock' });
-      // lajes meio enterradas (rocha que aflora)
-      this.scatter([[boulder(3, 2, 4), stone(0x6d6e74)]], { count: 70, scale: [1.5, 4.5], minR, tilt: 0.25, sink: 0.55, salt: 2, stretch: true, solid: 'rock' });
-      this.scatter([[boulder(4, 0, 3), stone(0x9fa0a5, 0.95, 0.35)]], { count: 2600, scale: [0.08, 0.38], minR: minR - 3, tilt: 1.5, sink: 0.3, salt: 9, stretch: true, shadow: false, vary: 0.6 });
-      // quebradas de pouco: faces planas, mais escuras que a poeira
-      const broken = (color: number) => { const m = stone(color); m.flatShading = true; return m; };
-      this.craterRocks(broken(0x6a6b71), minR);
-      // agulhas de rocha: marcos altos para se orientar no deserto
-      this.scatter([[boulder(13, 2, 6).scale(0.55, 1.9, 0.6), broken(0x55565c)]], { count: 34, scale: [2.5, 7], minR: minR + 20, tilt: 0.35, sink: 0.35, salt: 40, stretch: true, solid: { r: 0.42, h: 1.1 } });
-    } else if (p.id === 'hydra') {
+    // Cinza é só areia: nenhuma pedra solta (pedido do jogador)
+    if (p.id === 'cinza') return;
+    if (p.id === 'hydra') {
       const ice = mat({ color: 0xcdeeff, roughness: 0.1, emissive: 0x2a6a9a, emissiveIntensity: 0.25, transparent: true, opacity: 0.88 });
       this.scatter([[shard(5, 6, 0.8), ice]], { count: 130, scale: [0.4, 2.2], minR, tilt: 0.5, salt: 3, solid: { r: 0.55, h: 5 }, mark: 0.8 });
       // blocos de gelo quebrados, rocha escura saindo da neve e cascalho
@@ -2149,6 +2120,7 @@ export class Surface implements TargetSource {
   }
 
   update(dt: number, pullTo: THREE.Vector3, onCollected: (loot: Record<string, number>, node: Target) => void) {
+    this.updateWind(dt);
     if (this.def) { this.mood.update(dt); this.updateShadows(dt); this.updateLods(); }
     if (!this.planet) return;
     this.feel.update(dt);

@@ -13,8 +13,6 @@ export interface Hole { x: number; z: number; r: number; d: number }
 
 /** O que o terreno empresta para os buracos (ver `Surface`). */
 export interface HoleHost {
-  group: THREE.Group;
-  rockColor: THREE.Color;
   /** Altura do chão sem os buracos (com o que foi cavado). */
   rawHeight(x: number, z: number): number;
   /** Refaz o desenho do chão nas áreas [x, z, raio]; `all`: também todo retalho que já existe. */
@@ -28,7 +26,7 @@ export const HOLE_REACH = 1.6;
 const CELL = 16;
 const MAX_HOLES = 48;
 const ss = THREE.MathUtils.smoothstep;
-const CAVE_C = new THREE.Color(0x0b0a09), RIM_C = new THREE.Color(0x8f887d);
+const CAVE_C = new THREE.Color(0x0b0a09), RIM_C = new THREE.Color(0x98989b);
 
 /** Perfil de um buraco em (x, z): poço (negativo) e borda levantada (positiva). */
 function parts(h: Hole, x: number, z: number): [number, number] {
@@ -47,24 +45,8 @@ export class WormHoles {
   /** Muda a cada buraco novo (a rede só reenvia quando muda). */
   version = 0;
   private grid = new Map<number, Hole[]>();
-  private chunks: THREE.InstancedMesh | null = null;
-  private chunkGeo: THREE.BufferGeometry;
-  private chunkN = 0;
 
-  constructor(private host: HoleHost) {
-    // pedaço de rocha arrancado (icosaedro amassado)
-    const g = new THREE.IcosahedronGeometry(1, 0);
-    const p = g.attributes.position as THREE.BufferAttribute;
-    const seen = new Map<string, number>();
-    for (let i = 0; i < p.count; i++) {
-      const key = `${p.getX(i).toFixed(3)},${p.getY(i).toFixed(3)},${p.getZ(i).toFixed(3)}`;
-      let k = seen.get(key);
-      if (k === undefined) { k = 0.7 + Math.random() * 0.55; seen.set(key, k); }
-      p.setXYZ(i, p.getX(i) * k, p.getY(i) * k * 0.7, p.getZ(i) * k);
-    }
-    g.computeVertexNormals();
-    this.chunkGeo = g;
-  }
+  constructor(private host: HoleHost) {}
 
   /** Quanto o chão sobe/desce em (x, z) por causa dos buracos. */
   offset(x: number, z: number): number {
@@ -132,7 +114,6 @@ export class WormHoles {
     this.version++;
     this.host.patch(areas);
     this.host.changed(x, z, r * HOLE_REACH, old);
-    this.rim(h);
   }
 
   /** Troca a lista inteira (jogo carregado ou recebido da rede). */
@@ -141,10 +122,8 @@ export class WormHoles {
     if (same) {
       for (let i = this.list.length; i < list.length; i++) this.add(list[i].x, list[i].z, list[i].r, list[i].d);
     } else {
-      this.clearMeshes();
       this.list = list.map((h) => ({ ...h }));
       this.reindex();
-      this.rebuild();
       this.host.patch(this.areas(), true);
     }
     if (version !== undefined) this.version = version;
@@ -152,56 +131,11 @@ export class WormHoles {
 
   /** Tira tudo (decolou ou outro lugar). */
   clear() {
-    this.clearMeshes();
     this.list = [];
     this.grid.clear();
   }
 
-  private clearMeshes() {
-    if (this.chunks) { this.chunks.parent?.remove(this.chunks); this.chunks.dispose(); }
-    this.chunks = null;
-    this.chunkN = 0;
-  }
-
-  /** O terreno foi montado de novo: refaz as pedras arrancadas (os retalhos são do `Surface`). */
-  rebuild() {
-    if (this.chunks) { this.chunks.parent?.remove(this.chunks); this.chunks.dispose(); this.chunks = null; }
-    this.chunkN = 0;
-    for (const h of this.list) this.rim(h);
-  }
-
   private near(x: number, z: number) {
     return this.grid.get(this.key(Math.floor(x / CELL), Math.floor(z / CELL))) ?? [];
-  }
-
-  /** Pedaços de rocha arrancados em volta da borda. */
-  private rim(h: Hole) {
-    if (!this.chunks) {
-      // terra e rocha arrancadas: mais claras que a rocha escura (é o chão revirado)
-      const mat = new THREE.MeshStandardMaterial({ color: this.host.rockColor.clone().lerp(new THREE.Color(0x9a948a), 0.55), roughness: 0.95, flatShading: true });
-      this.chunks = new THREE.InstancedMesh(this.chunkGeo, mat, (MAX_HOLES + 8) * 14);
-      this.chunks.count = 0;
-      this.chunks.castShadow = true;
-      this.chunks.receiveShadow = true;
-      this.chunks.frustumCulled = false;
-      this.host.group.add(this.chunks);
-    }
-    if (!this.chunks.parent) this.host.group.add(this.chunks);
-    let s = Math.abs(Math.floor(h.x * 73.1 + h.z * 19.7)) % 2147483646 + 1;
-    const rnd = () => (s = (s * 16807) % 2147483647) / 2147483647;
-    const m = new THREE.Matrix4(), q = new THREE.Quaternion(), e = new THREE.Euler(), v = new THREE.Vector3(), sc = new THREE.Vector3();
-    const cap = this.chunks.instanceMatrix.count;
-    for (let i = 0; i < 14; i++) {
-      const a = rnd() * Math.PI * 2, u = 1.02 + rnd() * 0.5;
-      const x = h.x + Math.cos(a) * h.r * u, z = h.z + Math.sin(a) * h.r * u;
-      const k = (0.14 + rnd() * 0.36) * (h.r / 4) * (rnd() < 0.2 ? 1.6 : 1);
-      v.set(x, this.host.rawHeight(x, z) + this.offset(x, z) - k * 0.1, z);
-      q.setFromEuler(e.set(rnd() * 3, rnd() * 6, rnd() * 3));
-      sc.set(k * (0.8 + rnd() * 0.6), k * (0.6 + rnd() * 0.5), k * (0.8 + rnd() * 0.6));
-      this.chunks.setMatrixAt(this.chunkN % cap, m.compose(v, q, sc));
-      this.chunkN++;
-    }
-    this.chunks.count = Math.min(cap, this.chunkN);
-    this.chunks.instanceMatrix.needsUpdate = true;
   }
 }

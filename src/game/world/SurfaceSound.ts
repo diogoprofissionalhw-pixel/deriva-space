@@ -1,9 +1,8 @@
 import { config } from '../core/Settings';
 
 /**
- * Som dos planetas, gerado na hora com Web Audio (sem arquivos): vento (ou o
- * ronco do chão na lua sem ar), chamados de coisas ao longe, os passos do
- * colosso e as naves de Hydra (metal rangendo,
+ * Som dos planetas, gerado na hora com Web Audio (sem arquivos): vento,
+ * insetos, chamados de coisas ao longe e as naves de Hydra (metal rangendo,
  * batidas atrás da escotilha soldada e o rádio pedindo socorro).
  * Segue a opção "Som ambiente" das configurações.
  */
@@ -50,7 +49,7 @@ export class SurfaceSound {
     for (let i = 0; i < len; i++) d[i] = Math.random() * 2 - 1;
     this.noise = buf;
 
-    // fundo: vento uivando (Hydra), chiado de insetos e drone (Vesper), ronco grave (Cinza)
+    // fundo: vento uivando (Hydra), chiado de insetos e drone (Vesper), vento largo e grave com areia (Cinza)
     const bed = ctx.createBufferSource();
     bed.buffer = buf;
     bed.loop = true;
@@ -65,8 +64,8 @@ export class SurfaceSound {
       f.type = 'bandpass'; f.frequency.value = 3200; f.Q.value = 1.2; g.gain.value = 0.02;
       lfo.frequency.value = 6.5; lfoG.gain.value = 0.012; lfo.connect(lfoG).connect(g.gain);
     } else {
-      f.type = 'lowpass'; f.frequency.value = 110; f.Q.value = 0.7; g.gain.value = 0.16;
-      lfo.frequency.value = 0.05; lfoG.gain.value = 40; lfo.connect(lfoG).connect(f.frequency);
+      f.type = 'bandpass'; f.frequency.value = 380; f.Q.value = 1.6; g.gain.value = 0.1;
+      lfo.frequency.value = 0.07; lfoG.gain.value = 210; lfo.connect(lfoG).connect(f.frequency);
     }
     lfo.start();
     bed.connect(f).connect(g).connect(master);
@@ -223,7 +222,7 @@ export class SurfaceSound {
     }
   }
 
-  /** Passo do colosso: estrondo grave (mais fraco e atrasado quanto mais longe). */
+  /** Estrondo grave no chão (o chefe de Hydra), com volume e atraso. */
   boom(vol: number, delay: number) {
     const ctx = this.ctx;
     if (!ctx) return;

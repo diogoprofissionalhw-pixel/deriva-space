@@ -1,9 +1,10 @@
 import * as THREE from 'three';
 import { config } from '../core/Settings';
+import { RIPPLES, WIND_DIR, WIND_K, WIND_T, softTexture } from './greyDesert';
 
 /**
  * Detalhe fino do chão dos planetas, gerado na hora (sem arquivos de imagem):
- * uma textura que se repete com relevo de pedrinhas, crateras, rachaduras de gelo
+ * uma textura que se repete com ondinhas de areia, rachaduras de gelo
  * ou musgo, aplicada por projeção nos três eixos (triplanar) em coordenadas do
  * mundo. Ela muda a cor (variação, sujeira), o brilho (rugosidade) e a luz
  * (relevo pequeno), em duas escalas e com uma terceira bem larga que quebra a
@@ -19,10 +20,14 @@ interface Look {
   rough: [number, number];
   /** Cor das rachaduras (gelo) ou do musgo e quanto ela aparece. */
   tint: number; tintK: number;
+  /** Giro (rad) entre a escala fina e a média; pequeno quando a textura tem direção (ondas de areia). */
+  turn?: number;
+  /** Areia correndo no chão com o vento. */
+  wind?: boolean;
 }
 
 const LOOKS: Record<string, Look> = {
-  cinza: { fine: 4.5, coarse: 19, macro: 170, albedo: 0.24, bump: 0.22, rough: [0.95, 1.05], tint: 0x000000, tintK: 0 },
+  cinza: { fine: 7.5, coarse: 31, macro: 260, albedo: 0.26, bump: 0.78, rough: [0.95, 1.05], tint: 0x000000, tintK: 0, turn: 0.14, wind: true },
   hydra: { fine: 5, coarse: 28, macro: 210, albedo: 0.15, bump: 0.12, rough: [0.75, 1.5], tint: 0x2f6fae, tintK: 0.2 },
   vesper: { fine: 4, coarse: 17, macro: 150, albedo: 0.2, bump: 0.18, rough: [0.9, 1.05], tint: 0x1d6a5c, tintK: 0.32 },
 };
@@ -95,33 +100,27 @@ function stamp(cx: number, cy: number, r: number, R: () => number, fn: (k: numbe
   }
 }
 
-/** Regolito de lua: poeira ondulada, crateras pequenas, pedrinhas claras e escuras. */
+/**
+ * Areia: ondinhas do vento (cristas compridas, de través no vento, que se dividem e
+ * se juntam), mais fracas em algumas manchas, e o grão fino. Sem pedras nem crateras.
+ */
 function genCinza(R: () => number) {
-  const H = fbm(R, [[4, 6], [8, 3], [16, 1.6], [32, 0.8], [64, 0.45], [128, 0.25]]);
-  const A = fbm(R, [[6, 0.1], [24, 0.06], [96, 0.05], [256, 0.05]]);
-  const M = new Float32Array(N * N);
-  for (let i = 0; i < A.length; i++) A[i] += 0.5;
-  for (let n = 0; n < 22; n++) {
-    const r = 10 + R() * 34, depth = r * 0.22, cx = R() * N, cy = R() * N;
-    stamp(cx, cy, r * 1.6, R, (k, d) => {
-      const e = d * 1.6;
-      if (e < 1) { H[k] += depth * (e * e - 1) + depth * 0.4 * e ** 4; A[k] -= 0.05 * (1 - e); }
-      else { const rim = Math.exp(-(((e - 1) / 0.25) ** 2)); H[k] += depth * 0.35 * rim; A[k] += 0.05 * rim; }
-    });
+  const H = fbm(R, [[3, 2.2], [6, 1]]);
+  const A = fbm(R, [[5, 0.05], [20, 0.03]]);
+  const warp = fbm(R, [[3, 1.5], [6, 0.9], [12, 0.45], [24, 0.15]]), calm = fbm(R, [[3, 1], [6, 0.6]]);
+  const [a, b] = RIPPLES, T = (Math.PI * 2) / N;
+  // crista fina e vale largo, com o lado de sotavento mais íngreme
+  const wave = (p: number) => { const s = Math.sin(p + 0.35 * Math.cos(p)); return (Math.exp(s * 1.1) - 1.26) * 0.62; };
+  for (let y = 0; y < N; y++) for (let x = 0; x < N; x++) {
+    const k = y * N + x, w = warp[k];
+    // duas ondas de passo quase igual: onde se desencontram, a crista se divide
+    const f = wave((a * x + b * y) * T + w * 2.4) * 0.72 + wave(((a + 3) * x + (b - 3) * y) * T + w * 2.9 + 1.7) * 0.4;
+    const m = 0.35 + 0.65 * sm(Math.min(1, Math.max(0, calm[k] * 0.8 + 0.6)));
+    H[k] += f * m * 2.1;
+    A[k] += 0.5 + f * m * 0.09;
   }
-  const pebble = (r: number, h: number) => {
-    const alb = 0.25 + R() * 0.6;
-    stamp(R() * N, R() * N, r, R, (k, d) => {
-      const dome = h * Math.sqrt(1 - d * d);
-      H[k] += dome;
-      const edge = sm(Math.min(1, (1 - d) * 3));
-      A[k] = A[k] * (1 - edge) + alb * edge;
-      M[k] = Math.max(M[k], edge);
-    });
-  };
-  for (let n = 0; n < 60; n++) pebble(4 + R() * 8, 2.2 + R() * 3);
-  for (let n = 0; n < 1100; n++) pebble(1 + R() * 2.8, 0.8 + R() * 1.4);
-  return { H, A, M, strength: 0.5 };
+  vnoise(256, 256, R, A, 0.05);
+  return { H, A, M: new Float32Array(N * N), strength: 0.5 };
 }
 
 /** Gelo e neve: ondas do vento, rachaduras azuis grandes e finas, neve solta por cima. */
@@ -232,6 +231,22 @@ vec4 detSample( vec3 p, vec3 w, float s, out vec3 off ) {
 }
 `;
 
+/** Areia rasteira: riscos claros que correm no chão com o vento (some longe, nas paredes e no escuro das cavernas). */
+const FRAG_WIND_HEAD = /* glsl */ `
+uniform sampler2D uSandTex;
+uniform float uSandT;
+uniform float uSandK;
+`;
+const FRAG_WIND = (occ: boolean) => /* glsl */ `
+{
+  vec2 sw = vec2( dot( vDetW.xz, vec2( ${WIND_DIR.x.toFixed(5)}, ${WIND_DIR.z.toFixed(5)} ) ), dot( vDetW.xz, vec2( ${(-WIND_DIR.z).toFixed(5)}, ${WIND_DIR.x.toFixed(5)} ) ) );
+  float s1 = texture2D( uSandTex, vec2( sw.x * 0.011 - uSandT * 0.085, sw.y * 0.075 ) ).r;
+  float s2 = texture2D( uSandTex, vec2( sw.x * 0.0032 - uSandT * 0.021, sw.y * 0.011 + 0.3 ) ).r;
+  float run = smoothstep( 0.5, 0.74, s1 ) * smoothstep( 0.4, 0.62, s2 ) * uSandK * smoothstep( 0.55, 0.85, detN0.y ) * ( 1.0 - smoothstep( 140.0, 420.0, detDist ) )${occ ? ' * vOcc' : ''};
+  diffuseColor.rgb = mix( diffuseColor.rgb, min( diffuseColor.rgb * 1.3 + 0.05, 0.9 ), min( run * 0.75, 0.9 ) );
+}
+`;
+
 /** Depois da cor do material: mistura o detalhe (duas escalas e manchas largas). */
 const FRAG_COLOR = /* glsl */ `
 vec3 detN0 = normalize( vDetN );
@@ -288,15 +303,18 @@ export function withDetail<T extends THREE.MeshStandardMaterial>(mat: T, planet:
   mat.onBeforeCompile = (sh, r) => {
     prev.call(mat, sh, r);
     Object.assign(sh.uniforms, uniforms);
+    if (look.wind) Object.assign(sh.uniforms, { uSandTex: { value: softTexture() }, uSandT: WIND_T, uSandK: WIND_K });
+    const occ = sh.fragmentShader.includes('varying float vOcc');
+    const turned = look.turn === undefined ? FRAG_COLOR : FRAG_COLOR.replace('DET_C = 0.8253356, DET_S = 0.5646425', `DET_C = ${Math.cos(look.turn).toFixed(7)}, DET_S = ${Math.sin(look.turn).toFixed(7)}`);
     sh.vertexShader = VERT_HEAD + sh.vertexShader
       .replace('#include <project_vertex>', '#include <project_vertex>\nvDetW = ( cameraPosition - uDetOrigin ) + ( vec4( mvPosition.xyz, 0.0 ) * viewMatrix ).xyz;')
       .replace('#include <defaultnormal_vertex>', '#include <defaultnormal_vertex>\nvDetN = ( vec4( transformedNormal, 0.0 ) * viewMatrix ).xyz;');
-    sh.fragmentShader = FRAG_HEAD + sh.fragmentShader
-      .replace('#include <color_fragment>', '#include <color_fragment>\n' + FRAG_COLOR)
+    sh.fragmentShader = FRAG_HEAD + (look.wind ? FRAG_WIND_HEAD : '') + sh.fragmentShader
+      .replace('#include <color_fragment>', '#include <color_fragment>\n' + turned + (look.wind ? FRAG_WIND(occ) : ''))
       .replace('#include <roughnessmap_fragment>', '#include <roughnessmap_fragment>\n' + FRAG_ROUGH)
       .replace('#include <normal_fragment_maps>', '#include <normal_fragment_maps>\n' + FRAG_NORMAL);
   };
-  mat.customProgramCacheKey = () => `${prevKey()}|det`;
+  mat.customProgramCacheKey = () => `${prevKey()}|det${look.wind ? '-areia' : ''}`;
   return mat;
 }
 

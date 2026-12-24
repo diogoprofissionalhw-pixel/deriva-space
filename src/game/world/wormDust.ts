@@ -102,7 +102,7 @@ export class WormDust {
     for (let i = 0; i < Math.round(k * 4); i++) {
       const a = Math.random() * Math.PI * 2;
       this.spawn(x, y + 0.1, z, Math.cos(a) * (1 + Math.random() * 2), 2 + Math.random() * 3 * k, Math.sin(a) * (1 + Math.random() * 2),
-        0.18 + Math.random() * 0.2, 0, 1, 1.4, 0x3b3a39, 1, true);
+        0.18 + Math.random() * 0.2, 0, 1, 1.4, 0x86878b, 1, true);
     }
   }
 
@@ -113,7 +113,7 @@ export class WormDust {
         0.9 + Math.random(), 2.5, 0.55, 1.4 + Math.random(), color, 0.75 + Math.random() * 0.3, false);
     }
     for (let i = 0; i < 4; i++) {
-      this.spawn(x, y, z, (Math.random() - 0.5) * 3, h * (0.8 + Math.random() * 0.6), (Math.random() - 0.5) * 3, 0.2 + Math.random() * 0.25, 0, 1, 2, 0x34312e, 1, true);
+      this.spawn(x, y, z, (Math.random() - 0.5) * 3, h * (0.8 + Math.random() * 0.6), (Math.random() - 0.5) * 3, 0.2 + Math.random() * 0.25, 0, 1, 2, 0x7d7e82, 1, true);
     }
   }
 
@@ -132,7 +132,7 @@ export class WormDust {
       const a = Math.random() * Math.PI * 2;
       const sp = 4 + Math.random() * 10;
       this.spawn(x + Math.cos(a) * r * 0.5, y + 0.5, z + Math.sin(a) * r * 0.5, Math.cos(a) * sp, 6 + Math.random() * 16, Math.sin(a) * sp,
-        0.25 + Math.random() * 0.6, 0, 1, 3.5, Math.random() < 0.3 ? 0x5d5a55 : 0x302e2c, 1, true);
+        0.25 + Math.random() * 0.6, 0, 1, 3.5, Math.random() < 0.3 ? 0x9a9b9f : 0x77787c, 1, true);
     }
   }
 
