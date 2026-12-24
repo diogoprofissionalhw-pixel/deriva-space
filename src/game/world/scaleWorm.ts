@@ -467,7 +467,9 @@ export function scaleMat() {
   const D = DETAIL[config.quality], t = skinTextures(D.tex);
   return new THREE.MeshStandardMaterial({
     vertexColors: true, map: t.map, bumpMap: config.quality === 'baixa' ? null : t.bump, bumpScale: 0.6, roughness: 0.82, metalness: 0.03,
-    side: D.rim ? THREE.FrontSide : THREE.DoubleSide,
+    // as escamas das costas ficam em pé e se veem por trás: sem os dois lados, sobra só o
+    // contorno delas (arcos ocos)
+    side: THREE.DoubleSide,
   });
 }
 

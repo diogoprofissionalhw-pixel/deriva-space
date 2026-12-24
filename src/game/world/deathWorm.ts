@@ -26,7 +26,7 @@ export interface WormLook {
 
 export const WORM_LOOK: Record<WormKind, WormLook> = {
   normal: { R: 3.3, bones: 28, S: 2.65, dorsal: 0x47413b, flank: 0x5f5247, ventral: 0x9c8574, glow: 0xff9a3a, seed: 11 },
-  rei: { R: 5.4, bones: 30, S: 3.8, dorsal: 0x2c2522, flank: 0x46372f, ventral: 0x7d5c4e, glow: 0xff3a14, seed: 29 },
+  rei: { R: 7.6, bones: 30, S: 3.8, dorsal: 0x2c2522, flank: 0x46372f, ventral: 0x7d5c4e, glow: 0xff3a14, seed: 29 },
 };
 
 /** Comprimento do corpo (m). */
@@ -125,14 +125,16 @@ export class DeathWormModel {
 
   /**
    * Estica o corpo pelos pontos (`pts[i]` = osso i, a cabeça primeiro) e vira a
-   * cabeça para `dir`. As costas ficam para cima sempre que dá (sem torcer o corpo).
+   * cabeça para `dir`. As costas da cabeça são `back`; sem ele, ficam para cima sempre
+   * que dá (sem torcer o corpo).
    */
-  pose(pts: THREE.Vector3[], dir: THREE.Vector3) {
+  pose(pts: THREE.Vector3[], dir: THREE.Vector3, back?: THREE.Vector3) {
     const n = this.bones.length;
     // a cabeça: costas para cima; reta para cima ou para baixo, mantém a de antes
     vz.copy(dir).normalize();
+    if (back) this.headUp.copy(back);
     vy.set(0, 1, 0).addScaledVector(vz, -vz.y);
-    if (vy.lengthSq() < 0.04) vy.copy(this.headUp).addScaledVector(vz, -this.headUp.dot(vz));
+    if (back || vy.lengthSq() < 0.04) vy.copy(this.headUp).addScaledVector(vz, -this.headUp.dot(vz));
     vy.normalize();
     this.headUp.lerp(vy, 0.35).addScaledVector(vz, -this.headUp.dot(vz)).normalize();
     let up = this.headUp.clone();
