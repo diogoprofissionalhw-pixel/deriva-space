@@ -4,6 +4,10 @@ import * as THREE from 'three';
 import { EffectComposer } from 'three/examples/jsm/postprocessing/EffectComposer.js';
 import { RenderPass } from 'three/examples/jsm/postprocessing/RenderPass.js';
 import { UnrealBloomPass } from 'three/examples/jsm/postprocessing/UnrealBloomPass.js';
+import { ShaderPass } from 'three/examples/jsm/postprocessing/ShaderPass.js';
+import { FXAAShader } from 'three/examples/jsm/shaders/FXAAShader.js';
+import { TOUCH } from './device';
+import { AutoRes } from './autoRes';
 import { OutputPass } from 'three/examples/jsm/postprocessing/OutputPass.js';
 import { guardBloom, guardOutput } from './safePost';
 import { AtmospherePass, type AtmosphereLook } from './atmospherePass';
@@ -160,6 +164,10 @@ export class Game {
   /** Saindo para a tela inicial: não salvar de novo ao recarregar a página. */
   private leaving = false;
   private composer: EffectComposer;
+  private fxaa: ShaderPass;
+  /** Resolução automática (configuração `autoRes`). */
+  private autoRes = new AutoRes(() => this.resize());
+  private autoKey = '';
   /** Atmosfera dos planetas (só qualidade alta) e partículas no ar. */
   private atmo: AtmospherePass;
   private motes = new AirMotes(900);
@@ -175,7 +183,7 @@ export class Game {
   lampK = 0;
 
   constructor(container: HTMLElement) {
-    this.renderer = new THREE.WebGLRenderer({ antialias: true });
+    this.renderer = new THREE.WebGLRenderer({ antialias: !TOUCH, powerPreference: 'high-performance' });
     this.renderer.setPixelRatio(Math.min(2, window.devicePixelRatio));
     this.renderer.toneMapping = THREE.ACESFilmicToneMapping;
     this.renderer.toneMappingExposure = 1.05;
@@ -215,6 +223,9 @@ export class Game {
     const output = new OutputPass();
     guardOutput(output);
     this.composer.addPass(output);
+    // bordas lisas: o antialias do canvas não vale para a cena (ela é desenhada num buffer à parte)
+    this.fxaa = new ShaderPass(FXAAShader);
+    this.composer.addPass(this.fxaa);
 
     this.platform = new Platform(this.scene);
     this.createStartingPlatform();
@@ -820,12 +831,23 @@ export class Game {
       ? Math.min(config.quality === 'alta' ? 2 : config.quality === 'media' ? 1.5 : 1, dpr)
       : config.quality === 'alta' ? Math.min(1.5, dpr) : config.quality === 'media' ? Math.min(1.25, dpr) : Math.min(0.75, dpr);
     this.bloom.enabled = config.quality !== 'baixa';
+    this.fxaa.enabled = config.quality !== 'baixa';
+    // na baixa a resolução também pode subir se o aparelho aguentar
+    const key = `${config.quality}|${config.autoRes}`;
+    if (key !== this.autoKey) { this.autoKey = key; this.autoRes.reset(0.6, config.quality === 'baixa' ? Math.min(1.35, dpr / this.pixelRatio) : 1); }
     const light = this.space.light, size = config.quality === 'alta' ? 2048 : 1024;
     light.castShadow = config.quality !== 'baixa';
     if (light.shadow.mapSize.x !== size) { light.shadow.mapSize.set(size, size); light.shadow.map?.dispose(); light.shadow.map = null; }
     this.renderer.toneMappingExposure = 1.05 * config.brightness;
     if (this.camera.fov !== config.fov) { this.camera.fov = config.fov; this.camera.updateProjectionMatrix(); }
     this.resize();
+  }
+
+  /** Compila os shaders de um objeto para o mesmo alvo em que a cena é desenhada. */
+  compileFor(o: THREE.Object3D): Promise<THREE.Object3D> {
+    const r = this.renderer, before = r.getRenderTarget();
+    r.setRenderTarget(this.composer.readBuffer);
+    try { return r.compileAsync(o, this.camera, this.scene); } finally { r.setRenderTarget(before); }
   }
 
   /** Resolução da imagem (multiplica os pixels da janela). */
@@ -836,7 +858,7 @@ export class Game {
   resize() {
     const w = window.innerWidth;
     const h = window.innerHeight;
-    const r = this.pixelRatio;
+    const r = this.pixelRatio * this.autoRes.scale;
     // mudar o tamanho do canvas apaga o quadro e recria os buffers do pós-processamento:
     // só quando mudou de verdade (o celular manda vários "resize" iguais, e qualquer
     // ajuste — até o volume da música — passava por aqui)
@@ -848,6 +870,7 @@ export class Game {
     this.composer.setPixelRatio(r);
     this.composer.setSize(w, h);
     this.bloom.resolution.set(w / 2, h / 2);
+    (this.fxaa.material.uniforms.resolution.value as THREE.Vector2).set(1 / (w * r), 1 / (h * r));
     this.camera.aspect = w / h;
     this.camera.updateProjectionMatrix();
     this.tools.setResolution(w, h);
@@ -939,6 +962,7 @@ export class Game {
     const loop = () => {
       // quadros longos (máquinas lentas) viram vários sub-passos de no máx. 50 ms
       const frame = Math.min(0.25, this.clock.getDelta());
+      if (config.autoRes) this.autoRes.frame(performance.now());
       const steps = Math.max(1, Math.ceil(frame / 0.05));
       const dt = frame / steps;
       this.pause.update();
