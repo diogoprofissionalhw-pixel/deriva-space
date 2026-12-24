@@ -1,5 +1,6 @@
 import { brushParts, type BrushKind } from './vesperBrush';
 import * as THREE from 'three';
+import { LodSet, lodRange, worthLod } from './lod';
 import { model as readyModel } from '../resources/models';
 
 import type { Game } from '../core/Game';
@@ -285,6 +286,11 @@ export class Surface implements TargetSource {
   /** Instâncias dos pés de cogumelo da decoração (somem onde nasce uma árvore com frutos). */
   private treeDecor: THREE.InstancedMesh[] = [];
   /** Blocos da decoração (ver `chunkDecor`): centro, raio e distância máxima (0 = sem limite). */
+  private lods: LodSet[] = [];
+  private lodCam = new Array<number>(6).fill(1e9);
+  private lodSeen = -1;
+  private lodP = new THREE.Matrix4();
+  private lodView = new THREE.Frustum();
   private chunks: { inst: THREE.InstancedMesh; x: number; z: number; r: number; far: number }[] = [];
   private cullT = 0;
   /** O jogador quicou num chapéu-mola desde a última olhada (`takeSpring`). */
@@ -591,6 +597,18 @@ export class Surface implements TargetSource {
     const m = new THREE.Matrix4(), p = new THREE.Vector3(), q = new THREE.Quaternion(), sc = new THREE.Vector3(), col = new THREE.Color();
     const out: THREE.InstancedMesh[] = [], trees = new Set(this.treeDecor), newTrees: THREE.InstancedMesh[] = [];
     for (const inst of this.decor) {
+      if (inst.isInstancedMesh && !inst.userData.chunked && this.def?.id === 'vesper' && worthLod(inst)) {
+        // floresta: versões simples para longe (ver `lod.ts`); a original só guarda as posições
+        const mn = (Array.isArray(inst.material) ? inst.material[0] : inst.material).name, low = config.quality === 'baixa';
+        const fine = /pinta|lamela|veu|raiz/.test(mn);
+        const set = new LodSet(inst, fine ? (/pinta/.test(mn) ? (low ? 110 : 160) : low ? 55 : 110) : !inst.castShadow ? (low ? 65 : 90) : 0, inst.castShadow && !fine);
+        this.group.remove(inst);
+        this.group.add(...set.layers);
+        this.lods.push(set);
+        out.push(inst);
+        if (trees.has(inst)) newTrees.push(inst);
+        continue;
+      }
       if (!inst.isInstancedMesh || inst.userData.chunked || inst.count < 32) { out.push(inst); if (trees.has(inst)) newTrees.push(inst); continue; }
       let R = 1;
       const pts: [number, number, number][] = [];
@@ -637,6 +655,23 @@ export class Surface implements TargetSource {
     }
     this.decor = out;
     this.treeDecor = newTrees;
+  }
+
+  /** Escolhe a versão de cada peça da floresta quando a câmera andou ou virou (ver `LodSet`). */
+  private updateLods() {
+    if (!this.lods.length) return;
+    const cam = this.game.camera, e = cam.matrixWorld.elements, l = this.lodCam;
+    const moved = Math.hypot(e[12] - l[0], e[13] - l[1], e[14] - l[2]) > 1.5 || -e[8] * l[3] - e[9] * l[4] - e[10] * l[5] < 0.995;
+    const seen = this.lods.reduce((s, x) => s + x.src.instanceMatrix.version, 0);
+    if (!moved && seen === this.lodSeen) return;
+    this.lodSeen = seen;
+    l[0] = e[12]; l[1] = e[13]; l[2] = e[14]; l[3] = -e[8]; l[4] = -e[9]; l[5] = -e[10];
+    // folga nos lados para nada aparecer na borda entre uma escolha e outra
+    const P = this.lodP.copy(cam.projectionMatrix);
+    P.elements[0] *= 0.72; P.elements[5] *= 0.72;
+    this.lodView.setFromProjectionMatrix(P.multiply(cam.matrixWorldInverse));
+    const keep = this.game.space.light.castShadow ? 72 : 6, range = lodRange();
+    for (const s of this.lods) s.update(e[12], e[14], this.lodView, keep, range);
   }
 
   /** Esconde blocos miúdos e frutos/minérios soltos longe da câmera (a névoa já os apagava). */
@@ -976,7 +1011,9 @@ export class Surface implements TargetSource {
     const show = () => { if (!done) { done = true; grp.visible = true; } };
     grp.visible = false;
     setTimeout(show, 1200);
-    try { g.renderer.compileAsync(grp, g.camera, g.scene).then(show, show); } catch { show(); }
+    // compila para o buffer em que a cena é desenhada de verdade: com o alvo nulo saía outra
+    // versão dos shaders (com o tom da tela) e tudo era compilado de novo na hora de aparecer
+    try { g.compileFor(grp).then(show, show); } catch { show(); }
   }
 
   /** Pousou de vez: o chão vale para tudo (gravidade, recursos, objetivo). */
@@ -1056,6 +1093,9 @@ export class Surface implements TargetSource {
     this.decor = [];
     this.treeDecor = [];
     this.chunks = [];
+    for (const s of this.lods) s.dispose();
+    this.lods = [];
+    this.lodCam.fill(1e9);
     this.fruitTrees = [];
     this.moss = [];
     this.nearInfo = null;
@@ -2038,7 +2078,7 @@ export class Surface implements TargetSource {
   }
 
   update(dt: number, pullTo: THREE.Vector3, onCollected: (loot: Record<string, number>, node: Target) => void) {
-    if (this.def) { this.mood.update(dt); this.updateShadows(dt); }
+    if (this.def) { this.mood.update(dt); this.updateShadows(dt); this.updateLods(); }
     if (!this.planet) return;
     this.feel.update(dt);
     this.flushDigs();

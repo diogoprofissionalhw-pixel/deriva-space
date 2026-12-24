@@ -1,4 +1,5 @@
 import * as THREE from 'three';
+import { config } from '../core/Settings';
 
 /**
  * Detalhe fino do chão dos planetas, gerado na hora (sem arquivos de imagem):
@@ -196,7 +197,7 @@ export function detailTexture(planet: string): THREE.DataTexture {
   tex.magFilter = THREE.LinearFilter;
   tex.minFilter = THREE.LinearMipmapLinearFilter;
   tex.generateMipmaps = true;
-  tex.anisotropy = 8;
+  tex.anisotropy = config.quality === 'baixa' ? 2 : 8;
   tex.colorSpace = THREE.NoColorSpace;
   tex.needsUpdate = true;
   textures.set(key, tex);
@@ -218,9 +219,13 @@ uniform vec3 uDetOrigin;
 varying vec3 vDetW;
 varying vec3 vDetN;
 vec4 detSample( vec3 p, vec3 w, float s, out vec3 off ) {
-  vec4 a = texture2D( uDetTex, p.zy * s );
-  vec4 b = texture2D( uDetTex, p.xz * s );
-  vec4 c = texture2D( uDetTex, p.xy * s );
+  // só lê as direções que aparecem (chão quase plano = 1 leitura em vez de 3); com
+  // textureGrad o nível de detalhe continua certo dentro do if
+  vec3 q = p * s, dx = dFdx( q ), dy = dFdy( q );
+  vec4 a = vec4( 0.5 ), b = vec4( 0.5 ), c = vec4( 0.5 );
+  if ( w.x > 0.0 ) a = textureGrad( uDetTex, q.zy, dx.zy, dy.zy );
+  if ( w.y > 0.0 ) b = textureGrad( uDetTex, q.xz, dx.xz, dy.xz );
+  if ( w.z > 0.0 ) c = textureGrad( uDetTex, q.xy, dx.xy, dy.xy );
   vec2 na = a.xy * 2.0 - 1.0, nb = b.xy * 2.0 - 1.0, nc = c.xy * 2.0 - 1.0;
   off = vec3( 0.0, na.y, na.x ) * w.x + vec3( nb.x, 0.0, nb.y ) * w.y + vec3( nc.x, nc.y, 0.0 ) * w.z;
   return a * w.x + b * w.y + c * w.z;
@@ -231,6 +236,7 @@ vec4 detSample( vec3 p, vec3 w, float s, out vec3 off ) {
 const FRAG_COLOR = /* glsl */ `
 vec3 detN0 = normalize( vDetN );
 vec3 detWt = pow( abs( detN0 ), vec3( 4.0 ) );
+detWt = max( detWt / ( detWt.x + detWt.y + detWt.z ) - 0.03, 0.0 );
 detWt /= ( detWt.x + detWt.y + detWt.z );
 vec3 detOffA, detOffB;
 vec4 detA = detSample( vDetW, detWt, uDetA.x, detOffA );
@@ -238,6 +244,7 @@ const float DET_C = 0.8253356, DET_S = 0.5646425;
 vec3 detPR = vec3( DET_C * vDetW.x - DET_S * vDetW.z, vDetW.y, DET_S * vDetW.x + DET_C * vDetW.z );
 vec3 detNR = vec3( DET_C * detN0.x - DET_S * detN0.z, detN0.y, DET_S * detN0.x + DET_C * detN0.z );
 vec3 detWR = pow( abs( detNR ), vec3( 4.0 ) );
+detWR = max( detWR / ( detWR.x + detWR.y + detWR.z ) - 0.03, 0.0 );
 detWR /= ( detWR.x + detWR.y + detWR.z );
 vec4 detB = detSample( detPR, detWR, uDetA.y, detOffB );
 detOffB = vec3( DET_C * detOffB.x + DET_S * detOffB.z, detOffB.y, -DET_S * detOffB.x + DET_C * detOffB.z );

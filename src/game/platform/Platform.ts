@@ -5,6 +5,7 @@ import { MODULES, type ModuleId } from './modules';
 import { bus } from '../core/EventBus';
 import { buildModuleVisual, MODULE_BOX } from './moduleVisuals';
 import { Wires } from './Wires';
+import { batchModule, disposeBatch } from './batch';
 import type { ChestSlot } from './Chest';
 import type { SedMix } from '../world/Digging';
 
@@ -34,6 +35,9 @@ export interface Cell {
   /** Mira extra (alavanca do fosso). */
   picks?: THREE.Object3D[];
 }
+
+/** Já montados com poucas malhas, ou com partes que só se mexem quando alguém usa (portas do fosso). */
+const NO_BATCH: ModuleId[] = ['fosso', 'rede', 'tanque_algas'];
 
 const key = (x: number, y: number, z: number) => `${x},${y},${z}`;
 export const NEIGHBORS: [number, number, number][] = [[1, 0, 0], [-1, 0, 0], [0, 1, 0], [0, -1, 0], [0, 0, 1], [0, 0, -1]];
@@ -148,6 +152,7 @@ export class Platform implements Collider {
     const def = MODULES[type];
     const glow = new THREE.MeshStandardMaterial({ color: 0x111111, emissive: def.brilho, emissiveIntensity: 1.6 });
     const mesh = type === 'estrutura' ? this.buildFloor(glow) : buildModuleVisual(type, glow);
+    if (!NO_BATCH.includes(type)) batchModule(mesh);
     // corpo invisível usado para mira/raycast, exatamente a caixa de colisão
     const cell: Cell = { key: k, x, y, z, type, hp: def.hp * hpFraction, efficiency: 1, issue: '', mesh, glow };
     const box = this.box(cell);
@@ -174,6 +179,7 @@ export class Platform implements Collider {
     this.wires.removeAllOf(cell);
     this.cells.delete(cell.key);
     this.group.remove(cell.mesh);
+    disposeBatch(cell.mesh);
     for (const o of [cell.hit, ...(cell.picks ?? [])]) {
       const i = o ? this.pickables.indexOf(o) : -1;
       if (i >= 0) this.pickables.splice(i, 1);
@@ -288,7 +294,7 @@ export class Platform implements Collider {
   }
 
   private refreshEdges(c: Cell) {
-    if (c.edges) c.mesh.remove(c.edges);
+    if (c.edges) { c.mesh.remove(c.edges); disposeBatch(c.edges); }
     const e = new THREE.Group();
     for (const [dx, dz] of SIDES) {
       if (this.isTile(c.x + dx, c.y, c.z + dz)) continue;
@@ -309,6 +315,7 @@ export class Platform implements Collider {
         e.add(post, cap);
       }
     }
+    batchModule(e);
     e.traverse((o) => { o.userData.cell = c; });
     c.edges = e;
     c.mesh.add(e);

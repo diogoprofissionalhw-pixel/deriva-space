@@ -15,7 +15,7 @@ const fmt = {
 };
 
 type Slider = keyof typeof RANGES;
-type Toggle = 'invertY' | 'shake' | 'opening' | 'ambience';
+type Toggle = 'autoRes' | 'invertY' | 'shake' | 'opening' | 'ambience';
 
 /**
  * Formulário de configurações (usado no menu de pausa e na tela inicial).
@@ -44,6 +44,7 @@ export function settingsForm(onBack: () => void): HTMLElement {
     ${slider('brightness', 'Brilho')}
     <div class="set-row"><span>Qualidade gráfica<small>baixa: menos resolução e sem brilho neon (para computadores mais fracos)</small></span>
       <div class="seg">${QUALITY.map((q) => `<button data-q="${q.id}"${config.quality === q.id ? ' class="on"' : ''}>${q.nome}</button>`).join('')}</div></div>
+    ${toggle('autoRes', 'Resolução automática', 'ajusta a nitidez sozinha para o jogo ficar fluido')}
     ${toggle('shake', 'Tremor da tela', 'em impactos de meteoro e explosões')}
     <div class="set-group">Jogo</div>
     ${toggle('opening', 'Vídeo de abertura', 'tocar ao abrir o jogo')}
