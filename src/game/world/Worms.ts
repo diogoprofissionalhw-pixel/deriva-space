@@ -2,6 +2,7 @@ import * as THREE from 'three';
 import type { Game } from '../core/Game';
 import type { Target, TargetSource } from './targets';
 import { DeathWormModel, WORM_LOOK, wormLength, bodyRadius, type WormKind } from './deathWorm';
+import { WormArc } from './wormArc';
 import { WormDust } from './wormDust';
 import { WALK_LIMIT } from './Surface';
 import { HOLE_REACH, type Hole } from './wormHoles';
@@ -59,8 +60,8 @@ interface WSpec {
 }
 
 export const WORM_SPEC: Record<WormKind, WSpec> = {
-  normal: { nome: 'Minhoca da Morte', hp: 520, hear: 85, roam: 5, stalk: 8, hunt: 14, H: 23, D: 33, bite: 7, dmg: 55, loom: 1.6, warn: 1.5, respawn: 600, loot: { timpano: 1 }, turn: 1.4 },
-  rei: { nome: 'Minhoca-Rei', hp: 1500, hear: 115, roam: 4.5, stalk: 7.5, hunt: 13, H: 36, D: 52, bite: 10.5, dmg: 80, loom: 2.1, warn: 1.8, respawn: 1200, loot: { timpano: 2, nucleo: 2, cristal: 3 }, turn: 1.1 },
+  normal: { nome: 'Minhoca da Morte', hp: 520, hear: 85, roam: 5, stalk: 8, hunt: 14, H: 23, D: 33, bite: 7, dmg: 55, loom: 1.9, warn: 1.5, respawn: 600, loot: { timpano: 1 }, turn: 1.4 },
+  rei: { nome: 'Minhoca-Rei', hp: 1500, hear: 115, roam: 4.5, stalk: 7.5, hunt: 13, H: 42, D: 60, bite: 13.5, dmg: 80, loom: 2.6, warn: 1.8, respawn: 1200, loot: { timpano: 2, nucleo: 2, cristal: 3 }, turn: 1.1 },
 };
 
 /** Bote planejado: onde sai, para onde mergulha, altura e o chão nos dois pontos. */
@@ -89,8 +90,8 @@ interface Worm {
   way: { x: number; z: number } | null;
   wayT: number;
   plan: Plan | null;
-  /** Caminho da cabeça (o mais novo primeiro): o corpo vem atrás. */
-  trail: THREE.Vector3[];
+  /** Forma do corpo no bote (refeita a cada plano). */
+  arc: WormArc | null;
   pts: THREE.Vector3[];
   open: number;
   listen: number;
@@ -123,7 +124,6 @@ const r2 = (v: number) => Math.round(v * 100) / 100;
 const ss = THREE.MathUtils.smoothstep;
 const DUST = 0xa3a4a8;
 const ICHOR = 0xd9a04a;
-const RISE = 0.75;
 const MAX_TUNNEL = 2500;
 /** Folga entre a borda do chão da nave e o que o buraco do bote mexe no chão (m). */
 const PAD_GAP = 14;
@@ -223,7 +223,7 @@ export class Worms implements TargetSource {
       i, kind, spec: WORM_SPEC[kind], model, R: L.R, len: wormLength(L),
       head: new THREE.Vector3(), dir: new THREE.Vector3(0, 0, 1), yaw: 0, depth: 13,
       state: 'roam' as WState, st: 0, hp: WORM_SPEC[kind].hp, sus: 0, heard: null, heardT: 0, way: null, wayT: 0, plan: null,
-      trail: [], pts: Array.from({ length: L.bones }, () => new THREE.Vector3()),
+      arc: null, pts: Array.from({ length: L.bones }, () => new THREE.Vector3()),
       open: 0, listen: 0, flash: 0, dead: 0, respawn: 0, showT: 60, dustT: 0,
       lastMark: new THREE.Vector3(1e9, 0, 0), lastTunnel: new THREE.Vector3(1e9, 0, 0),
       bit: false, slam: false, holeB: false, warned: false, parts, corpse: null, goal: new THREE.Vector3(), deaf: 0,
@@ -588,53 +588,10 @@ export class Worms implements TargetSource {
   }
 
   // ─── O bote ─────────────────────────────────────────────────────────
-  private arcTimes(w: Worm) {
-    const tl = w.spec.loom;
-    const tf = Math.max(1.1, (w.plan!.D * 1.25) / (w.spec.hunt * 1.5));
-    return { tr: RISE, tl, tf, end: RISE + tl + tf };
+  private arcOf(w: Worm): WormArc {
+    if (w.arc?.p !== w.plan) w.arc = new WormArc(w.plan!, w.R, w.len, w.model.look.S, w.spec.loom, w.spec.hunt);
+    return w.arc!;
   }
-
-  /** Cabeça no bote, `tau` s depois de sair: posição, direção e boca. */
-  private arcPose(w: Worm, tau: number, out: THREE.Vector3, dir: THREE.Vector3) {
-    const p = w.plan!, R = w.R, H = p.H;
-    const { tr, tl, tf } = this.arcTimes(w);
-    const ax = p.x + p.fx * H * 0.12, az = p.z + p.fz * H * 0.12, ay = p.y0 + H;
-    const y0 = p.y0 - R * 2.5;
-    if (tau < tr) {
-      const k = 1 - (1 - tau / tr) ** 3;
-      out.set(p.x + (ax - p.x) * k, y0 + (ay - y0) * k, p.z + (az - p.z) * k);
-      dir.set(ax - p.x, ay - y0, az - p.z).normalize();
-      return 0.35 + 0.6 * k;
-    }
-    if (tau < tr + tl) {
-      const u = (tau - tr) / tl, sw = Math.sin(u * Math.PI);
-      const side = Math.sin(tau * 2.1) * R * 0.3;
-      out.set(ax - p.fx * H * 0.14 * sw + p.fz * side, ay + H * 0.05 * sw, az - p.fz * H * 0.14 * sw - p.fx * side);
-      // olha para cima rugindo e depois baixa a cabeça para o bote
-      const look = ss(u, 0.3, 1);
-      dir.set(p.fx * (0.12 + 0.8 * look), 1 - 1.45 * look, p.fz * (0.12 + 0.8 * look)).normalize();
-      return 0.82 + 0.18 * Math.sin(tau * 11);
-    }
-    const u = Math.min(1, (tau - tr - tl) / tf), e = u * u * (1.6 - 0.6 * u);
-    const bx = p.x + p.fx * p.D, bz = p.z + p.fz * p.D, by = p.y1 - R * 3;
-    const cx = ax + p.fx * p.D * 0.5, cz = az + p.fz * p.D * 0.5, cy = ay + H * 0.05;
-    const m = 1 - e;
-    out.set(m * m * ax + 2 * m * e * cx + e * e * bx, m * m * ay + 2 * m * e * cy + e * e * by, m * m * az + 2 * m * e * cz + e * e * bz);
-    dir.set(2 * m * (cx - ax) + 2 * e * (bx - cx), 2 * m * (cy - ay) + 2 * e * (by - cy), 2 * m * (cz - az) + 2 * e * (bz - cz)).normalize();
-    return 0.95;
-  }
-
-  /** Mergulhou: a cabeça segue em frente e para baixo; o corpo passa pelo arco. */
-  private sinkPose(w: Worm, t: number, out: THREE.Vector3, dir: THREE.Vector3) {
-    const p = w.plan!, v = w.spec.hunt * 1.2;
-    const bx = p.x + p.fx * p.D, bz = p.z + p.fz * p.D, by = p.y1 - w.R * 3;
-    const d = t * v;
-    out.set(bx + p.fx * d * 0.82, by - Math.min(d * 0.57, 9), bz + p.fz * d * 0.82);
-    dir.set(p.fx * 0.82, d * 0.57 < 9 ? -0.57 : 0, p.fz * 0.82).normalize();
-    return Math.max(0.1, 0.9 - t * 0.6);
-  }
-
-  private sinkTime(w: Worm) { return (w.len + w.R * 4) / (w.spec.hunt * 1.2); }
 
   /** Começa o bote: buraco, erupção, rugido (`host` = abre o buraco de verdade). */
   private startArc(w: Worm, host: boolean) {
@@ -644,11 +601,8 @@ export class Worms implements TargetSource {
     w.bit = false;
     w.slam = false;
     w.holeB = false;
-    // o corpo vem de baixo, na direção de onde ela veio
-    const start = new THREE.Vector3(p.x, p.y0 - R * 2.5, p.z);
-    w.trail = [];
-    for (let i = 0; i <= w.len + 4; i += 1) w.trail.push(new THREE.Vector3(start.x - p.fx * i * 0.64, start.y - i * 0.77, start.z - p.fz * i * 0.64));
-    w.head.copy(start);
+    this.arcOf(w).at(0, false, w.pts, w.dir);
+    w.head.copy(w.pts[0]);
     w.model.root.visible = true;
     if (host) this.dig(p.x, p.z, R);
     this.dust.erupt(p.x, p.y0, p.z, R * 1.6, DUST);
@@ -659,14 +613,39 @@ export class Worms implements TargetSource {
 
   /** Bote e mergulho (os dois lados). */
   private advance(w: Worm, dt: number, preys: Prey[] | null) {
-    const p = w.plan!;
-    const host = preys !== null;
-    if (w.state === 'arc') {
-      const T = this.arcTimes(w);
-      const before = w.st - dt;
-      w.open = this.arcPose(w, w.st, w.head, w.dir);
+    const p = w.plan!, A = this.arcOf(w);
+    const host = preys !== null, sinking = w.state === 'sink';
+    const was = A.s;
+    w.open = A.at(w.st, sinking, w.pts, w.dir);
+    w.head.copy(w.pts[0]);
+    const bx = p.x + p.fx * p.D, bz = p.z + p.fz * p.D;
+    // areia escorrendo: do corpo subindo e em volta do buraco por onde ele passa
+    w.dustT -= dt;
+    if (w.dustT <= 0) {
+      w.dustT = 0.09;
+      const moving = Math.abs(A.s - was) > 0.02;
+      if (moving && A.s > 0 && A.s - w.len < 0) this.dust.skirt(p.x, p.y0, p.z, w.R * 1.25, DUST);
+      if (w.holeB) this.dust.skirt(bx, p.y1, bz, w.R * 1.25, DUST);
+      if (!sinking && w.st < A.tr + A.tl) this.dust.shed(w.pts, w.R, p.y0, DUST);
+    }
+    // a cabeça chega ao chão do outro lado
+    if (!w.holeB && (sinking || A.s > A.sIn - w.R * 1.2)) {
+      w.holeB = true;
+      if (host) this.dig(bx, bz, w.R);
+      this.dust.erupt(bx, p.y1, bz, w.R * 1.5, DUST);
+      this.shakeAt(bx, bz, 1.4, 60);
+      this.game.surface.relics.sound.erupt(Math.max(0, 1 - this.distToMe(bx, bz) / 260) * 0.8, w.kind === 'rei');
+      if (host && p.bite && !w.slam) {
+        w.slam = true;
+        for (const pr of preys!) {
+          const d = Math.hypot(pr.feet.x - bx, pr.feet.z - bz);
+          if (d < w.spec.bite * 0.85 && Math.abs(pr.feet.y - p.y1) < 6) this.hurt(w, pr, w.spec.dmg * 0.6, bx, bz);
+        }
+      }
+    }
+    if (!sinking) {
       // mordida: na hora em que a boca passa do chão
-      if (host && p.bite && !w.bit && w.st > 0.12) {
+      if (host && p.bite && !w.bit && A.s > 0) {
         w.bit = true;
         for (const pr of preys!) {
           const d = Math.hypot(pr.feet.x - p.x, pr.feet.z - p.z);
@@ -674,42 +653,15 @@ export class Worms implements TargetSource {
         }
       }
       // rugido no alto
-      if (before < T.tr + 0.1 && w.st >= T.tr + 0.1) {
+      if (w.st - dt < A.tr + 0.1 && w.st >= A.tr + 0.1) {
         const d = this.distToMe(w.head.x, w.head.z);
         this.game.surface.relics.sound.roar(Math.max(0.05, 1 - d / 320), w.kind === 'rei');
         this.shakeAt(w.head.x, w.head.z, 0.6, 80);
       }
-      // a cabeça bate no chão do outro lado
-      const fallU = (w.st - T.tr - T.tl) / T.tf;
-      if (!w.holeB && fallU > 0.82) {
-        w.holeB = true;
-        const bx = p.x + p.fx * p.D, bz = p.z + p.fz * p.D;
-        if (host) this.dig(bx, bz, w.R);
-        this.dust.erupt(bx, p.y1, bz, w.R * 1.5, DUST);
-        this.shakeAt(bx, bz, 1.4, 60);
-        this.game.surface.relics.sound.erupt(Math.max(0, 1 - this.distToMe(bx, bz) / 260) * 0.8, w.kind === 'rei');
-        if (host && p.bite && !w.slam) {
-          w.slam = true;
-          for (const pr of preys!) {
-            const d = Math.hypot(pr.feet.x - bx, pr.feet.z - bz);
-            if (d < w.spec.bite * 0.85 && Math.abs(pr.feet.y - p.y1) < 6) this.hurt(w, pr, w.spec.dmg * 0.6, bx, bz);
-          }
-        }
-      }
-      this.pushTrail(w, w.st > T.tr && w.st < T.tr + T.tl);
-      if (host && w.st >= T.end) this.set(w, 'sink');
+      if (host && w.st >= A.end) { const over = w.st - A.end; this.set(w, 'sink'); w.st = over; }
       return;
     }
-    // sink
-    w.open = this.sinkPose(w, w.st, w.head, w.dir);
-    this.pushTrail(w, false);
-    w.dustT -= dt;
-    if (w.dustT <= 0 && w.st < 2.5) {
-      w.dustT = 0.15;
-      const bx = p.x + p.fx * p.D, bz = p.z + p.fz * p.D;
-      this.dust.puff(bx, p.y1, bz, 1.2, DUST, w.R * 1.2);
-    }
-    if (host && w.st >= this.sinkTime(w)) {
+    if (host && w.st >= A.sink) {
       w.model.root.visible = false;
       w.depth = 9;
       w.yaw = Math.atan2(p.fx, p.fz);
@@ -717,12 +669,6 @@ export class Worms implements TargetSource {
       w.sus = 0.5;
       this.set(w, 'search');
     }
-  }
-
-  private pushTrail(w: Worm, frozen: boolean) {
-    if (frozen) return;
-    const tr = w.trail;
-    if (!tr.length || tr[0].distanceToSquared(w.head) > 0.25) tr.unshift(w.head.clone());
   }
 
   /** Abre um buraco (quem hospeda) e guarda no planeta. */
@@ -783,17 +729,40 @@ export class Worms implements TargetSource {
     w.model.root.visible = true;
     const p = w.plan;
     const fx = p?.fx ?? Math.sin(w.yaw), fz = p?.fz ?? Math.cos(w.yaw);
-    const vy: number[] = [], to: THREE.Vector3[] = [];
-    w.pts.forEach((pt, i) => {
-      const ground = s.heightAt(pt.x, pt.z);
-      const h = pt.y - ground;
-      if (h < -w.R * 0.5) { vy.push(0); to.push(pt.clone()); return; }
-      // o que estava no alto tomba para a frente
-      const x = pt.x + fx * Math.max(0, h) * 0.6, z = pt.z + fz * Math.max(0, h) * 0.6;
-      const r = bodyRadius(w.model.look, i * w.model.look.S);
-      to.push(new THREE.Vector3(x, s.heightAt(x, z) + r * 0.7, z));
-      vy.push(0);
-    });
+    const n = w.pts.length, L = w.model.look, vy = new Array<number>(n).fill(0), to = w.pts.map((q) => q.clone());
+    const under = w.pts.map((q) => q.y - s.heightAt(q.x, q.z) + s.holes.offset(q.x, q.z) < -w.R * 0.5);
+    // o trecho fora do chão deita na areia com o comprimento que tem (sem encolher): do
+    // buraco de onde sai o corpo para a frente; se a cabeça já entrou do outro lado, faz
+    // uma curva para caber entre os dois buracos
+    const a = under.indexOf(false), b = under.lastIndexOf(false);
+    if (a >= 0) {
+      const base = w.pts[Math.min(n - 1, b + 1)], len = (b - a + 1) * L.S;
+      const span = a > 0 ? Math.hypot(w.pts[a - 1].x - base.x, w.pts[a - 1].z - base.z) : len * 0.94;
+      const mean = (A: number) => { let k = 0; for (let i = 0; i < 24; i++) k += Math.cos(A * Math.cos((Math.PI * (i + 0.5)) / 24)); return k / 24; };
+      let bend = 0;
+      while (bend < 1.7 && mean(bend) > span / len) bend += 0.05;
+      let x = base.x, z = base.z;
+      for (let i = b; i >= a; i--) {
+        const d = (b - i + 0.5) * L.S, t = bend * Math.cos((Math.PI * d) / len);
+        const fc = Math.cos(t), sd = Math.sin(t);
+        const r = bodyRadius(L, i * L.S);
+        // sobe por dentro do buraco e passa por cima da borda (e entra no outro do mesmo
+        // jeito); a altura é a do chão de antes do buraco, não a do fundo dele
+        const at = (h: number) => {
+          const X = x + (fx * fc + fz * sd) * h, Z = z + (fz * fc - fx * sd) * h;
+          const edge = Math.min(d, a > 0 ? len - d : Infinity);
+          return to[i].set(X, s.heightAt(X, Z) - s.holes.offset(X, Z) + THREE.MathUtils.lerp(-r, r * 0.75, ss(edge, 0, w.R * 1.5)), Z);
+        };
+        // o passo na horizontal encurta quando o corpo sobe ou desce: os ossos não se afastam
+        const py = i === b ? at(L.S).y : to[i + 1].y;
+        const dy = Math.min(L.S * 0.9, Math.abs(at(L.S).y - py));
+        at(Math.sqrt(L.S * L.S - dy * dy));
+        x = to[i].x; z = to[i].z;
+      }
+      // o que continua enterrado acompanha, pendurado para dentro do túnel
+      for (let i = b + 1; i < n; i++) to[i].copy(to[i - 1]).y -= L.S;
+      for (let i = a - 1; i >= 0; i--) to[i].copy(to[i + 1]).y -= L.S;
+    }
     w.corpse = { vy, to };
     w.open = 0.55;
     const d = this.distToMe(w.head.x, w.head.z);
@@ -812,7 +781,7 @@ export class Worms implements TargetSource {
         c.vy[i] += g * 1.6 * dt;
         pt.y = Math.max(to.y, pt.y - c.vy[i] * dt);
         if (pt.y <= to.y) landed = true;
-      }
+      } else pt.y += (to.y - pt.y) * Math.min(1, dt * 1.6); // o peso puxa para fora o que estava no túnel
       pt.x += (to.x - pt.x) * Math.min(1, dt * 1.6);
       pt.z += (to.z - pt.z) * Math.min(1, dt * 1.6);
       // depois de um tempo o chão engole o corpo
@@ -861,31 +830,9 @@ export class Worms implements TargetSource {
     const show = SHOWN.has(w.state) && w.head.distanceTo(g.camera.position) < 900;
     m.root.visible = show;
     if (!show) return;
-    if (w.state !== 'dead') this.posePts(w);
-    m.pose(w.pts, w.dir);
+    m.pose(w.pts, w.dir, w.state === 'dead' ? undefined : w.arc?.dorsal);
     m.animate(dt, { open: w.open, listen: w.listen, speed: w.state === 'sink' ? w.spec.hunt : 3, time: g.time, flash: w.flash, dead: w.dead });
     for (const t of w.parts) t.object.position.copy(w.pts[t.bone]);
-  }
-
-  /** Ossos ao longo do caminho da cabeça (o que falta segue reto para baixo). */
-  private posePts(w: Worm) {
-    const S = w.model.look.S, n = w.pts.length, tr = w.trail;
-    w.pts[0].copy(w.head);
-    let prev = w.head, need = S, total = 0, i = 1, k = 0;
-    for (; k < tr.length && i < n; k++) {
-      const p = tr[k];
-      const len = prev.distanceTo(p);
-      while (i < n && total + len >= need) {
-        const t = len > 1e-6 ? (need - total) / len : 0;
-        w.pts[i].copy(prev).lerp(p, t);
-        i++;
-        need = i * S;
-      }
-      total += len;
-      prev = p;
-    }
-    for (; i < n; i++) { w.pts[i].copy(prev); w.pts[i].y -= need - total; need = (i + 1) * S; }
-    if (k < tr.length - 2) tr.length = k + 2;
   }
 
   /** O corpo é sólido (dá até para subir no cadáver). */
@@ -987,7 +934,10 @@ export class Worms implements TargetSource {
       if (r[5] < w.hp && st !== 'dead') w.flash = 1;
       w.hp = r[5];
       w.listen = r[7];
-      if (r.length > 8) w.plan = { x: r[8], z: r[9], fx: r[10], fz: r[11], D: r[12], H: r[13], y0: r[14], y1: r[15], bite: !!r[16] };
+      // o mesmo plano não troca de objeto: a forma do bote continua a de antes
+      if (r.length > 8 && !(w.plan && w.plan.x === r[8] && w.plan.z === r[9] && w.plan.fx === r[10] && w.plan.D === r[12])) {
+        w.plan = { x: r[8], z: r[9], fx: r[10], fz: r[11], D: r[12], H: r[13], y0: r[14], y1: r[15], bite: !!r[16] };
+      }
       if (st !== w.state) {
         const was = w.state;
         if (st === 'arc' && w.plan) this.startArc(w, false);
@@ -1016,12 +966,11 @@ export class Worms implements TargetSource {
     for (const w of this.list) {
       w.st += dt;
       if (w.state === 'arc' && w.plan) {
-        const T = this.arcTimes(w);
+        w.st = Math.min(w.st, this.arcOf(w).end);
         this.advance(w, dt, null);
-        if (w.st > T.end) w.st = T.end;
       } else if (w.state === 'sink' && w.plan) {
         this.advance(w, dt, null);
-        if (w.st > this.sinkTime(w)) w.model.root.visible = false;
+        if (w.st > this.arcOf(w).sink) w.model.root.visible = false;
       } else if (w.state === 'dead') this.advanceDead(w, dt);
       else {
         w.head.lerp(w.goal, Math.min(1, dt * 6));
