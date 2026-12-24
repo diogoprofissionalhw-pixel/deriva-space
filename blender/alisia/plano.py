@@ -67,11 +67,12 @@ VOOS = [((-30, 60, 88), 95), ((-30, 60, 96), 120), ((10, -210, 150), 90), ((-230
 CIPOS = []
 def arquipelagos(I, pontes):
     """Enche o céu: N* = perto (sólidas), em grupos de uma maior com várias pequenas em alturas diferentes; F7.. = longe, malha leve."""
-    from mapa import MORROS, borda_morro
+    from mapa import MORROS, borda_morro, TITA
     r = np.random.default_rng(77); lab = [(p, d) for _, p, d, _ in quedas(I)]; CIPOS.clear()
     def cabe(n, perto):
         q, R = n.pos, n.raio; fundo = -n.d['caixa'][0][2] * n.esc * n.alt
         if perto:
+            if np.hypot(*(q[:2] - TITA['c'])) < R + 78: return False   # o titã se ergue aqui
             if np.hypot(*q[:2]) < R + 62 or q[2] - fundo < 38: return False          # céu livre em cima do pouso
             for (c, rv) in VOOS:
                 if abs(math.hypot(q[0] - c[0], q[1] - c[1]) - rv) < R + 7 and q[2] - fundo - 5 < c[2] < q[2] + 16: return False

@@ -205,7 +205,7 @@ def monta():
         d, nv, w = rio_em(p); ok = (d > w * .72 + folga) & (np.linalg.norm(p, axis=1) > POUSO_R + 4)
         for x, y, R, z, f in LAGOS: ok &= np.linalg.norm(p - (x, y), axis=1) > R * 1.2 + folga
         for m in MORROS.values(): ok &= borda_morro(m, p) > 1.08
-        return ok
+        return ok & (np.linalg.norm(p - np.array(TITA['c']), axis=1) > 60)
     for m, k in ((MORROS[k], k) for k in MORROS):       # bocas das cavernas ficam livres
         for gl in GAL[k]:
             for e in (gl[0], gl[-1]):
@@ -214,6 +214,7 @@ def monta():
     # agulhas e matacões grandes
     def espalha(n, R, esc, sortes, raio, dens=None, grupo='mata', incl=.0, zmin=.75, fundo=.15, longe=None, folga=1.):
         p = rng.uniform(-R, R, (n, 2)); p = p[np.linalg.norm(p, axis=1) < R]; ok = bom(p, folga)
+        if raio >= .8: ok &= np.linalg.norm(p - np.array(TITA['c']), axis=1) > 88   # clareira da luta
         if dens is not None: ok &= dens(p) > rng.random(len(p))
         c = 0
         for q in p[ok]:
@@ -341,7 +342,7 @@ def monta():
         e = rng.uniform(3., 5.) * (1 + d / 1400); poe(sorteia([('nuvem_a', 1), ('nuvem_b', 1), ('nuvem_c', 1)]), (math.cos(a) * d, math.sin(a) * d, z), esc=(e * 1.3, e, e * .8), grupo='nuvem')
     bichos(info); diz('horizonte', n, 'total', sum(NUM.values()))
     t = {k: v * sum(len(p.vertices) - 2 for p in PR[k].polygons) for k, v in NUM.items()}; diz('triângulos das cópias', sum(t.values()), sorted(t.items(), key=lambda q: -q[1])[:8]); info['contagem'] = NUM
-    info['rio'] = RIOC.tolist(); info['lagos'] = [list(map(float, q)) for q in LAGOS]; json.dump(info, open(os.path.join(SAIDA, 'mundo.json'), 'w'))
+    info['tita'] = dict(pos=[*map(float, TITA['c']), float(pisa(*TITA['c'])[0].z)], giro=TITA['giro'], escala=TITA['escala'], arena=TITA['r']); info['rio'] = RIOC.tolist(); info['lagos'] = [list(map(float, q)) for q in LAGOS]; json.dump(info, open(os.path.join(SAIDA, 'mundo.json'), 'w'))
 
 def bichos(info):
     """Bandos em voltas de 60 s em torno de um centro; o bater de asas é outro clipe."""

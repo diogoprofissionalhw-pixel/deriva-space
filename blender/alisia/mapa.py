@@ -26,6 +26,8 @@ MORROS = {
     'morro_b': dict(c=(-190, -120), r=(66, 58), h=58, n=9., s=8),
     'morro_c': dict(c=(135, 285), r=(54, 48), h=38, n=16., s=13),
 }
+# titã: a montanha que dorme (centro, raio da clareira, nível, giro da frente, escala do modelo)
+TITA = dict(c=(-222, 232), r=88., n=15., giro=.763, escala=1.35)
 def rio_em(p):
     L = RIOC[:, :2]; seg = np.linalg.norm(np.diff(L, axis=0), axis=1); ac = np.r_[0, np.cumsum(seg)] / seg.sum(); d, t = dist_linha(p, L)
     return d, np.interp(t, ac, RIOC[:, 2]), np.interp(t, ac, RIOC[:, 3])
@@ -53,4 +55,5 @@ def altura(p):
     h = np.where(d < w * .95, h * (1 - (c := 1 - suave(d, w * .3, w * .78))) + (nv - 1.05) * c, h)
     for x, y, R, z, f in LAGOS:
         dl = np.linalg.norm(p - (x, y), axis=1) / (R * (1 + .16 * ruido(np.c_[(p - (x, y)) / R, r * 0] * 1.5, 80))); c = 1 - suave(dl, .45, 1.04); h = h * (1 - c) + np.minimum(h, z - f) * c
+    k = suave(np.linalg.norm(p - np.array(TITA['c']), axis=1), TITA['r'], TITA['r'] + 60); h = h * k + (TITA['n'] + .5 * ruido(np.c_[p / 16, r * 0], 85)) * (1 - k)
     k = suave(r, POUSO_R, POUSO_R + 38); return h * k + 9.5 * (1 - k)

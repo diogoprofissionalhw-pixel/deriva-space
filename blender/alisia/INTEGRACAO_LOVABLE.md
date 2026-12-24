@@ -59,6 +59,17 @@ Pouso → caverna do `morro_c` (entrada ao sul) → a galeria sobe por dentro �
 
 O céu tem 183 ilhas. As `N…` (95, em arquipélagos perto do pouso) são sólidas, mas não têm caminho a pé: os cipós `ponte_ceu_…` entre elas são enfeite. As `F…` são paisagem distante, sem colisão, juntas em `ilha_Fbloco…`.
 
+## O titã (boss do planeta)
+
+A montanha a noroeste do pouso é um titã dormindo. Ele nunca sai do lugar; acorda quando uma explosão o atinge.
+
+- `alisia_tita.glb`: modelo com esqueleto e 11 clipes (dormindo, acordar, parado, rugido, pancada E/D, varrida E/D, mordida, morrer, adormecer). Vem sem imagens: usa as texturas de `alisia_mundo.glb`, que precisa estar carregado antes.
+- `alisia_tita.json`: tempo dos golpes, cápsulas de colisão, posição dos olhos e da boca.
+- `alisia_tita.js`: a luta pronta (estados, golpes com aviso no chão, vida, colisão, poeira, pedras). O topo do arquivo mostra como chamar.
+- Lugar, giro e escala: chave `tita` de `alisia_mundo.json`. A clareira de 88 m em volta foi deixada livre.
+- Regras: 4.000 de vida; olhos levam dano em dobro, boca aberta 1,5; abaixo de 40% ele fica mais rápido. Quem fica longe por 9 s faz ele voltar a dormir com a vida cheia.
+- Falta no jogo: o item bomba (o jogo tem o sinalizador, que já é arremessado), som, recompensa e sincronia no co-op (o anfitrião simula; envie `estado`, `clipe`, tempo e `vida`, como o Ermitão-Guardião faz).
+
 ## Nomes dentro do GLB
 
 - `chao_NN` (25 ladrilhos), `horizonte`, `morro_a`, `morro_b`, `morro_c`, `agua`
