@@ -61,12 +61,12 @@ O céu tem 183 ilhas. As `N…` (95, em arquipélagos perto do pouso) são sóli
 
 ## O titã (boss do planeta)
 
-A montanha a noroeste do pouso é um titã dormindo. Ele nunca sai do lugar; acorda quando uma explosão o atinge.
+A montanha a noroeste do pouso, a uns 480 m, é um titã dormindo, parte da paisagem. Ele nunca sai do lugar; acorda quando uma explosão o atinge.
 
 - `alisia_tita.glb`: modelo com esqueleto e 11 clipes (dormindo, acordar, parado, rugido, pancada E/D, varrida E/D, mordida, morrer, adormecer). Vem sem imagens: usa as texturas de `alisia_mundo.glb`, que precisa estar carregado antes.
 - `alisia_tita.json`: tempo dos golpes, cápsulas de colisão, posição dos olhos e da boca.
 - `alisia_tita.js`: a luta pronta (estados, golpes com aviso no chão, vida, colisão, poeira, pedras). O topo do arquivo mostra como chamar.
-- Lugar, giro e escala: chave `tita` de `alisia_mundo.json`. A clareira de 88 m em volta foi deixada livre.
+- Lugar, giro e escala: chave `tita` de `alisia_mundo.json`. A clareira de 120 m em volta foi deixada livre. Fica além dos 420 m de caminhada: só se chega a ele de propósito.
 - Regras: 4.000 de vida; olhos levam dano em dobro, boca aberta 1,5; abaixo de 40% ele fica mais rápido. Quem fica longe por 9 s faz ele voltar a dormir com a vida cheia.
 - Falta no jogo: o item bomba (o jogo tem o sinalizador, que já é arremessado), som, recompensa e sincronia no co-op (o anfitrião simula; envie `estado`, `clipe`, tempo e `vida`, como o Ermitão-Guardião faz).
 

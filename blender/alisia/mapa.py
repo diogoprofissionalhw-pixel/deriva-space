@@ -27,7 +27,7 @@ MORROS = {
     'morro_c': dict(c=(135, 285), r=(54, 48), h=38, n=16., s=13),
 }
 # titã: a montanha que dorme (centro, raio da clareira, nível, giro da frente, escala do modelo)
-TITA = dict(c=(-222, 232), r=88., n=15., giro=.763, escala=1.35)
+TITA = dict(c=(-340, 340), r=120., n=15., giro=.763, escala=2.0)   # fora da caminhada (420 m): paisagem, só se chega a ele de propósito
 def rio_em(p):
     L = RIOC[:, :2]; seg = np.linalg.norm(np.diff(L, axis=0), axis=1); ac = np.r_[0, np.cumsum(seg)] / seg.sum(); d, t = dist_linha(p, L)
     return d, np.interp(t, ac, RIOC[:, 2]), np.interp(t, ac, RIOC[:, 3])

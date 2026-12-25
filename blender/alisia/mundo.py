@@ -214,7 +214,7 @@ def monta():
     # agulhas e matacões grandes
     def espalha(n, R, esc, sortes, raio, dens=None, grupo='mata', incl=.0, zmin=.75, fundo=.15, longe=None, folga=1.):
         p = rng.uniform(-R, R, (n, 2)); p = p[np.linalg.norm(p, axis=1) < R]; ok = bom(p, folga)
-        if raio >= .8: ok &= np.linalg.norm(p - np.array(TITA['c']), axis=1) > 88   # clareira da luta
+        if raio >= .8: ok &= np.linalg.norm(p - np.array(TITA['c']), axis=1) > TITA['r'] + 2   # clareira da luta
         if dens is not None: ok &= dens(p) > rng.random(len(p))
         c = 0
         for q in p[ok]:
