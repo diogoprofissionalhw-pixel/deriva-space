@@ -70,6 +70,21 @@ A montanha a noroeste do pouso, a uns 480 m, é um titã dormindo, parte da pais
 - Regras: 4.000 de vida; olhos levam dano em dobro, boca aberta 1,5; abaixo de 40% ele fica mais rápido. Quem fica longe por 9 s faz ele voltar a dormir com a vida cheia.
 - Falta no jogo: o item bomba (o jogo tem o sinalizador, que já é arremessado), som, recompensa e sincronia no co-op (o anfitrião simula; envie `estado`, `clipe`, tempo e `vida`, como o Ermitão-Guardião faz).
 
+## A fauna
+
+Quatro animais naturais (nada brilha), com cor por vértice e sem imagens.
+
+| Arquivo | Bicho | Altura | Clipes |
+|---|---|---|---|
+| `alisia_bicho_pastador.glb` | antílope listrado | 1,7 m | parado, andar, correr, comer |
+| `alisia_bicho_escalador.glb` | cabra de cauda longa | 1,3 m | parado, andar, correr, comer |
+| `alisia_bicho_lago.glb` | tipo capivara grande | 1,0 m | parado, andar, correr, comer |
+| `alisia_bicho_ave.glb` | ave montável, 6,7 m de envergadura | 2,3 m | parado, andar, bater, planar |
+
+- `alisia_bichos.js`: rebanhos, fuga, voltas das aves no alto, montar, voar e pousar. O topo do arquivo mostra como chamar. Precisa de `SkeletonUtils.clone` e da colisão do mundo.
+- O material `M_bicho_mecha` (pelos e penugem) é escondido além de 38 m para poupar desempenho.
+- Falta no jogo: ligar o montar ao controle do jogador e ao avatar, som, caça ou recompensa e sincronia no co-op.
+
 ## Nomes dentro do GLB
 
 - `chao_NN` (25 ladrilhos), `horizonte`, `morro_a`, `morro_b`, `morro_c`, `agua`
