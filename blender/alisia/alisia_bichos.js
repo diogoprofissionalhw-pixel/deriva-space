@@ -3,6 +3,7 @@
 //      scene.add(fauna.grupo); a cada quadro: fauna.update(dt, jogador, camera).
 //      Montar: fauna.monta(jogador) (devolve true se havia ave perto); voando: fauna.pilota(dt, { frente, lado, sobe, desce, turbo, yaw, pitch }),
 //      fauna.posicao() é onde o jogador está; fauna.desmonta() pousa e devolve a posição (ou null se ainda está descendo).
+// Astronauta: passe `avatar: () => new Avatar(aparencia)` (src/game/player/Avatar.ts) nas opções; sem isso aparece um boneco simples.
 // `colisao` é o objeto de alisia_colisao.js; `dados` é o alisia_mundo.json. Coordenadas do three.js (Y para cima).
 
 const ESPECIES = {
@@ -15,7 +16,7 @@ const ESPECIES = {
 const MANADAS = [['pastador', 6, 14, -34, 16], ['pastador', 5, -72, 40, 20], ['pastador', 4, 90, 60, 20], ['escalador', 4, -26, -46, 14], ['escalador', 4, 118, -200, 18], ['ave', 1, -9, -24, 4], ['ave', 1, -150, -90, 8]];
 const RONDAS = [[0, -60, 85, 75, 1], [120, -150, 70, 60, -1]]; // aves soltas voando: x, z, altura, raio, sentido
 
-export function criaBichos(THREE, gltfs, { colisao, dados, clona }) {
+export function criaBichos(THREE, gltfs, { colisao, dados, clona, avatar }) {
   const grupo = new THREE.Group(); grupo.name = 'fauna';
   let semente = 77; const acaso = () => ((semente = (semente * 16807) % 2147483647) / 2147483647);
   const lista = [], lagos = dados.lagos ?? []; // [x, y do Blender, raio, altura da água]
@@ -74,21 +75,46 @@ export function criaBichos(THREE, gltfs, { colisao, dados, clona }) {
 
   // ---- montaria
   let montada = null, pousando = false;
-  const cavaleiro = (() => { // astronauta sentado, só aparece na vista de trás
-    const g = new THREE.Group(), traje = new THREE.MeshStandardMaterial({ color: 0xd9dde2, roughness: 0.7 }), visor = new THREE.MeshStandardMaterial({ color: 0x1b2430, roughness: 0.15, metalness: 0.6 });
-    const peca = (geo, m, x, y, z, rx = 0, rz = 0) => { const p = new THREE.Mesh(geo, m); p.position.set(x, y, z); p.rotation.set(rx, 0, rz); g.add(p); return p; };
-    peca(new THREE.CapsuleGeometry(0.2, 0.34, 4, 10), traje, 0, 1.84, -0.12, 0.25); peca(new THREE.SphereGeometry(0.19, 20, 14), traje, 0, 2.3, -0.02); peca(new THREE.SphereGeometry(0.14, 20, 14), visor, 0, 2.3, 0.08);
-    peca(new THREE.BoxGeometry(0.3, 0.4, 0.18), traje, 0, 1.9, -0.36, 0.25);
-    for (const s of [-1, 1]) { peca(new THREE.CapsuleGeometry(0.09, 0.4, 3, 8), traje, s * 0.32, 1.56, 0.05, -1.1, s * 0.5); peca(new THREE.CapsuleGeometry(0.07, 0.36, 3, 8), traje, s * 0.48, 1.28, 0.2, 0.2); peca(new THREE.CapsuleGeometry(0.065, 0.42, 3, 8), traje, s * 0.24, 1.82, 0.18, -1.15, s * 0.1); }
-    g.visible = false; return g;
-  })();
+  // sela em cada ave mansa (mostra quais dá para montar); o piloto é um só e muda de ave
+  const couro = new THREE.MeshStandardMaterial({ color: 0x5a3018, roughness: 0.75 }), pano = new THREE.MeshStandardMaterial({ color: 0x8a2f22, roughness: 0.95 }), metal = new THREE.MeshStandardMaterial({ color: 0xb8a56a, roughness: 0.35, metalness: 0.8 });
+  const peca = (g, geo, m, x, y, z, rx = 0, ry = 0, rz = 0, sx = 1, sy = 1, sz = 1) => { const p = new THREE.Mesh(geo, m); p.position.set(x, y, z); p.rotation.set(rx, ry, rz); p.scale.set(sx, sy, sz); g.add(p); return p; };
+  function sela() {
+    const g = new THREE.Group(), manta = new THREE.CylinderGeometry(0.47, 0.45, 0.62, 24, 1, true, Math.PI / 2 - 0.5 + Math.PI / 2, 2.3);
+    peca(g, manta, new THREE.MeshStandardMaterial({ color: 0x8a2f22, roughness: 0.95, side: THREE.DoubleSide }), 0, 1.07, -0.02, Math.PI / 2, 0, 0).rotation.set(-Math.PI / 2, Math.PI - 1.15, 0, 'XYZ');
+    peca(g, new THREE.SphereGeometry(0.2, 20, 12), couro, 0, 1.52, -0.04, 0, 0, 0, 1.05, 0.34, 1.45); // assento
+    peca(g, new THREE.TorusGeometry(0.17, 0.045, 8, 20, Math.PI), couro, 0, 1.53, -0.3, -0.25); // encosto
+    peca(g, new THREE.CylinderGeometry(0.03, 0.045, 0.16, 10), couro, 0, 1.6, 0.22, 0.35); peca(g, new THREE.SphereGeometry(0.04, 10, 8), metal, 0, 1.68, 0.25);
+    peca(g, new THREE.TorusGeometry(0.455, 0.022, 6, 40), couro, 0, 1.08, 0.06, 0, 0, 0, 0.99, 1, 1); // barrigueira
+    for (const s of [-1, 1]) { peca(g, new THREE.BoxGeometry(0.03, 0.55, 0.05), couro, s * 0.47, 1.14, 0.12, 0, 0, s * 0.1); peca(g, new THREE.TorusGeometry(0.075, 0.014, 6, 14), metal, s * 0.5, 0.84, 0.13, 0, Math.PI / 2, 0); }
+    return g;
+  }
+  for (const b of lista) if (b.especie === 'ave' && !b.voadora) { b.sela = sela(); b.no.add(b.sela); b.corpoOsso = b.no.getObjectByName('corpo'); b.repouso = b.corpoOsso?.position.y ?? 0; b.cabecaOsso = b.no.getObjectByName('cabeca'); }
+  const real = avatar?.(), piloto = real ?? boneco();
+  function boneco() {
+    const g = new THREE.Group(), traje = new THREE.MeshStandardMaterial({ color: 0xd9dde2, roughness: 0.7 }), legs = [], arms = [], head = new THREE.Group();
+    peca(g, new THREE.CapsuleGeometry(0.2, 0.34, 4, 10), traje, 0, 1.28, 0); head.position.y = 1.7; peca(head, new THREE.SphereGeometry(0.19, 20, 14), traje, 0, 0, 0); g.add(head);
+    for (const s of [-1, 1]) { for (const [L, x, y, c] of [[legs, 0.12, 0.92, 0.7], [arms, 0.28, 1.5, 0.45]]) { const m = new THREE.Group(); m.position.set(s * x, y, 0); peca(m, new THREE.CapsuleGeometry(0.075, c, 3, 8), traje, 0, -c / 2 - 0.05, 0); g.add(m); L.push(m); } }
+    return { group: g, legs, arms, head };
+  }
+  // pose de montaria: pernas abertas em volta da ave, braços segurando as rédeas
+  piloto.legs.forEach((l, i) => l.rotation.set(-1.05, 0, (i ? 1 : -1) * 0.62, 'ZXY'));
+  piloto.arms.forEach((a, i) => a.rotation.set(-0.85, 0, (i ? -1 : 1) * 0.12));
+  piloto.group.position.set(0, 0.66, -0.06);
+  const assento = new THREE.Group(); assento.add(piloto.group); piloto.group.rotation.x = 0.08;
+  const redeas = [-1, 1].map((s) => { const m = new THREE.Mesh(new THREE.BufferGeometry(), couro); m.frustumCulled = false; m.userData.s = s; assento.add(m); return m; });
+  const vb = new THREE.Vector3();
+  function arruma(b) { // sela e piloto acompanham o bater das asas; rédeas vão da mão ao bico
+    const sobe = (b.corpoOsso?.position.y ?? 0) - b.repouso; b.sela.position.y = sobe; if (b !== montada) return; assento.position.y = sobe;
+    if (!b.cabecaOsso) return; b.no.updateMatrixWorld(true); b.cabecaOsso.getWorldPosition(vb); b.no.worldToLocal(vb); vb.y -= sobe;
+    for (const m of redeas) { const s = m.userData.s, mao = new THREE.Vector3(s * 0.2, 1.74, 0.38), bico = new THREE.Vector3(vb.x + s * 0.09, vb.y - 0.01, vb.z + 0.14), meio = mao.clone().lerp(bico, 0.5); meio.x += s * 0.16; meio.y -= 0.16; m.geometry.dispose(); m.geometry = new THREE.TubeGeometry(new THREE.QuadraticBezierCurve3(mao, meio, bico), 14, 0.012, 5); }
+  }
   const perto = (p, raio = 3.6) => lista.find((b) => b.especie === 'ave' && !b.voadora && b !== montada && Math.hypot(b.x - p.x, b.z - p.z) < raio && Math.abs(b.y - p.y) < 3) ?? null;
-  function monta(p) { const b = perto(p); if (!b) return false; montada = b; pousando = false; b.vel = 0; b.vy = 0; b.noAr = false; b.estado = 'parado'; b.no.add(cavaleiro); return true; }
+  function monta(p) { const b = perto(p); if (!b) return false; montada = b; pousando = false; b.vel = 0; b.vy = 0; b.noAr = false; b.estado = 'parado'; b.no.add(assento); return true; }
   const altura = (b) => { const h = chao(b.x, b.z, b.y + 0.3); return h === null ? Infinity : b.y - h; };
   function desmonta() {
     const b = montada; if (!b) return null;
     if (b.noAr && altura(b) > 0.6) { pousando = true; return null; }
-    montada = null; pousando = false; b.noAr = false; b.vel = 0; b.inclina = 0; cavaleiro.visible = false; b.no.remove(cavaleiro); b.casa = { x: b.x, z: b.z, R: 4 }; b.t = 3;
+    montada = null; pousando = false; b.noAr = false; b.vel = 0; b.inclina = 0; b.no.remove(assento); b.casa = { x: b.x, z: b.z, R: 4 }; b.t = 3;
     for (const d of [1.7, -1.7]) { const x = b.x + Math.cos(b.rumo) * d, z = b.z - Math.sin(b.rumo) * d, h = chao(x, z, b.y + 2); if (h !== null && Math.abs(h - b.y) < 1.5) return { x, y: h + 0.1, z }; }
     return { x: b.x, y: b.y + 0.1, z: b.z };
   }
@@ -123,9 +149,9 @@ export function criaBichos(THREE, gltfs, { colisao, dados, clona }) {
     posicao: () => (montada ? { x: montada.x, y: montada.y, z: montada.z } : null),
     /** Câmera de quem está montado: olhos do astronauta ou vista de trás. */
     camera(cam, yaw, pitch, deTras) {
-      const b = montada; if (!b) return false; cavaleiro.visible = deTras;
-      if (deTras) cam.position.set(b.x + Math.sin(yaw) * 8 * Math.cos(pitch), b.y + 2.8 - Math.sin(pitch) * 8, b.z + Math.cos(yaw) * 8 * Math.cos(pitch));
-      else cam.position.set(b.x - Math.sin(b.rumo) * 0.05, b.y + 2.42 + (b.clipe === 'bater' ? b.no.children[0].getObjectByName('corpo')?.position.y - 1.08 || 0 : 0), b.z - Math.cos(b.rumo) * 0.05);
+      const b = montada; if (!b) return false; for (const o of piloto.group.children) o.visible = deTras || piloto.arms.includes(o) || piloto.legs.includes(o); // na primeira pessoa só braços e pernas: tronco e gola tapariam a vista
+      if (deTras) cam.position.set(b.x + Math.sin(yaw) * 6 * Math.cos(pitch), b.y + 2.7 - Math.sin(pitch) * 6, b.z + Math.cos(yaw) * 6 * Math.cos(pitch));
+      else cam.position.set(b.x - Math.sin(b.rumo) * 0.02, b.y + 2.4 + assento.position.y, b.z - Math.cos(b.rumo) * 0.02);
       return true;
     },
     /** Empurra uma esfera (o jogador) para fora dos bichos. */
@@ -137,7 +163,7 @@ export function criaBichos(THREE, gltfs, { colisao, dados, clona }) {
         const d = Math.hypot(b.x - cam.position.x, b.z - cam.position.z); b.no.visible = d < 260;
         if (b !== montada) { if (b.voadora) ronda(b, dt); else if (d < 260) pensa(b, dt, jogador); }
         b.no.position.set(b.x, b.y, b.z); b.no.rotation.set(0, b.rumo, b.inclina, 'YXZ');
-        if (b.no.visible) { b.mix.update(dt); const fino = d < 38; for (const m of b.mechas) m.visible = fino || b.especie === 'ave'; }
+        if (b.no.visible) { b.mix.update(dt); const fino = d < 38; for (const m of b.mechas) m.visible = fino || b.especie === 'ave'; if (b.sela) arruma(b); }
       }
     },
   };

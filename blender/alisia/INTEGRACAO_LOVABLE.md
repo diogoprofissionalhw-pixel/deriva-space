@@ -81,7 +81,7 @@ Quatro animais naturais (nada brilha), com cor por vértice e sem imagens.
 | `alisia_bicho_lago.glb` | tipo capivara grande | 1,0 m | parado, andar, correr, comer |
 | `alisia_bicho_ave.glb` | ave montável, 6,7 m de envergadura | 2,3 m | parado, andar, bater, planar |
 
-- `alisia_bichos.js`: rebanhos, fuga, voltas das aves no alto, montar, voar e pousar. O topo do arquivo mostra como chamar. Precisa de `SkeletonUtils.clone` e da colisão do mundo.
+- `alisia_bichos.js`: rebanhos, fuga, voltas das aves no alto, montar, voar e pousar. O topo do arquivo mostra como chamar. Precisa de `SkeletonUtils.clone` e da colisão do mundo. Para o astronauta aparecer montado (sela, estribos e rédeas), passe `avatar: () => new Avatar(aparencia)` de `src/game/player/Avatar.ts`.
 - O material `M_bicho_mecha` (pelos e penugem) é escondido além de 38 m para poupar desempenho.
 - Falta no jogo: ligar o montar ao controle do jogador e ao avatar, som, caça ou recompensa e sincronia no co-op.
 
