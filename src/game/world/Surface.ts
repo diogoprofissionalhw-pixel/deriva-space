@@ -23,6 +23,9 @@ import { OreVeins, VEIN_ID0, type Vein } from './oreVeins';
 import { detailOrigin, withDetail } from './groundDetail';
 import { SandWind, WIND_K, WIND_T, duneHeight, makeSoftNoise, mountainHeight, type SoftNoise } from './greyDesert';
 import { config } from '../core/Settings';
+import { AlisiaWorld, LIMITE, RECURSOS_ALISIA } from './alisia/AlisiaWorld';
+import { recursoModelo } from '../resources/alisiaModels';
+import { alisiaPack } from '../resources/alisiaPack';
 import { vesperPack, packFruit, type KitPart } from '../resources/vesperPack';
 import { pickFruit } from '../resources/vesperFruits';
 import { mergeGeometries, mergeVertices } from 'three/examples/jsm/utils/BufferGeometryUtils.js';
@@ -70,7 +73,13 @@ interface Node extends Target {
   vein?: Vein;
   /** Minério de caverna preso na rocha: golpes de picareta que faltam para soltar (0 = solto). */
   stuck?: number;
+  /** Recurso de Alísia: índice em `RECURSOS_ALISIA`, para onde sai, balanço do último golpe e altura do miolo. */
+  ali?: { i: number; n: THREE.Vector3; golpe: number; alto: number; q: THREE.Quaternion; casa: THREE.Vector3; esc: number };
 }
+
+/** Primeiro id dos recursos de Alísia e quanto demoram para crescer de novo (s de jogo). */
+const ALISIA_ID0 = 60000;
+const CRESCE = 1080;
 
 /** Golpes de picareta para soltar um minério de caverna. */
 export const STUCK_HITS = 3;
@@ -119,6 +128,7 @@ const CAP: Record<string, [number, number]> = {
   cog_medio_sino: [0.62, 3.7], cog_medio_prato: [1, 2.48], cog_frutifero: [1.3, 5.5],
 };
 const ORIGIN = new THREE.Vector3();
+const TREME = new THREE.Quaternion(), TREME_E = new THREE.Euler();
 const CAVE_FOG = new THREE.Color(0x2a1040);
 /** Relógio do vento (capim que balança, ver `windy`). */
 const WIND = { value: 0 };
@@ -302,6 +312,10 @@ export class Surface implements TargetSource {
   private sprung = false;
   /** Almofadas de musgo (x, z, raio): amortecem a queda (ver `SurfaceFeel`). */
   private moss: [number, number, number][] = [];
+  /** Alísia, o mundo pronto (malhas, colisão e água próprias); null nos outros planetas. */
+  alisia: AlisiaWorld | null = null;
+  /** Recursos de Alísia já colhidos: índice → segundos até crescerem de novo (salvo). */
+  readonly colhidos = new Map<number, number>();
   /** Pés frutíferos de Vesper (onde ficam os bandos de pacos e, na beira, os caçadores). */
   fruitTrees: { x: number; z: number }[] = [];
   /** Pé de cogumelo de Vesper (tronco, chapéu e lamelas, nas duas cores): o mesmo nas árvores com frutos. */
@@ -360,6 +374,7 @@ export class Surface implements TargetSource {
     const dx = x - this.origin.x, dz = z - this.origin.z;
     // (u, v): o ponto no mapa do planeta
     const u = dx + this.anchor.x, v = dz + this.anchor.z;
+    if (p.id === 'alisia') return this.groundY;
     if (p.id === 'cinza') return this.groundY + duneHeight(this.soft, u, v) + mountainHeight(this.soft, u, v, Math.hypot(dx, dz));
     let h = this.noise(u / 90, v / 90) * p.relevo + this.noise(u / 18 + 50, v / 18) * p.relevo * 0.18;
     if (p.id === 'hydra') {
@@ -409,6 +424,7 @@ export class Surface implements TargetSource {
    * contra tempestades.
    */
   lightAt(x: number, y: number, z: number): number {
+    if (this.alisia) return this.alisia.luzPerto(x, y, z);
     // dentro das naves caídas de Hydra também é escuro (o casco tapa o céu)
     const ship = this.relics?.shelter(x, y, z) ?? 1;
     const s = this.caveAt(x, z);
@@ -429,6 +445,7 @@ export class Surface implements TargetSource {
 
   /** Chão aberto para os bichos da superfície andarem: fora das cavernas, dos buracos e da plataforma. */
   walkable(x: number, z: number, margin = 2): boolean {
+    if (this.alisia) return false;
     const s = this.caveAt(x, z);
     if (s && (s.m > 0.003 || s.hm > 0.05)) return false;
     if (this.pad && Math.hypot(x - this.pad.x, z - this.pad.z) < this.pad.r + margin) return false;
@@ -445,6 +462,8 @@ export class Surface implements TargetSource {
 
   /** Altura do chão (mundo) em x,z (com os buracos das minhocas e o que foi cavado). */
   heightAt(x: number, z: number): number {
+    // Alísia tem vários andares (caverna, chão, ilha): vale o chão embaixo do jogador
+    if (this.alisia) return this.alisia.chao(x, z, Math.max(this.game.player.position.y + 0.4, this.groundY + 3));
     return this.flatHeight(x, z) + this.holes.offset(x, z) + this.digs.offset(x, z);
   }
 
@@ -462,6 +481,7 @@ export class Surface implements TargetSource {
   /** Como `digBlock`, mas já vale enquanto o pouso é montado (sorteio dos veios). */
   groundBlock(x: number, z: number, r: number): string | null {
     if (!this.def || !this.pad) return 'Só dá para cavar no chão dos planetas';
+    if (this.alisia) return 'O chão de Alísia é uma malha de raízes e pedra: não dá para cavar';
     const pd = this.pad;
     if (Math.hypot(x - pd.x, z - pd.z) < pd.r + 2 + r) return 'Perto demais da nave';
     if (Math.hypot(x - this.center.x, z - this.center.z) > LIMIT - 6) return 'Longe demais da nave';
@@ -542,9 +562,26 @@ export class Surface implements TargetSource {
     return h;
   }
 
+  /** Alísia: borda do mapa, titã, rochas rachadas e a malha do mundo. */
+  private resolveAlisia(pos: THREE.Vector3, r: number, vel: THREE.Vector3): number {
+    const dx = pos.x - this.center.x, dz = pos.z - this.center.z, d = Math.hypot(dx, dz);
+    if (d > LIMITE) { pos.x = this.center.x + (dx / d) * LIMITE; pos.z = this.center.z + (dz / d) * LIMITE; vel.x *= -0.2; vel.z *= -0.2; }
+    let up = this.game.tita?.resolveSphere(pos, r, vel) ?? -Infinity;
+    for (const n of this.nodes) {
+      if (!n.stuck || n.item !== 'pedra') continue;
+      const o = n.object.position, R = 0.56 * n.ali!.esc + r, x = pos.x - o.x, y = pos.y - o.y - 0.3, z = pos.z - o.z, q = x * x + y * y + z * z;
+      if (q >= R * R || q < 1e-4) continue;
+      const l = Math.sqrt(q);
+      pos.x += (x / l) * (R - l); pos.y += (y / l) * (R - l); pos.z += (z / l) * (R - l);
+      if (y / l > 0.6) { up = Math.max(up, y / l); if (vel.y < 0) vel.y = 0; }
+    }
+    return Math.max(up, this.alisia!.resolveSphere(pos, r, vel));
+  }
+
   /** Colisão do jogador com o chão e com a borda do mapa. */
   resolveSphere(pos: THREE.Vector3, radius: number, vel: THREE.Vector3): number {
     if (!this.def) return -Infinity;
+    if (this.alisia) return this.resolveAlisia(pos, radius, vel);
     let up = -Infinity;
     if (this.pad) {
       const dx = pos.x - this.center.x, dz = pos.z - this.center.z;
@@ -901,7 +938,8 @@ export class Surface implements TargetSource {
     this.pad = null;
     this.palette = planet.chao.map((h) => new THREE.Color(h));
     this.rockColor.setHex(ROCK[planet.id] ?? 0x45484e);
-    this.caves.layout(planet, seed, origin.x, origin.z, this.anchor.x, this.anchor.z);
+    if (planet.id === 'alisia') this.caves.caves = [];
+    else this.caves.layout(planet, seed, origin.x, origin.z, this.anchor.x, this.anchor.z);
     this.holes.clear();
     // o que já foi cavado neste planeta (coordenadas do mapa → mundo)
     this.digs.enter(planet.id, this.anchor.x - this.origin.x, this.anchor.z - this.origin.z);
@@ -985,6 +1023,7 @@ export class Surface implements TargetSource {
     this.game.creatures.populate();
     this.game.worms.populate();
     this.game.boss.populate();
+    this.game.tita.populate();
     return level;
   }
 
@@ -993,11 +1032,12 @@ export class Surface implements TargetSource {
    * mostra quando prontos: sem isso o primeiro quadro no planeta compilava tudo e travava.
    */
   warm() {
-    const g = this.game, grp = this.group;
+    const g = this.game, grp = this.alisia?.cena ?? this.group;
     let done = false;
     const show = () => { if (!done) { done = true; grp.visible = true; } };
     grp.visible = false;
-    setTimeout(show, 1200);
+    // Alísia tem bem mais materiais e a nuvem da descida ainda cobre a tela por um tempo
+    setTimeout(show, this.alisia ? 2200 : 1200);
     // compila para o buffer em que a cena é desenhada de verdade: com o alvo nulo saía outra
     // versão dos shaders (com o tom da tela) e tudo era compilado de novo na hora de aparecer
     try { g.compileFor(grp).then(show, show); } catch { show(); }
@@ -1009,6 +1049,8 @@ export class Surface implements TargetSource {
     this.planet = this.def;
     g.player.gravity = this.planet!.gravidade;
     this.feel.enter(this.planet!);
+    const al = this.alisia;
+    g.player.snap = al ? (f) => al.chao(f.x, f.z, f.y + 0.3) : null;
     g.eco.flags.add('landed');
     this.setAir(1);
     if (this.planet!.id === 'cinza') { this.sand = new SandWind(); g.scene.add(this.sand.mesh); }
@@ -1070,6 +1112,7 @@ export class Surface implements TargetSource {
     g.space.sky.visible = true;
     g.skyPlanets.show(null);
     g.player.gravity = 7.5;
+    g.player.snap = null;
     this.feel.leave();
     this.sand?.dispose();
     this.sand = null;
@@ -1081,6 +1124,9 @@ export class Surface implements TargetSource {
   }
 
   private clear() {
+    this.alisia?.dispose();
+    this.alisia = null;
+    this.game.tita?.clear();
     kitOres = this.def?.id === 'vesper';
     this.vertH.clear();
     this.patches.reset();
@@ -1111,6 +1157,13 @@ export class Surface implements TargetSource {
   private rebuild() {
     this.clear();
     const p = this.def!;
+    if (p.id === 'alisia') {
+      this.caveRects = [];
+      if (alisiaPack.pronto) this.alisia = new AlisiaWorld(this.game, this.center.x, this.center.z, this.pad?.level ?? this.groundY);
+      this.shadowT = 0;
+      if (this.pad) this.relics.sound.start(p.id);
+      return;
+    }
     // caixas das cavernas encaixadas na grade da malha principal (que fica furada ali)
     const segs = segsFor();
     const step = SIZE / segs, gx = this.center.x - SIZE / 2, gz = this.center.z - SIZE / 2;
@@ -1727,6 +1780,7 @@ export class Surface implements TargetSource {
   private spawnNodes(p: PlanetDef) {
     this.nodes = [];
     let id = 0;
+    if (p.id === 'alisia') { RECURSOS_ALISIA.forEach((_, i) => { if (!this.colhidos.has(i) || this.game.net?.isGuest) this.criaRecurso(i); }); return; }
     // nada solto em cima do chão: os minérios ficam enterrados em veios (ver `spawnVeins`)
     // Vesper: frutos e bolsas d'água pendurados em alguns pés de cogumelo
     if (p.id === 'vesper') id = this.spawnFruitTrees(id);
@@ -1799,11 +1853,13 @@ export class Surface implements TargetSource {
     const c = new THREE.Vector3();
     for (const n of this.nodes) {
       if (!n.stuck) continue;
-      c.copy(n.object.position).y += 0.35;
+      if (n.ali) c.copy(n.object.position).addScaledVector(n.ali.n, n.ali.alto);
+      else c.copy(n.object.position).y += 0.35;
       c.sub(o);
       const t = c.dot(d);
       if (t < 0 || t > reach || t >= bt) continue;
-      if (c.lengthSq() - t * t > 0.75 * 0.75) continue;
+      const mr = n.ali ? 0.7 * n.ali.esc : 0.75;
+      if (c.lengthSq() - t * t > mr * mr) continue;
       best = n; bt = t;
     }
     return best;
@@ -1813,6 +1869,7 @@ export class Surface implements TargetSource {
   chip(n: Node): boolean {
     if (!n.stuck) return false;
     n.stuck--;
+    if (n.ali) n.ali.golpe = 1;
     if (n.stuck <= 0) this.loosen(n);
     return true;
   }
@@ -1822,6 +1879,8 @@ export class Surface implements TargetSource {
     n.stuck = 0;
     n.hookable = true;
     if (n.hooked) return;
+    // em Alísia o pedaço salta do tronco ou da parede e fica flutuando ali
+    if (n.ali) { n.object.scale.setScalar(n.ali.esc * 0.55); n.object.position.addScaledVector(n.ali.n, 0.55); n.baseY = n.object.position.y; return; }
     n.object.position.y += 0.28;
     n.baseY += 0.28;
     n.object.rotation.z = 0.35;
@@ -1991,9 +2050,56 @@ export class Surface implements TargetSource {
     return node;
   }
 
+  /** Cria (ou recria) o recurso `i` de Alísia, preso na madeira ou na rocha. */
+  private criaRecurso(i: number) {
+    const R = RECURSOS_ALISIA[i], w = this.alisia;
+    if (!R || !w) return;
+    const obj = new THREE.Group(), m = recursoModelo(R.item), deitado = R.item === 'pedra' || R.item === 'cristal';
+    obj.add(m);
+    obj.position.set(R.x, R.y, R.z).add(w.off);
+    // nos troncos e paredes a frente do modelo (+z) aponta para fora; no chão, +y segue a ladeira
+    if (deitado) obj.quaternion.setFromUnitVectors(UP, R.n).multiply(new THREE.Quaternion().setFromAxisAngle(UP, i * 2.4));
+    else {
+      const x = new THREE.Vector3().crossVectors(UP, R.n);
+      if (x.lengthSq() < 1e-3) x.set(1, 0, 0);
+      x.normalize();
+      obj.quaternion.setFromRotationMatrix(new THREE.Matrix4().makeBasis(x, new THREE.Vector3().crossVectors(R.n, x), R.n));
+    }
+    obj.scale.setScalar(R.escala);
+    this.group.add(obj);
+    const n = R.item === 'nucleo' ? 1 : 2;
+    this.nodes.push({
+      object: obj, velocity: new THREE.Vector3(), radius: 0.9, label: `${itemName(R.item)} ×${n}`, hookable: false, hooked: false,
+      id: ALISIA_ID0 + i, loot: { [R.item]: n }, dead: false, item: R.item, baseY: obj.position.y, cave: false, occU: null, stuck: STUCK_HITS,
+      ali: { i, n: R.n, golpe: 0, alto: deitado ? 0.4 * R.escala : 0.1, q: obj.quaternion.clone(), casa: obj.position.clone(), esc: R.escala },
+    });
+  }
+
+  /** Animação dos recursos de Alísia: tremem no golpe e, soltos, flutuam girando. */
+  private animaRecurso(n: Node, dt: number, t: number) {
+    const a = n.ali!, o = n.object;
+    if (n.stuck) {
+      if (a.golpe <= 0) return;
+      a.golpe = Math.max(0, a.golpe - dt * 2.6);
+      const k = a.golpe * a.golpe;
+      o.position.copy(a.casa).addScaledVector(a.n, -0.05 * k);
+      o.quaternion.copy(a.q).multiply(TREME.setFromEuler(TREME_E.set(Math.sin(t * 47) * 0.09 * k, 0, Math.cos(t * 41) * 0.09 * k)));
+      o.scale.setScalar(a.esc * (1 + 0.1 * k * Math.sin(t * 33)));
+    } else {
+      o.position.y = n.baseY + Math.sin(t * 2.2 + a.i) * 0.09;
+      o.rotateY(dt * 0.9);
+    }
+  }
+
+  /** Explosão em `p`: solta de uma vez o que estiver preso a menos de `r` m (quem hospeda). */
+  blast(p: THREE.Vector3, r: number) {
+    for (const n of this.nodes) if (n.stuck && n.object.position.distanceTo(p) < r + 0.6) { n.stuck = 0; this.loosen(n); }
+  }
+
   /** Recursos ainda no chão (rede): [id, x, y, z, puxado, golpes que faltam (caverna)]. */
   snapshot() {
-    return this.nodes.map((n) => [n.id!, +n.object.position.x.toFixed(2), +n.object.position.y.toFixed(2), +n.object.position.z.toFixed(2), n.hooked ? 1 : 0, n.stuck ?? 0]);
+    // os de Alísia são muitos e ficam parados: intactos, vai só o id
+    return this.nodes.map((n) => n.ali && n.stuck === STUCK_HITS ? [n.id!] : [n.id!, +n.object.position.x.toFixed(2), +n.object.position.y.toFixed(2), +n.object.position.z.toFixed(2), n.hooked ? 1 : 0, n.stuck ?? 0]);
   }
 
   /** Convidado: aplica posições/remoções de recursos recebidas. */
@@ -2002,13 +2108,15 @@ export class Surface implements TargetSource {
     for (const n of this.nodes) {
       const r = alive.get(n.id!);
       if (!r) { n.dead = true; if (n.vein) n.vein.taken = true; this.snap(n); this.group.remove(n.object); continue; }
+      if (r.length === 1) continue;
       n.hooked = !!r[4];
-      if (n.stuck) { const st = r[5] ?? 0; if (st <= 0) this.loosen(n); else n.stuck = st; }
+      if (n.stuck) { const st = r[5] ?? 0; if (n.ali && st < n.stuck) n.ali.golpe = 1; if (st <= 0) this.loosen(n); else n.stuck = st; }
       if (n.hooked) n.object.position.lerp(new THREE.Vector3(r[1], r[2], r[3]), 0.5);
     }
     this.nodes = this.nodes.filter((n) => !n.dead);
-    // veios que quem hospeda desenterrou
+    // veios que quem hospeda desenterrou (e o que cresceu de novo em Alísia)
     for (const r of list) {
+      if (r[0] >= ALISIA_ID0 && this.alisia) { if (!this.nodes.some((n) => n.id === r[0])) this.criaRecurso(r[0] - ALISIA_ID0); continue; }
       if (r[0] < VEIN_ID0 || this.nodes.some((n) => n.id === r[0])) continue;
       const v = this.veins.byId(r[0]);
       if (v && !v.exposed && !v.taken) this.exposeVein(v);
@@ -2119,11 +2227,31 @@ export class Surface implements TargetSource {
     n.drop = undefined;
   }
 
+  /** O que foi colhido em Alísia cresce de novo com o tempo, longe dos olhos de quem está ali. */
+  private cresce(dt: number) {
+    if (!this.colhidos.size || this.game.net?.isGuest) return;
+    for (const [i, t] of this.colhidos) {
+      if (t > dt) { this.colhidos.set(i, t - dt); continue; }
+      const R = RECURSOS_ALISIA[i], p = this.game.player.position, w = this.alisia;
+      if (w && R && Math.hypot(R.x + w.off.x - p.x, R.z + w.off.z - p.z) < 40) { this.colhidos.set(i, 20); continue; }
+      this.colhidos.delete(i);
+      if (w) this.criaRecurso(i);
+    }
+  }
+
   update(dt: number, pullTo: THREE.Vector3, onCollected: (loot: Record<string, number>, node: Target) => void) {
     this.updateWind(dt);
+    this.cresce(dt);
     if (this.def) { this.mood.update(dt); this.updateShadows(dt); this.updateLods(); }
     if (!this.planet) return;
     this.feel.update(dt);
+    if (this.alisia) {
+      this.alisia.update(dt);
+      // dentro da caverna o sol e o céu chegam menos (a lanterna do capacete acende)
+      const L = this.mood.look!, k = this.alisia.luz;
+      this.game.space.light.intensity = L.sunI * (0.3 + 0.7 * k);
+      this.game.space.hemi.intensity = L.hemiI * (0.42 + 0.58 * k);
+    }
     this.flushDigs();
     this.applyFog();
     this.relics.update(dt);
@@ -2136,8 +2264,9 @@ export class Surface implements TargetSource {
         n.object.position.addScaledVector(d.normalize(), Math.min(dist, (4 + dist * 1.2) * dt));
         n.object.rotation.y += dt * 3;
         if (n.occU) n.occU.value = this.lightAt(n.object.position.x, n.object.position.y, n.object.position.z);
-        if (dist < 1.4) { n.dead = true; if (n.vein) this.veins.take(n.vein); onCollected(n.loot, n); }
-      } else if (n.hang) this.swingFruit(n, dt, t);
+        if (dist < 1.4) { n.dead = true; if (n.vein) this.veins.take(n.vein); if (n.ali) this.colhidos.set(n.ali.i, CRESCE); onCollected(n.loot, n); }
+      } else if (n.ali) this.animaRecurso(n, dt, t);
+      else if (n.hang) this.swingFruit(n, dt, t);
       else if (n.drop) this.fallFruit(n, dt);
     }
     this.fruitFx.update(dt);

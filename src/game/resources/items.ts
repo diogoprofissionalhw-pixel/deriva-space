@@ -29,6 +29,10 @@ export const ITEMS: Record<string, ItemDef> = Object.fromEntries([
   I('nucleo', 'Minério do Núcleo', '#ff5edb', 'meteoro', 'Minério raro. Atrai os Vazios.'),
   I('valva', 'Fragmento de valva', '#8f7fc4', 'meteoro', 'Placa da carapaça do Escaravelho-Núcleo: leve e duríssima (material de armadura).'),
   I('fragmento_anel', 'Fragmento do Anel', '#f2f2ff', 'especial', 'Um pedaço de algo que não deveria existir.'),
+  // do mundo vivo de Alísia
+  I('madeira', 'Madeira de âmbar', '#c98a4a', 'meteoro', 'Nó de tronco de Alísia, com seiva acesa correndo nos veios. Solte com a picareta e puxe com o gancho.'),
+  I('pedra', 'Pedra rachada', '#a8a498', 'meteoro', 'Rocha de Alísia com luz nas rachaduras. Leve, dura e um pouco explosiva perto de cristais.'),
+  I('bomba', 'Bomba de pedra', '#4affe0', 'especial', 'Arremesse com um clique: explode ao bater, solta minérios presos e acorda o que dorme. Cuidado com o próprio pé.'),
   // sobrevivência fora da nave (Bancada de Expedição): na mão, clique para usar
   I('tanque_o2', 'Tanque de O₂ básico', '#7fd4ff', 'especial', '+60 s de ar no traje. Clique com ele na mão; é usado sozinho quando o ar acaba.'),
   I('kit_medico', 'Kit médico', '#ff6b7a', 'especial', 'Recupera 40 de saúde. Clique com ele na mão.'),

@@ -1,6 +1,8 @@
 import * as THREE from 'three';
 
-export type PlanetId = 'cinza' | 'hydra' | 'vesper';
+import { alisiaHospedada } from '../resources/alisiaPack';
+
+export type PlanetId = 'cinza' | 'hydra' | 'vesper' | 'alisia';
 
 export interface PlanetDef {
   id: PlanetId;
@@ -66,5 +68,19 @@ export const PLANETS: PlanetDef[] = [
     cavernas: [['cristal', 3], ['nucleo', 3], ['ferro', 1]],
   },
 ];
+
+/**
+ * Alísia: o mundo vivo que o usuário modelou no Blender (ver `alisia/AlisiaWorld.ts`). O mapa é
+ * um só, igual em todo jogo. Só existe quando os arquivos dela estão hospedados (`alisiaPack`).
+ */
+export const ALISIA: PlanetDef = {
+  id: 'alisia', nome: 'Alísia', tipo: 'Mundo vivo das ilhas', descricao: 'Planícies verdes, cavernas de cristal e ilhas que flutuam presas por cipós. O ar é bom. Um dos morros respira.',
+  pos: new THREE.Vector3(9800, -1340, -5200), raio: 1300, cores: ['#6fae4e', '#3f8fd0', '#eaf6ff'], atmosfera: 0xa9d0ee, halo: 0x8fc8ff, haloAltura: 140,
+  gravidade: 8, consumoO2: 0, temperatura: 22, ceu: 0x8fc4ee, neblina: 0xa9d0ee, neblinaDensidade: 0.0007, verEstrelas: false,
+  chao: [0x5d8a3e, 0x79a350, 0x8d8a80], relevo: 6,
+  // nada enterrado: madeira, pedra, cristal e minério ficam presos nas árvores, no campo e nas cavernas
+  minerios: [], cavernas: [],
+};
+if (alisiaHospedada) PLANETS.push(ALISIA);
 
 export const planetById = (id: string) => PLANETS.find((p) => p.id === id);

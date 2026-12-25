@@ -47,6 +47,9 @@ export type Action =
   /** Golpe numa minhoca da morte (parte `id`). */
   | { k: 'whit'; id: number; dmg: number }
   | { k: 'bhit'; id: number; dmg: number }
+  /** Titã de Alísia: golpe na pele num ponto, e a explosão de uma bomba de pedra. */
+  | { k: 'thit'; p: [number, number, number]; dmg: number }
+  | { k: 'bomba'; p: [number, number, number] }
   /** Barulho num ponto (sinalizador do convidado): isca para as minhocas. */
   | { k: 'noise'; x: number; z: number; l: number; t: number }
   /** Picareta (um golpe) ou sugador (o que sugou desde o último envio) em (x, z). */
@@ -223,6 +226,7 @@ export class NetSession {
       case 'belt': g.survival.o2Tanks = Math.min(10, g.survival.o2Tanks + (m.n as number)); g.inventoryUI.refresh(); break;
       case 'toast': g.hud.toast(m.text as string, m.tone as 'info' | 'good' | 'warn' | 'bad'); break;
       case 'dgc': if (this.isGuest && this.connected) g.digging.received((m.c as [number, number, string | null][]) ?? []); break;
+      case 'boom': if (this.isGuest && m.by !== this.id && g.surface.active && Array.isArray(m.p)) g.tita.clarao(v3(m.p as number[])); break;
       case 'eject': {
         if (!this.isGuest) break;
         const c = g.platform.get(m.x as number, m.y as number, m.z as number);
@@ -354,6 +358,17 @@ export class NetSession {
   broadcastEject(c: { x: number; y: number; z: number }, mix: string) { if (this.isHost && this.peers.size) this.send({ t: 'eject', x: c.x, y: c.y, z: c.z, s: mix }); }
 
   /** Aviso na tela de um convidado (o resultado de uma ação dele). */
+  /** Bomba deste jogador explodiu: o convidado pede a quem hospeda, que avisa a sala. */
+  boom(p: [number, number, number]) {
+    if (this.isGuest) this.act({ k: 'bomba', p });
+    else this.send({ t: 'boom', p, by: this.id });
+  }
+
+  /** Quem hospeda: faz `fn` com o inventário de cada convidado e avisa cada um. */
+  eachGuest(fn: () => void, text: string, tone: string) {
+    for (const id of this.members) { this.game.asPlayer(this.invFor(id), fn); this.toastTo(id, text, tone); }
+  }
+
   toastTo(id: string, text: string, tone: string) { this.send({ t: 'toast', to: id, text, tone }); }
 
   private doAct(a: Action, from: string) {
@@ -402,6 +417,16 @@ export class NetSession {
       case 'hit': g.creatures.hitById(a.id, Math.min(62, a.dmg), this.peerWorld(from, 'pos'), from); break;
       case 'whit': g.worms.hitById(a.id, Math.min(62, a.dmg), this.peerWorld(from, 'pos'), from); break;
       case 'bhit': g.boss.hitById(a.id, Math.min(62, a.dmg), this.peerWorld(from, 'pos'), from); break;
+      case 'thit': if (Array.isArray(a.p) && a.p.every(Number.isFinite)) g.tita.golpeDe(v3(a.p), Math.min(62, Math.max(0, +a.dmg || 0))); break;
+      case 'bomba': {
+        if (!g.surface.active || !Array.isArray(a.p) || !a.p.every(Number.isFinite)) break;
+        const p = v3(a.p);
+        if (p.distanceTo(this.peerWorld(from, 'pos')) > 400) break;
+        g.tita.clarao(p);
+        g.tita.impacto(p);
+        this.send({ t: 'boom', p: a.p, by: from });
+        break;
+      }
       case 'noise': g.worms.remoteNoise(+a.x, +a.z, +a.l, +a.t); break;
       case 'scan': { const t = this.findTarget('d', a.id); if (t) g.scanner.complete(t); break; }
       case 'craft': g.crafting.enqueue(a.r, Math.max(1, Math.min(10, Math.trunc(a.n))), who); break;
@@ -450,7 +475,7 @@ export class NetSession {
         if (!n?.stuck || !g.inventory.has('picareta')) break;
         if (this.peerWorld(from, 'pos').distanceTo(n.object.position) > 6) break;
         g.effects.burst(n.object.position.clone().setY(n.object.position.y + 0.4), 0x6a6470, 10, 2, 0.5, 0.18);
-        if (g.surface.chip(n) && n.hookable) this.toastTo(from, `${n.label} solto da rocha: puxe com o gancho`, 'good');
+        if (g.surface.chip(n) && n.hookable) this.toastTo(from, `${n.label} ${n.item === 'madeira' ? 'solta do tronco' : n.item === 'pedra' ? 'solta do chão' : 'solto da rocha'}: puxe com o gancho`, 'good');
         break;
       }
       case 'dgq': if (g.surface.active && Array.isArray(a.ks)) this.send({ t: 'dgc', to: from, c: g.digging.chunksFor(a.ks.map(Number)) }); break;
@@ -482,7 +507,7 @@ export class NetSession {
       surv: [s.energy, s.energyCap, s.oxygen, s.oxygenCap, s.food, s.foodCap, s.powerRatio, s.energyIn, s.energyOut, s.capsuleHealth].map((v) => +v.toFixed(2)),
       iv: this.bagsSnapshot(), q: g.crafting.queues,
       unl: { r: [...g.crafting.unlockedRecipes], m: [...g.crafting.unlockedModules], s: g.crafting.scanProgress },
-      deb: g.descent.inAtmosphere ? [] : g.debris.snapshot(), met: g.descent.inAtmosphere ? [] : g.meteors.snapshot(), nodes: g.surface.active ? g.surface.snapshot() : [], mob: g.surface.active ? g.creatures.snapshot() : [], wm: g.surface.active ? g.worms.snapshot() : [], bs: g.surface.active ? g.boss.snapshot() : null, wh: g.surface.active ? g.worms.holesSnapshot() : null, dg: g.surface.active ? g.surface.digs.snapshot() : null, lt: g.surface.active ? g.surface.relics.lootedIdx() : [], we: g.weather.netState(),
+      deb: g.descent.inAtmosphere ? [] : g.debris.snapshot(), met: g.descent.inAtmosphere ? [] : g.meteors.snapshot(), nodes: g.surface.active ? g.surface.snapshot() : [], mob: g.surface.active ? g.creatures.snapshot() : [], wm: g.surface.active ? g.worms.snapshot() : [], bs: g.surface.active ? g.boss.snapshot() : null, tt: g.surface.active ? g.tita.snapshot() : null, wh: g.surface.active ? g.worms.holesSnapshot() : null, dg: g.surface.active ? g.surface.digs.snapshot() : null, lt: g.surface.active ? g.surface.relics.lootedIdx() : [], we: g.weather.netState(),
       ev: [g.events.phase, +g.events.timer.toFixed(1)], eco: [g.eco.memory, g.eco.objectiveIndex],
       pl: [...this.members],
     };
@@ -546,7 +571,7 @@ export class NetSession {
     if (!g.descent.inAtmosphere) {
       g.debris.mirror(w.deb as Parameters<typeof g.debris.mirror>[0]);
       g.meteors.mirror(w.met as Parameters<typeof g.meteors.mirror>[0]);
-    } else { g.surface.mirror(w.nodes as number[][]); g.creatures.mirror((w.mob as number[][]) ?? []); g.worms.mirror((w.wm as number[][]) ?? [], (w.wh as number[] | null) ?? undefined); g.boss.mirror(w.bs); g.surface.relics.mirrorLooted((w.lt as number[] | undefined) ?? []); g.weather.mirror(w.we as number[] | undefined); }
+    } else { g.surface.mirror(w.nodes as number[][]); g.creatures.mirror((w.mob as number[][]) ?? []); g.worms.mirror((w.wm as number[][]) ?? [], (w.wh as number[] | null) ?? undefined); g.boss.mirror(w.bs); g.tita.mirror(w.tt); g.surface.relics.mirrorLooted((w.lt as number[] | undefined) ?? []); g.weather.mirror(w.we as number[] | undefined); }
     const ev = w.ev as [typeof g.events.phase, number];
     g.events.phase = ev[0];
     g.events.timer = ev[1];

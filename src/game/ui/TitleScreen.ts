@@ -11,6 +11,7 @@ import { Ambience } from './Ambience';
 import { music } from './Music';
 import { TOUCH } from '../core/device';
 import { PLANETS, type PlanetDef } from '../world/planets';
+import { alisiaHospedada, alisiaPack, startAlisiaPack } from '../resources/alisiaPack';
 
 const FEATURES: [icon: string, title: string, text: string][] = [
   ['gancho', 'Pesque destroços', 'Lance o gancho e puxe sucata, cabos e suprimentos.'],
@@ -276,6 +277,13 @@ export function showTitle(game: Game) {
     ambience.stop(900);
     await dark(true, opts.net ? 'Conectando à sala…' : '');
     const slot = opts.slot;
+    if (slot && alisiaHospedada && Save.landedOn(slot) === 'alisia') {
+      // pousado em Alísia: o mundo dela precisa baixar antes de montar o chão
+      const tick = setInterval(() => { curtain.textContent = `Carregando Alísia… ${Math.round(alisiaPack.progresso * 100)}%`; }, 200);
+      await startAlisiaPack();
+      clearInterval(tick);
+      curtain.textContent = '';
+    }
     if (slot) {
       // save danificado ou de outra versão: avisa em vez de abrir um jogo novo no lugar
       let ok: boolean | null;

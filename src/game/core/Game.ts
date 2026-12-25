@@ -51,6 +51,8 @@ import { Surface, type SurfaceGround } from '../world/Surface';
 import { Creatures } from '../world/Creatures';
 import { Worms } from '../world/Worms';
 import { HermitBoss } from '../world/HermitBoss';
+import { AlisiaTita } from '../world/alisia/AlisiaTita';
+import { alisiaPack, startAlisiaPack } from '../resources/alisiaPack';
 import { Weather } from '../world/Weather';
 import { Flares } from '../world/Flares';
 import type { PlanetDef } from '../world/planets';
@@ -78,6 +80,7 @@ const ATMOSPHERE: Record<string, AtmosphereLook> = {
   cinza: { sun: 0xfff2e2, scatter: 0.16, rays: 0.25, density: 0.001, shadow: 0x3e4148, saturation: 1 },
   hydra: { sun: 0xfff1d6, scatter: 0.8, rays: 1.3, density: 0.003, shadow: 0x1f5a7a, saturation: 1.08 },
   vesper: { sun: 0xff5a8a, scatter: 1.3, rays: 0.9, density: 0.004, shadow: 0x3a1a5a, saturation: 1.15 },
+  alisia: { sun: 0xfff0d0, scatter: 0.3, rays: 0.55, density: 0.0008, shadow: 0x4a6a8a, saturation: 1.06 },
 };
 
 export class Game {
@@ -126,6 +129,8 @@ export class Game {
   readonly worms: Worms;
   /** Ermitão-Guardião de Hydra (chefe). */
   readonly boss: HermitBoss;
+  /** Titã de Alísia (o morro que dorme) e as bombas de pedra. */
+  readonly tita: AlisiaTita;
   /** Tempestades na superfície. */
   readonly weather: Weather;
   /** Sinalizadores arremessados (Bancada de Expedição). */
@@ -284,10 +289,12 @@ export class Game {
     this.creatures = new Creatures(this);
     this.worms = new Worms(this);
     this.boss = new HermitBoss(this);
+    this.tita = new AlisiaTita(this);
     this.weather = new Weather(this);
     this.tools.addSource(this.creatures);
     this.tools.addSource(this.worms);
     this.tools.addSource(this.boss);
+    this.tools.addSource(this.tita);
     // sinalizador batendo no chão e queimando: isca para as minhocas
     this.flares.onImpact = (p) => this.worms.noiseAt(p.x, p.z, 1.4, 0.8);
     this.tools.handlers.adaga = (t, w) => this.swingSword(t, w);
@@ -464,6 +471,8 @@ export class Game {
   /** Pouso imediato, sem descida (carregar um jogo pousado ou entrar numa sala já pousada). */
   land(planet: PlanetDef, _instant = true, seed?: number, ground?: SurfaceGround | null) {
     if (!planet || this.surface.active) return;
+    // Alísia só existe depois de baixar o pacote (quem chama espera antes; o convidado tenta de novo a cada estado)
+    if (planet.id === 'alisia' && !alisiaPack.pronto) { void startAlisiaPack(); return; }
     this.enterAtmosphere();
     this.nav.velocity.set(0, 0, 0);
     this.surface.land(planet, ground?.seed ?? seed, ground);
@@ -516,8 +525,9 @@ export class Game {
     const s = this.survival;
     const why = id === 'tanque_o2' ? (s.pressurized ? 'Dentro da película o traje já se recarrega' : s.suitO2 > s.suitO2Max - 2 ? 'O traje está cheio de ar' : '')
       : id === 'kit_medico' ? (s.health >= 99 ? 'Saúde já está cheia' : '')
+      : id === 'bomba' ? (!this.surface.active ? 'Bombas de pedra só fora da nave, num planeta' : this.tita.recarregando ? ' ' : '')
       : id === 'bolsa_termica' ? (s.warmth > 100 ? 'A bolsa térmica ainda está quente' : '') : '';
-    if (why) { this.hud.toast(why, 'info'); return; }
+    if (why) { if (why !== ' ') this.hud.toast(why, 'info'); return; }
     if (!this.inventory.has(id)) return;
     if (this.net?.isGuest) { this.net.act({ k: 'use', id }); return; }
     this.inventory.remove(id);
@@ -567,6 +577,10 @@ export class Game {
         this.tools.viewModel.trigger('throw');
         this.flares.throw(this.player.position.clone().addScaledVector(this.player.forward, 0.6), this.player.forward);
         break;
+      case 'bomba':
+        this.tools.viewModel.trigger('throw');
+        this.tita.arremessa(this.player.position.clone().addScaledVector(this.player.forward, 0.9), this.player.forward);
+        break;
     }
   }
 
@@ -574,6 +588,12 @@ export class Game {
   private swingSword(target: Target | null, weapon: WeaponId = 'adaga') {
     const { dano, alcance } = WEAPONS[weapon];
     if (this.surface.active) this.worms.bump(0.55);
+    if (this.tita.has(target)) {
+      if (target.object.position.distanceTo(this.player.position) - target.radius > alcance) return;
+      this.tita.arma(target, dano);
+      this.effects.shake = Math.max(this.effects.shake, 0.3);
+      return;
+    }
     if (this.boss.has(target)) {
       if (target.object.position.distanceTo(this.player.position) - target.radius > alcance) return;
       if (this.net?.isGuest) { this.net.act({ k: 'bhit', id: target.id!, dmg: dano }); this.effects.burst(target.object.position, 0x7fc4ff, 10, 4, 0.45, 0.28); }
@@ -603,6 +623,12 @@ export class Game {
     if (!holding) return;
     if (this.surface.active) this.worms.bump(0.45);
     if (this.net?.isGuest) {
+      if (this.tita.has(target)) {
+        this.tools.drawBeam(target.object.position, 0xff5078, 0.1);
+        this.mineAcc += dt;
+        if (this.mineAcc > 0.1) { this.tita.arma(target, 30 * this.mineAcc); this.mineAcc = 0; }
+        return;
+      }
       if (this.boss.has(target)) {
         this.tools.drawBeam(target.object.position, 0xff5078, 0.1);
         this.mineAcc += dt;
@@ -628,6 +654,7 @@ export class Game {
     if (this.creatures.has(target)) { this.creatures.damage(target, (powered ? 30 : 12) * dt, this.player.position); return; }
     if (this.worms.has(target)) { this.worms.damage(target, (powered ? 30 : 12) * dt, this.player.position); return; }
     if (this.boss.has(target)) { this.boss.damage(target, (powered ? 30 : 12) * dt, this.player.position); return; }
+    if (this.tita.has(target)) { this.tita.arma(target, (powered ? 30 : 12) * dt); return; }
     if (!target?.mineable) return;
     this.meteors.mine(target as Meteor, dt, powered ? 1 : 0.25, this.player.position, (d) => this.hurtPlayer(d), (id, n) => this.inventory.add(id, n));
   }
@@ -733,7 +760,7 @@ export class Game {
     let k = this.events.phase === 'shower' ? 0.75 : this.events.phase === 'warning' ? 0.3 : 0;
     if (!s.pressurized) k = Math.max(k, s.suitO2 < 15 ? 1 : 0.35);
     if (s.health < 35) k = Math.max(k, 0.9);
-    if (this.surface.active) k = Math.max(k, this.creatures.threat, this.worms.threat, this.boss.threat, this.weather.k * this.weather.exposure * 0.6);
+    if (this.surface.active) k = Math.max(k, this.creatures.threat, this.worms.threat, this.boss.threat, this.tita.threat, this.weather.k * this.weather.exposure * 0.6);
     return k;
   }
 
@@ -896,7 +923,7 @@ export class Game {
     this.ramp.update(dt, !!this.surface.planet);
     if (this.descent.inAtmosphere) {
       this.surface.update(dt, this.tools.hand, (loot, node) => this.asPlayer(this.net?.ownerInv(node) ?? null, () => { for (const [id, n] of Object.entries(loot)) this.inventory.add(id, n); }));
-      if (this.surface.active) { this.creatures.update(dt); this.worms.update(dt); this.boss.update(dt); }
+      if (this.surface.active) { this.creatures.update(dt); this.worms.update(dt); this.boss.update(dt); this.tita.update(dt); }
     } else {
       this.nets.update();
       this.debris.update(dt, this.tools.hand, (p) => {
@@ -930,7 +957,8 @@ export class Game {
       dark = Math.max(1 - this.surface.lightAt(c.x, c.y, c.z) - ship * 0.42, 0);
     }
     this.lampK += (dark - this.lampK) * Math.min(1, dt * 2.5);
-    this.lamp.intensity = this.lampK * 20;
+    // a rocha de Alísia é clara e as cavernas de lá têm luz própria: lanterna fraca
+    this.lamp.intensity = this.lampK * (this.surface.alisia ? 5 : 20);
   }
 
   /** Passo do convidado: só o próprio jogador é simulado; o mundo vem da rede. */
@@ -946,7 +974,7 @@ export class Game {
     this.survival.update(dt);
     this.film.update(this.time, this.survival.oxygen);
     this.ramp.update(dt, !!this.surface.planet);
-    if (this.surface.active) { this.surface.update(dt, this.tools.hand, () => {}); this.creatures.guestUpdate(dt); this.worms.guestUpdate(dt); this.boss.guestUpdate(dt); }
+    if (this.surface.active) { this.surface.update(dt, this.tools.hand, () => {}); this.creatures.guestUpdate(dt); this.worms.guestUpdate(dt); this.boss.guestUpdate(dt); this.tita.update(dt); }
     this.weather.guestUpdate(dt);
     this.flares.update(dt, this.time);
     this.effects.update(dt);

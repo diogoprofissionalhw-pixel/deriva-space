@@ -52,6 +52,8 @@ interface SaveData {
   digs?: DigMarks;
   /** Veios de minério já tirados, por planeta (casas da grade do mapa). */
   veins?: Record<string, string[]>;
+  /** Recursos de Alísia já colhidos: [índice, segundos até crescer de novo]. */
+  alisia?: [number, number][];
   /** Inventário de cada convidado do jogo em grupo, pelo nome (quem hospeda guarda). */
   players?: Record<string, Record<string, number>>;
   cells: { x: number; y: number; z: number; type: ModuleId; hp: number; store?: { kind: string; loot: Record<string, number> }[]; chest?: ChestSlot[]; sed?: SedMix }[];
@@ -212,6 +214,7 @@ export const Save = {
       worms: g.worms.marks,
       digs: g.surface.digs.save(),
       veins: g.surface.veins.save(),
+      ...(g.surface.colhidos.size ? { alisia: [...g.surface.colhidos].map(([i, t]) => [i, Math.ceil(t)] as [number, number]) } : {}),
       ...(g.bags.size ? { players: Object.fromEntries([...g.bags].map(([k, inv]) => [k, { ...inv.items }])) } : {}),
       cells: [...g.platform.cells.values()].map((c) => ({ x: c.x, y: c.y, z: c.z, type: c.type, hp: c.hp, ...(c.store?.length ? { store: c.store } : {}), ...(usedSlots(c.chest) ? { chest: c.chest } : {}), ...(c.sed && Object.keys(c.sed).length ? { sed: c.sed } : {}) })),
       survival: Object.fromEntries(SURVIVAL_KEYS.map((k) => [k, s[k]])),
@@ -245,6 +248,11 @@ export const Save = {
     // jogo novo que não coube na lista: não deixa dados perdidos para trás
     try { localStorage.removeItem(dataKey(id)); } catch { /* sem armazenamento */ }
     return false;
+  },
+
+  /** Planeta em que o jogo `id` está pousado (para baixar o mundo antes de abrir). */
+  landedOn(id: string): string | null {
+    try { return (JSON.parse(localStorage.getItem(dataKey(id)) ?? 'null') as Partial<SaveData> | null)?.platform?.landed ?? null; } catch { return null; }
   },
 
   /** Carrega o jogo `id`. Falso (sem mexer no jogo) se não existe, está danificado ou é de outra versão. */
@@ -292,11 +300,17 @@ export const Save = {
     g.worms.marks = data.worms && typeof data.worms === 'object' ? data.worms : {};
     g.surface.digs.load(data.digs);
     g.surface.veins.load(data.veins);
+    g.surface.colhidos.clear();
+    if (Array.isArray(data.alisia)) for (const [i, t] of data.alisia) if (Number.isFinite(i) && Number.isFinite(t)) g.surface.colhidos.set(i, t);
     // pousado: o chão é montado depois das peças (a área plana cobre a plataforma inteira)
     if (landed) g.land(landed, true, undefined, ground);
+    // o planeta não existe ou não carregou (Alísia sem internet): a nave fica no espaço, perto dele
+    const solta = !!data.platform?.landed && !g.surface.active && !!g.descent.spacePos;
+    if (solta) { g.platform.group.position.copy(g.descent.spacePos!); g.platform.group.updateMatrixWorld(true); }
     g.nav.cruise = data.cruise ?? 0;
     g.player.position.fromArray(data.player.pos);
     g.player.velocity.set(0, 0, 0);
+    if (solta) { const f = g.freeFloorNear(0, 0, 1); if (f) g.player.placeAt(g.platform.floorTop(f)); }
     g.player.yaw = data.player.yaw;
     g.player.pitch = data.player.pitch;
     g.inventory.items = { ...data.inventory };

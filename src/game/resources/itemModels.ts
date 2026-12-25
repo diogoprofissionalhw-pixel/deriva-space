@@ -7,6 +7,7 @@ import { packFruit } from './vesperPack';
 import { VESPER_FRUITS } from './vesperFruits';
 import { detailedItem } from './detailModels';
 import { armorItem } from './armorModels';
+import { alisiaItem } from './alisiaModels';
 
 /**
  * Modelos 3D simples de cada item. O mesmo modelo é usado no ícone do
@@ -82,7 +83,9 @@ export function buildItemModel(id: string): THREE.Group {
   // modelos detalhados (sucata, painel, destroço, tanques de O₂: ver `detailModels.ts`)
   const det = detailedItem(id) ?? armorItem(id);
   if (det) return det;
+  const ali = alisiaItem(id);
   const g = new THREE.Group();
+  if (ali) { g.add(ali); return g; }
   const steel = std('steel', 0xb7c1cc, 0.55, 0.38);
   const steelDark = std('steelDark', 0x7c8894, 0.5, 0.45);
   const rust = std('rust', 0x9a6a48, 0.3, 0.7);

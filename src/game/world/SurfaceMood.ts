@@ -57,6 +57,13 @@ export const LOOKS: Record<PlanetId, Look> = {
     sun: [60, 24], sunColor: 0xff6a50, sunI: 2.8, sunSize: 0,
     hemiSky: 0x8c5cb8, hemiGround: 0x341c40, hemiI: 2.3, fillColor: 0x9a5aff, fillI: 0.35, ring: 0.5,
   },
+  // dia claro: a mesma luz, céu e neblina do visor do usuário
+  alisia: {
+    zenith: 0x3f86cc, horizon: 0xa9d0ee, zAlpha: 1, hAlpha: 1,
+    fog: 0xa9d0ee, density: 0.0007, mist: 0, mistFall: 4, mistBase: -2,
+    sun: [33.7, 42.9], sunColor: 0xffeed0, sunI: 3, sunSize: 0,
+    hemiSky: 0xcfe6ff, hemiGround: 0x7a8a5a, hemiI: 2, fillColor: 0xffffff, fillI: 0, ring: 0,
+  },
 };
 
 /**
@@ -226,7 +233,8 @@ export class SurfaceMood {
     if (L.clouds) { u.uNoise.value = softTexture(); sp.nebula.visible = false; }
     u.uUseMap.value = painted ? 1 : 0;
     u.uMap.value = painted ? vesperPack.sky : null;
-    this.ring.visible = !painted;
+    this.ring.visible = !painted && p.id !== 'alisia';
+    if (p.id === 'alisia') sp.nebula.visible = false;
     if (painted) {
       // o céu do pacote já tem o eclipse, o anel e os planetas; a luz vem do HDR
       if (vesperPack.env) {

@@ -1,5 +1,6 @@
 import * as THREE from 'three';
 import { vesperPack } from '../resources/vesperPack';
+import { alisiaPack, startAlisiaPack } from '../resources/alisiaPack';
 import type { Game } from '../core/Game';
 import { planetById, type PlanetDef } from './planets';
 import { surfaceAltitude } from './Globe';
@@ -178,7 +179,11 @@ export class Descent {
     if (this.fx < CLEAR) this.entryFx(); else this.overlayOff();
     if (this.phase === 'entry') {
       this.plunge(dt);
-      if (this.fx >= COVER) this.swap();
+      if (this.fx >= COVER) {
+        if (this.pronto()) this.swap();
+        else if (alisiaPack.falhou) this.desiste();
+        else this.fx = COVER; // a nuvem segura a tela até o mundo chegar
+      }
       return;
     }
     // pouso automático
@@ -196,6 +201,23 @@ export class Descent {
     this.sinkRate = this.t < LAND_TIME ? ((L.y0 - L.yEnd) * this.dh(s)) / LAND_TIME : 0;
     this.landingFx(dt);
     if (s >= 1) this.touchdown();
+  }
+
+  /** O mundo de Alísia é baixado: já chegou? (os outros são feitos na hora) Escreve o andamento na nuvem. */
+  private pronto() {
+    if (this.planet?.id !== 'alisia' || alisiaPack.pronto) { this.overlay.textContent = ''; return true; }
+    if (!alisiaPack.falhou) void startAlisiaPack();
+    this.overlay.textContent = `Atravessando as nuvens de Alísia… ${Math.round(alisiaPack.progresso * 100)}%`;
+    return false;
+  }
+
+  /** O mundo não baixou (sem internet?): a plataforma sobe de volta. */
+  private desiste() {
+    const g = this.game, sp = this.spacePos;
+    this.reset();
+    if (sp) g.nav.moveTo(sp, 0);
+    g.nav.velocity.set(0, 0, 0);
+    g.hud.toast('Não deu para pousar em Alísia: o mundo não carregou. Confira a internet e tente de novo.', 'bad', 8000);
   }
 
   /** Derivada da curva de pouso (para a velocidade no HUD). */
@@ -336,7 +358,7 @@ export class Descent {
 
   private guestSwap() {
     const s = this.prep;
-    if (!s || !this.planet) return;
+    if (!s || !this.planet || !this.pronto()) return;
     this.game.enterAtmosphere();
     this.game.surface.prepare(this.planet, this.seed, s.gy, new THREE.Vector3(s.o[0], 0, s.o[1]), false, s.a);
     this.swapped = true;
@@ -377,7 +399,7 @@ export class Descent {
     this.game.effects.shake = Math.max(this.game.effects.shake, 0.3 + plasma * 0.8);
   }
 
-  private overlayOff() { this.overlay.style.display = 'none'; }
+  private overlayOff() { this.overlay.style.display = 'none'; this.overlay.textContent = ''; }
 
   /**
    * Nuvens (só em planeta com ar) no céu, acima da plataforma: ela acabou de
@@ -390,7 +412,7 @@ export class Descent {
     // Hydra fica sem nuvens: o céu de aurora é limpo (pedido do plano Hydra 2.0)
     // nem Cinza (o céu nublado dela já tem as nuvens, que andam com o vento)
     // nem Vesper com o céu do pacote do Blender (as nuvens cinza destoavam do céu pintado)
-    if (!p || p.atmosfera === null || p.id === 'hydra' || p.id === 'cinza' || (p.id === 'vesper' && vesperPack.sky)) return;
+    if (!p || p.atmosfera === null || p.id === 'hydra' || p.id === 'cinza' || p.id === 'alisia' || (p.id === 'vesper' && vesperPack.sky)) return;
     const gp = g.platform.group.position;
     const base = g.surface.baseHeight(gp.x, gp.z);
     const color = new THREE.Color(p.neblina).lerp(new THREE.Color(0xffffff), 0.6);

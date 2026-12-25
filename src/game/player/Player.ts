@@ -58,6 +58,8 @@ export class Player {
   push = new THREE.Vector3();
   /** Velocidade (m/s, para baixo) com que tocou o chão neste passo; 0 se não pousou agora. */
   impact = 0;
+  /** Chão logo abaixo dos pés (até 0,35 m): descer ladeira e degrau sem quicar (só Alísia liga). */
+  snap: ((feet: THREE.Vector3) => number) | null = null;
   /** Câmera abaixada por um pouso pesado (m); volta sozinha. */
   private dip = 0;
   private bob = 0;
@@ -129,6 +131,10 @@ export class Player {
     this.position.add(headC.sub(before));
     if (headUp !== -Infinity && headUp < -0.5 && this.velocity.y > 0) this.velocity.y = 0; // bateu a cabeça
     this.grounded = up > 0.6;
+    if (this.snap && wasGrounded && !this.grounded && this.velocity.y <= 0) {
+      const f = this.feet, h = f.y - this.snap(f);
+      if (h > 0 && h < 0.35) { this.position.y -= h; this.grounded = true; }
+    }
     if (this.grounded && !wasGrounded && fallV > 0) this.impact = fallV;
     if (this.grounded && this.velocity.y < 0) this.velocity.y = 0;
 

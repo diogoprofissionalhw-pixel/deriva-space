@@ -2,6 +2,7 @@ import * as THREE from 'three';
 import type { Game } from '../core/Game';
 import { Menu } from './Menu';
 import { PLANETS, type PlanetDef } from '../world/planets';
+import { alisiaPack, startAlisiaPack } from '../resources/alisiaPack';
 import { REGIONS } from '../world/regions';
 import { aboveAtmosphere, planetSeed } from '../world/Descent';
 
@@ -70,6 +71,14 @@ function caveMouth(g: Game): Pose | null {
   return { pos: ground(g, x, z), yaw: yawTo(x, z, m.x, m.z), pitch: rad(-24) };
 }
 
+/** Ponto do mapa de Alísia (x, y do Blender) olhando para outro; `alto` = altura de onde procurar o chão. */
+function alisia(g: Game, a: [number, number], b: [number, number], alto: number, pitch: number): Pose | null {
+  const w = g.surface.alisia;
+  if (!w) return null;
+  const x = a[0] + w.off.x, z = -a[1] + w.off.z;
+  return { pos: new THREE.Vector3(x, w.chao(x, z, w.off.y + alto), z), yaw: yawTo(x, z, b[0] + w.off.x, -b[1] + w.off.z), pitch: rad(pitch) };
+}
+
 const planet = (id: string) => PLANETS.find((p) => p.id === id)!;
 
 function buildDests(): Dest[] {
@@ -99,13 +108,25 @@ function buildDests(): Dest[] {
     vesper: { id: 'bosque', titulo: 'Bosque de cogumelos', dica: 'A floresta de Vesper', ang: 200, dist: 30, pitch: -8, face: 'fora' },
   };
   for (const p of PLANETS) {
-    const v = vistas[p.id]!;
+    const v = vistas[p.id];
     out.push({ id: `${p.id}-pouso`, grupo: p.nome, titulo: 'Campo do pouso', dica: 'Ao lado da plataforma, olhando para o horizonte', icone: '🏜️', onde: 'chao', planet: p, pose: (g) => around(g, 14, 0, 'fora', -5) });
     out.push({ id: `${p.id}-nave`, grupo: p.nome, titulo: 'Nave vista de fora', dica: 'A plataforma pousada, com a película azul', icone: '🚀', onde: 'chao', planet: p, pose: (g) => around(g, 28, 180, 'nave', -5) });
     out.push({ id: `${p.id}-ceu`, grupo: p.nome, titulo: 'Céu', dica: 'Olhando para cima: sol, aurora, eclipse, planetas', icone: '🌠', onde: 'chao', planet: p, pose: (g) => around(g, 20, 270, 'fora', 25) });
+    if (!v) continue;
     out.push({ id: `${p.id}-${v.id}`, grupo: p.nome, titulo: v.titulo, dica: v.dica, icone: '🏔️', onde: 'chao', planet: p, pose: (g) => around(g, v.dist, v.ang, v.face, v.pitch) });
     out.push({ id: `${p.id}-caverna`, grupo: p.nome, titulo: 'Boca da caverna', dica: 'A primeira caverna do mapa (escondida de propósito no jogo)', icone: '🕳️', onde: 'chao', planet: p, pose: caveMouth });
   }
+  const al = PLANETS.find((p) => p.id === 'alisia');
+  if (al) for (const [id, titulo, dica, icone, a, b, alto, pitch] of [
+    ['caverna', 'Caverna do cristal', 'Dentro do morro, com os cristais e os minérios', '💎', [-184, -40], [-186, -100], 30, 4],
+    ['subida', 'Subida das ilhas', 'O caminho por dentro do morro que leva às pontes', '🧗', [131, 206], [132, 243], 30, 6],
+    ['ilha-a', 'Ilha A', 'A ilha mais alta, no fim das pontes', '🏝️', [20, -262], [-20, -215], 1e4, -4],
+    ['ilha-b', 'Ilha B', 'A primeira ilha depois da subida', '🏝️', [-20, 246], [-60, 230], 1e4, -4],
+    ['ilha-c', 'Ilha C', 'A ilha das cachoeiras', '🏝️', [-225, 50], [-245, 60], 1e4, -4],
+    ['lago', 'Lago', 'O lago com o reflexo das ilhas', '🏞️', [-80, 186], [-38, 240], 30, 2],
+    ['tita', 'Titã', 'O morro que dorme (só uma bomba acorda)', '⛰️', [-150, 160], [-222, 232], 30, 10],
+  ] as [string, string, string, string, [number, number], [number, number], number, number][])
+    out.push({ id: `alisia-${id}`, grupo: al.nome, titulo, dica, icone, onde: 'chao', planet: al, pose: (g) => alisia(g, a, b, alto, pitch) });
   const hydra = planet('hydra');
   out.push({
     id: 'hydra-nave-caida', grupo: hydra.nome, titulo: 'Nave caída', dica: 'O cargueiro de Hydra, aberto por dentro', icone: '🚢', onde: 'chao', planet: hydra,
@@ -203,6 +224,13 @@ export class TestLab extends Menu {
         g.takeoff();
         await this.until(() => !g.transitioning && !s.active, 8000);
         await wait(300);
+      }
+      if (p.id === 'alisia' && !alisiaPack.pronto) {
+        this.progress = 'baixando Alísia…';
+        this.render();
+        await startAlisiaPack();
+        this.progress = '';
+        if (!alisiaPack.pronto) throw new Error('o mundo não carregou');
       }
       if (!s.active) {
         g.land(p, true, planetSeed(g.worldSeed, p.id));
