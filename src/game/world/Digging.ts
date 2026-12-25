@@ -42,7 +42,7 @@ export const isDigTool = (id: string | null | undefined): id is DigTool => id ==
 export type SedMix = Record<string, number>;
 
 /** Cor dos sedimentos de cada mundo (geoides ejetados, terra no vidro e no fosso). */
-const SED_COLOR: Record<string, number> = { cinza: 0x8e8a84, hydra: 0x9fd2ee, vesper: 0x8e5ad6 };
+const SED_COLOR: Record<string, number> = { cinza: 0x8e8a84, hydra: 0x9fd2ee, vesper: 0x8e5ad6, alisia: 0x7a5a38 };
 export function sedColor(planet: string): number {
   return SED_COLOR[planet] ?? planetById(planet)?.chao[1] ?? 0x8a6d4f;
 }
@@ -223,14 +223,15 @@ export class Digging {
   /** Golpe de picareta num minério preso (quem hospeda solta; o convidado pede). */
   private chipOre(t: Target) {
     const g = this.game, item = Object.keys(t.loot)[0] ?? 'ferro';
-    const at = t.object.position.clone().setY(t.object.position.y + 0.4);
+    const at = t.object.position.clone();
+    if (g.surface.alisia) at.lerp(g.player.position, 0.15); else at.y += 0.4;
     g.effects.burst(at, new THREE.Color(ITEMS[item]?.cor ?? '#c9b8a8').getHex(), 16, 2.6, 0.5, 0.2);
     g.effects.burst(at, 0x6a6470, 10, 2, 0.5, 0.18);
     this.sound.pick();
     this.sound.clink();
     g.worms?.bump(0.3);
     if (g.net?.isGuest) { if (t.id !== undefined) g.net.act({ k: 'chip', id: t.id }); return; }
-    if (this.game.surface.chip(t as Parameters<typeof this.game.surface.chip>[0]) && t.hookable) g.hud.toast(`${t.label} solto da rocha: puxe com o gancho`, 'good');
+    if (this.game.surface.chip(t as Parameters<typeof this.game.surface.chip>[0]) && t.hookable) g.hud.toast(`${t.label} ${item === 'madeira' ? 'solta do tronco' : item === 'pedra' ? 'solta do chão' : 'solto da rocha'}: puxe com o gancho`, 'good');
   }
 
   /** Dica para quem mira um minério preso sem a picareta na mão. */
@@ -238,7 +239,7 @@ export class Digging {
     const g = this.game;
     if (!g.surface.active) return '';
     const t = this.oreInSight(5);
-    return t ? `${t.label} preso na rocha · solte com a <b>Picareta</b>` : '';
+    return t ? `${t.label} ${t.loot.madeira ? 'presa no tronco' : t.loot.pedra ? 'presa no chão' : 'preso na rocha'} · solte com a <b>Picareta</b>` : '';
   }
 
   /** Um veio ficou à mostra (todos veem; avisa quem está perto). */

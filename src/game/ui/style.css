@@ -444,7 +444,7 @@ body.title-mode .menu-btn, body.title-mode .paused-hint { display: none !importa
 .altimeter.landing b { color: #ffb020; }
 
 /* entrada na atmosfera: plasma nas bordas e clarão de névoa */
-.atm-entry { position: fixed; inset: 0; z-index: 1; pointer-events: none; display: none; --plasma: 0; --haze: 0; --haze-color: #ffffff; }
+.atm-entry { color: #1d3a52; font-size: 15px; letter-spacing: 0.06em; text-align: center; padding-top: 46vh; box-sizing: border-box; position: fixed; inset: 0; z-index: 1; pointer-events: none; display: none; --plasma: 0; --haze: 0; --haze-color: #ffffff; }
 .atm-entry::before { content: ''; position: absolute; inset: -2%; opacity: var(--plasma); background: radial-gradient(ellipse at 50% 55%, transparent 28%, rgba(255,110,30,0.35) 56%, rgba(255,180,80,0.85) 80%, rgba(255,245,220,1) 100%); animation: atmFlicker .08s infinite alternate; }
 .atm-entry::after { content: ''; position: absolute; inset: 0; opacity: var(--haze);
   background:

@@ -32,6 +32,8 @@ interface Feel {
 
 const FEEL: Partial<Record<PlanetId, Feel>> = {
   hydra: { jump: 1.5, deep: 0.85, slide: 32, hurtAt: 11, prints: true },
+  // Alísia: pulo de 1,6 m; cair de uma ilha machuca (na água, ver `AlisiaWorld`)
+  alisia: { jump: 1.6, deep: 1, slide: 90, hurtAt: 13.5, prints: false },
   // areia: só deixa pegadas, que o vento apaga
   cinza: { jump: 0, deep: 1, slide: 90, hurtAt: Infinity, prints: true, printColor: 0x3f4044, printLife: 30, printsOnly: true },
 };
@@ -152,7 +154,7 @@ export class SurfaceFeel {
       pl.kick(Math.min(0.5, (v - THUD) * (soft ? 0.03 : 0.07)));
       g.effects.shake = Math.max(g.effects.shake, Math.min(1.2, (v - THUD) * (soft ? 0.05 : 0.14)));
       const hurt = soft ? f.softHurtAt! : f.hurtAt;
-      if (v > hurt) g.hurtPlayer(Math.round((v - hurt) * 7), 'Queda', false);
+      if (v > hurt && !s.alisia?.naAgua) g.hurtPlayer(Math.round((v - hurt) * 7), 'Queda', false);
       if (soft && f.softBounce) { pl.velocity.y = v * f.softBounce; pl.grounded = false; }
     }
 

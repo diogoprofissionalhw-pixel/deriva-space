@@ -3,6 +3,7 @@ import { Game } from './core/Game';
 import { loadModels } from './resources/models';
 import { startVesperPack } from './resources/vesperPack';
 import { startTecPack } from './resources/tecPack';
+import { startAlisiaPack } from './resources/alisiaPack';
 import { playOpening } from './ui/Opening';
 import { config } from './core/Settings';
 import { showTitle } from './ui/TitleScreen';
@@ -35,5 +36,5 @@ export function startDeriva(app: HTMLElement) {
   const vesper = startVesperPack();
   const tec = startTecPack();
   // no teste direto de um planeta, espera os pacotes (os baús das naves de Hydra saem dele)
-  void Promise.all([models, q.get('teste') === 'vesper' ? vesper : undefined, q.has('teste') ? tec : undefined, skipOpening ? undefined : playOpening()]).finally(() => boot(app));
+  void Promise.all([models, q.get('teste') === 'vesper' ? vesper : undefined, q.has('teste') ? tec : undefined, q.get('teste') === 'alisia' ? startAlisiaPack() : undefined, skipOpening ? undefined : playOpening()]).finally(() => boot(app));
 }

@@ -40,7 +40,7 @@ export const TOOL_ORDER: ToolId[] = ['gancho', 'martelo', 'adaga', 'laser', 'sca
 const ALWAYS: ToolId[] = ['martelo'];
 export { HOTBAR_SIZE };
 /** Itens que se usam com um clique quando estão na mão. */
-const USABLE = new Set(['tanque_o2', 'kit_medico', 'sinalizador', 'bolsa_termica']);
+const USABLE = new Set(['tanque_o2', 'kit_medico', 'sinalizador', 'bolsa_termica', 'bomba']);
 
 export interface Slot { kind: 'tool' | 'item'; id: string }
 

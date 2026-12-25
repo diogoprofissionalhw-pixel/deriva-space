@@ -12,6 +12,8 @@ export interface MotesLook { a: number; b: number; size: number; speed: number; 
 const LOOKS: Record<string, MotesLook> = {
   vesper: { a: 0x3fffd8, b: 0xff6ae6, size: 0.13, speed: 0.25, glow: 2.4, rise: 0.06 },
   cinza: { a: 0xc4c5c8, b: 0x8e8f94, size: 0.035, speed: 1.4, glow: 0.4, rise: -0.15, wind: [WIND_DIR.x * 6.5, WIND_DIR.z * 6.5] },
+  // pólen dourado e sementes claras boiando
+  alisia: { a: 0xfff2b8, b: 0xe4ffd8, size: 0.05, speed: 0.35, glow: 0.8, rise: 0.05, wind: [0.6, 0.35] },
   hydra: { a: 0xe8f6ff, b: 0x9fdcff, size: 0.07, speed: 0.4, glow: 1.8, rise: -0.12 },
 };
 

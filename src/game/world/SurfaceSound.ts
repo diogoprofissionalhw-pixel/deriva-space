@@ -63,6 +63,10 @@ export class SurfaceSound {
     } else if (planet === 'vesper') {
       f.type = 'bandpass'; f.frequency.value = 3200; f.Q.value = 1.2; g.gain.value = 0.02;
       lfo.frequency.value = 6.5; lfoG.gain.value = 0.012; lfo.connect(lfoG).connect(g.gain);
+    } else if (planet === 'alisia') {
+      // brisa mansa nas folhas
+      f.type = 'bandpass'; f.frequency.value = 900; f.Q.value = 0.7; g.gain.value = 0.022;
+      lfo.frequency.value = 0.11; lfoG.gain.value = 420; lfo.connect(lfoG).connect(f.frequency);
     } else {
       f.type = 'bandpass'; f.frequency.value = 380; f.Q.value = 1.6; g.gain.value = 0.1;
       lfo.frequency.value = 0.07; lfoG.gain.value = 210; lfo.connect(lfoG).connect(f.frequency);
@@ -76,7 +80,7 @@ export class SurfaceSound {
     const dl = ctx.createBiquadFilter();
     dl.type = 'lowpass'; dl.frequency.value = 160;
     const dg = ctx.createGain();
-    dg.gain.value = 0.035;
+    dg.gain.value = planet === 'alisia' ? 0 : 0.035;
     drone.connect(dl).connect(dg).connect(master);
     drone.start();
 
@@ -135,7 +139,7 @@ export class SurfaceSound {
     this.master.gain.setTargetAtTime(this.volume, ctx.currentTime, 0.5);
     this.callTimer -= dt;
     if (this.callTimer <= 0) {
-      this.callTimer = 14 + Math.random() * 22;
+      this.callTimer = this.planet === 'alisia' ? 3 + Math.random() * 7 : 14 + Math.random() * 22;
       this.call();
     }
   }
@@ -161,7 +165,23 @@ export class SurfaceSound {
     const t = ctx.currentTime, pan = Math.random() * 1.8 - 0.9;
     const out = this.out(pan, 0.55);
     if (!out) return;
-    if (this.planet === 'hydra') {
+    if (this.planet === 'alisia') {
+      // pássaro: frase de assobios curtos, cada vez uma melodia
+      const base = 1500 + Math.random() * 1500, n = 2 + Math.floor(Math.random() * 5), vol = 0.05 + Math.random() * 0.05;
+      let ti = t;
+      for (let i = 0; i < n; i++) {
+        const d = 0.07 + Math.random() * 0.14, f0 = base * (0.8 + Math.random() * 0.5), o = ctx.createOscillator(), e = ctx.createGain();
+        o.type = 'sine';
+        o.frequency.setValueAtTime(f0, ti);
+        o.frequency.exponentialRampToValueAtTime(f0 * (0.75 + Math.random() * 0.6), ti + d);
+        e.gain.setValueAtTime(0.0001, ti);
+        e.gain.exponentialRampToValueAtTime(vol, ti + 0.02);
+        e.gain.exponentialRampToValueAtTime(0.0001, ti + d);
+        o.connect(e).connect(out);
+        o.start(ti); o.stop(ti + d + 0.02);
+        ti += d + 0.03 + Math.random() * 0.12;
+      }
+    } else if (this.planet === 'hydra') {
       const o = ctx.createOscillator();
       o.type = 'sine';
       const f0 = 230 + Math.random() * 80;

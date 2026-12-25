@@ -1,7 +1,10 @@
 import * as THREE from 'three';
+import { mergeGeometries } from 'three/examples/jsm/utils/BufferGeometryUtils.js';
 import { vesperPack } from '../resources/vesperPack';
 import { buildHydraBelt, buildHydraBeltBand, BELT_OUT } from './hydraBelt';
 import { PLANETS, type PlanetDef } from './planets';
+import { startAlisiaPack } from '../resources/alisiaPack';
+import { arquipelago, ilhaPartes, nuvensGlobo } from './alisia/globo';
 import { hullPanel, wreckMat, WRECK_COLORS } from './wrecks';
 
 /**
@@ -42,8 +45,8 @@ const terrains = new Map<string, Terrain>();
 function terrain(p: PlanetDef): Terrain {
   let t = terrains.get(p.id);
   if (t) return t;
-  const seed = p.id === 'cinza' ? 11 : p.id === 'hydra' ? 23 : 37;
-  const extra = p.id === 'hydra' ? [0x6fa8cc] : p.id === 'vesper' ? [0x1fb8a8, 0xff6ae6] : [];
+  const seed = p.id === 'cinza' ? 11 : p.id === 'hydra' ? 23 : p.id === 'alisia' ? 53 : 37;
+  const extra = p.id === 'hydra' ? [0x6fa8cc] : p.id === 'vesper' ? [0x1fb8a8, 0xff6ae6] : p.id === 'alisia' ? [0x2f7fc4, 0x55b4dc, 0xd8c890, 0x2f6a34] : [];
   t = { n: makeNoise3(seed), pal: [...p.chao, ...extra].map((c) => new THREE.Color(c)) };
   terrains.set(p.id, t);
   return t;
@@ -67,12 +70,25 @@ export function planetHeight(p: PlanetDef, d: THREE.Vector3, fine = 0): number {
   } else if (p.id === 'hydra') {
     const ridge = 1 - Math.abs(n(x / 180, y / 180, z / 180));
     h = n(x / 320 + 4, y / 320, z / 320) * rel * 1.6 + ridge ** 4 * rel * 2.2 - rel * 0.6;
+  } else if (p.id === 'alisia') {
+    // planície ondulada, morros redondos e a água toda no mesmo nível (rios largos e lagos)
+    const { rio, terra } = alisiaAgua(n, x, y, z), serra = Math.max(0, n(x / 190 - 9, y / 190, z / 190) - 0.22);
+    h = terra * rel * 1.6 + n(x / 85 + 7, y / 85, z / 85) * rel * 0.5 + serra * rel * 14;
+    h = THREE.MathUtils.lerp(-AGUA - 0.5, h + rel * 0.5, rio);
+    if (h <= -AGUA + 0.6) return -AGUA;
   } else {
     h = n(x / 260, y / 260, z / 260) * rel * 2.6 + n(x / 85 + 7, y / 85, z / 85) * rel;
   }
   if (fine > 0 && p.id === 'cinza') h += n(x / 30 + 31, y / 30, z / 60, 2) * 0.2 * rel * fine;
   else if (fine > 0) h += (n(x / 30 + 31, y / 30, z / 30, 2) * 0.55 + n(x / 11 + 57, y / 11, z / 11, 2) * 0.2) * rel * fine;
   return h;
+}
+
+/** Nível da água de Alísia no globo (m abaixo do raio) e onde ela passa: `rio` 0 = leito, 1 = terra firme. */
+const AGUA = 3.4;
+function alisiaAgua(n: Terrain['n'], x: number, y: number, z: number) {
+  const curva = Math.abs(n(x / 520 + 40, y / 520, z / 520, 2)), terra = n(x / 380, y / 380, z / 380, 2);
+  return { terra, rio: Math.min(THREE.MathUtils.smoothstep(curva, 0.022, 0.075), THREE.MathUtils.smoothstep(terra, -0.46, -0.3)) };
 }
 
 const _d = new THREE.Vector3();
@@ -96,6 +112,14 @@ function paint(p: PlanetDef, d: THREE.Vector3, h: number, out: THREE.Color) {
     // manchas de mata luminosa
     const m = t.n(x / 140 + 77, y / 140, z / 140, 2);
     if (m > 0.16) out.lerp(m > 0.3 ? pal[4] : pal[3], Math.min(0.5, (m - 0.16) * 3));
+  } else if (p.id === 'alisia') {
+    if (h <= -AGUA + 0.01) { out.copy(pal[3]).lerp(pal[4], 0.5 + 0.5 * t.n(x / 60, y / 60, z / 60, 2)); return; }
+    // mata fechada em manchas, pedra nos morros e areia na beira d'água
+    const m = t.n(x / 150 + 77, y / 150, z / 150, 2);
+    out.copy(pal[1]).lerp(pal[0], 0.5 + 0.5 * t.n(x / 55, y / 55, z / 55, 2));
+    if (m > 0.05) out.lerp(pal[6], Math.min(0.75, (m - 0.05) * 4));
+    out.lerp(pal[2], THREE.MathUtils.smoothstep(h, 13, 24) * 0.85);
+    out.lerp(pal[5], (1 - THREE.MathUtils.smoothstep(h, -AGUA, -AGUA + 2.2)) * 0.8);
   } else if (p.id === 'hydra') {
     // fendas azuis nas cristas de gelo
     const ridge = 1 - Math.abs(t.n(x / 180, y / 180, z / 180));
@@ -186,6 +210,8 @@ function kinds(p: PlanetDef): DecorKind[] {
   const mat = (o: THREE.MeshStandardMaterialParameters) => new THREE.MeshStandardMaterial({ flatShading: true, roughness: 0.85, ...o });
   if (p.id === 'cinza') {
     k = []; // só areia
+  } else if (p.id === 'alisia') {
+    k = alisiaKinds(mat);
   } else if (p.id === 'hydra') {
     const fuselage = new THREE.CylinderGeometry(2, 2.3, 10, 10, 1, true, 0.5, 5.2);
     fuselage.rotateZ(Math.PI / 2);
@@ -213,6 +239,20 @@ function kinds(p: PlanetDef): DecorKind[] {
   }
   decorKinds.set(p.id, k);
   return k;
+}
+
+/** Mata, pedras, cristais e as ilhas flutuantes com cipós e cachoeira, vistos na descida em Alísia. */
+function alisiaKinds(mat: (o: THREE.MeshStandardMaterialParameters) => THREE.MeshStandardMaterial): DecorKind[] {
+  const tronco = new THREE.CylinderGeometry(0.35, 0.6, 7, 6).translate(0, 3.5, 0), troncoM = mat({ color: 0x5b4028 });
+  const copa = mergeGeometries([[0, 9, 0, 3.4], [2, 7.6, 0.8, 2.3], [-1.7, 7.9, -1.1, 2.5]].map(([x, y, z, r]) => new THREE.IcosahedronGeometry(r, 1).scale(1, 0.75, 1).translate(x, y, z)))!;
+  const cristal = new THREE.ConeGeometry(0.7, 4.5, 6).translate(0, 2, 0);
+  return [
+    { parts: [[tronco, troncoM], [copa, mat({ color: 0x4e8a3a })]], spacing: 27, scale: [0.8, 1.7], sink: 0.2, tilt: 0.12 },
+    { parts: [[tronco, troncoM], [copa, mat({ color: 0x86a83e })]], spacing: 44, scale: [0.7, 1.4], sink: 0.2, tilt: 0.12 },
+    { parts: [[new THREE.IcosahedronGeometry(1.5, 1).scale(1, 0.75, 1), mat({ color: 0x8d8a80 })]], spacing: 52, scale: [0.7, 2.6], sink: 0.4, tilt: 0.6 },
+    { parts: [[cristal, mat({ color: 0x3fb8c8, emissive: 0x2ad8e8, emissiveIntensity: 0.9, roughness: 0.15 })]], spacing: 130, scale: [0.8, 2], sink: 0.1, tilt: 0.6 },
+    { parts: ilhaPartes(), spacing: 175, scale: [0.85, 1.35], sink: -46, tilt: 0 },
+  ];
 }
 
 /**
@@ -329,16 +369,19 @@ export function buildPlanetGlobes(scene: THREE.Scene) {
     };
     const detail = p.raio < 1200 ? 40 : p.raio < 1800 ? 50 : 58;
     g.add(new THREE.Mesh(globeGeometry(p, detail), mat));
-    addHalo(p, g);
+    addHalo(p, g, p.id === 'alisia' ? 0.5 : 1);
     // Hydra: cinturão de asteroides em órbita (gira junto com o tempo)
     const belt = p.id === 'hydra' ? buildHydraBelt() : null;
     if (belt) g.add(belt.group);
+    // Alísia: arquipélago de ilhas flutuantes em volta do globo e nuvens que andam
+    const nuvens = p.id === 'alisia' ? nuvensGlobo(p.raio) : null;
+    if (nuvens) g.add(nuvens.mesh, ...arquipelago(p.raio));
     group.add(g);
     // chão detalhado (em metros, em volta do centro do planeta)
     const near = new THREE.Group();
     near.position.copy(p.pos);
     group.add(near);
-    return { p, g, hole, near, belt, nearMat: groundMaterial(p), at: null as THREE.Vector3 | null };
+    return { p, g, hole, near, belt, nuvens, nearMat: groundMaterial(p), at: null as THREE.Vector3 | null };
   });
   const clearNear = (it: (typeof items)[number]) => {
     for (const o of [...it.near.children]) { it.near.remove(o); if ((o as THREE.Mesh).isMesh && !(o as THREE.InstancedMesh).isInstancedMesh) (o as THREE.Mesh).geometry.dispose(); else (o as THREE.InstancedMesh).dispose?.(); }
@@ -355,6 +398,9 @@ export function buildPlanetGlobes(scene: THREE.Scene) {
         const { p, g } = it;
         it.belt?.update(t);
         const dist = cam.distanceTo(p.pos);
+        it.nuvens?.update(t, dist - p.raio);
+        // o mundo de Alísia é grande: começa a baixar quando a nave está a caminho
+        if (it.nuvens && group.visible && dist - p.raio < 5000) void startAlisiaPack();
         const MAX = maxFor(p);
         const k = dist > MAX ? MAX / dist : 1;
         g.position.copy(cam).lerp(p.pos, k);
