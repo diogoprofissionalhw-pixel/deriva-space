@@ -1,5 +1,6 @@
 import type { Game } from '../core/Game';
 import { Save, type SaveSlot } from '../core/Save';
+import { startVesperPack } from '../resources/vesperPack';
 import { config, setConfig, onConfig } from '../core/Settings';
 import { createCharacter } from './CharacterCreator';
 import { defaultAppearance, type Appearance } from '../player/Avatar';
@@ -277,6 +278,15 @@ export function showTitle(game: Game) {
     await dark(true, opts.net ? 'Conectando à sala…' : '');
     const slot = opts.slot;
     if (slot) {
+      // o chão e os bichos de Vesper são montados uma vez só, ao carregar: o pacote 2.0 tem de chegar antes
+      if (Save.landedOn(slot) === 'vesper') {
+        const label = curtain.textContent;
+        curtain.textContent = 'Carregando Vesper…';
+        const slow = setTimeout(() => { curtain.textContent = 'A conexão está lenta, ainda carregando Vesper…'; }, 15_000);
+        await startVesperPack();
+        clearTimeout(slow);
+        curtain.textContent = label;
+      }
       // save danificado ou de outra versão: avisa em vez de abrir um jogo novo no lugar
       let ok: boolean | null;
       try { ok = Save.read(game, slot); } catch (e) { console.error(e); ok = null; }
